@@ -185,15 +185,12 @@ class Body {
 	/** Detach a copy of the unread body for `clone()`. */
 	protected cloneBody(): StoredBody {
 		if (this.#used) throw new TypeError("Body has already been consumed");
-		if (this.#pending !== null) {
-			void this.body;
-		}
-		if (this.#source instanceof ReadableStream) {
-			const [left, right] = this.#source.tee();
-			this.#source = left;
-			return right;
-		}
-		return this.#source;
+		// Reading `body` turns an encoding that is still pending into a stream.
+		const source = this.#pending === null ? this.#source : this.body;
+		if (!(source instanceof ReadableStream)) return source;
+		const [left, right] = source.tee();
+		this.#source = left;
+		return right;
 	}
 }
 

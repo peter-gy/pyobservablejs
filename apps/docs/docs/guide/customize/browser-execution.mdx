@@ -57,9 +57,11 @@ The selected profile resolves builtins when cells reference them.
 | --------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | [`Inputs`](https://observablehq.com/@observablehq/inputs) | Creates controls, tables, and other input elements. Pass an input to `view(...)` to expose its changing value.                                                   |
 | [`Plot`](https://observablehq.com/plot/)                  | Creates charts from data and mark specifications. `Plot.plot()` and a mark's `.plot()` return browser elements.                                                  |
+| `React`, `ReactDOM`                                       | Provide [React](https://react.dev/) and its browser renderer. A displayed React element renders into the cell and keeps component state across evaluations.      |
+| `db`, `vg`                                                | Query the notebook's attachments with DuckDB, and plot from that database with Mosaic vgplot. See [Query databases](../create/databases.mdx).                    |
 | `sql`                                                     | Builds composable SQL query fragments. A query's `.query(db)` executes it against a database client.                                                             |
 | `html`, `md`                                              | Creates reactive HTML and Markdown DOM values from tagged templates.                                                                                             |
-| `Generators`                                              | Provides `input`, `observe`, and `queue` in both profiles. Other methods come from the selected standard library.                                                |
+| `Generators`                                              | Provides `input`, `observe`, `queue`, and `disposable` in both profiles. `disposable(value, dispose)` yields a value and disposes it on invalidation.            |
 | `Mutable`                                                 | Creates a reactive source with a `.value` getter and setter. Consumers rerun after the value changes.                                                            |
 | `width`                                                   | Yields the notebook root content width through Notebook Kit’s `Generators.width(root)`. The first value arrives after browser layout, then updates after resize. |
 | `dark`                                                    | Yields whether the notebook root uses a dark color scheme. Theme changes rerun dependent cells.                                                                  |
@@ -85,9 +87,10 @@ obs.js(
 ```
 
 External libraries, sample datasets, module imports, and source notebooks
-can require browser network access. Notebook Kit resolves `npm:` specifiers
-from [jsDelivr](https://www.jsdelivr.com/), a package delivery network, at render
-time. The page's [content security policy](https://developer.mozilla.org/en-US/docs/Web/HTTP/Guides/CSP),
+can require browser network access. Notebook Kit loads its libraries, sample
+datasets, and `npm:` specifiers from [esm.sh](https://esm.sh/), a package delivery
+network, at render time. The Observable profile loads its libraries and
+`require()` packages from [jsDelivr](https://www.jsdelivr.com/). The page's [content security policy](https://developer.mozilla.org/en-US/docs/Web/HTTP/Guides/CSP),
 which limits browser scripts and network requests, must permit
 every package, data, and module origin used by its cells. To carry local source
 and data with a widget, embed modules with `rewrite_imports=True` and

@@ -1,13 +1,16 @@
-import { FileAttachment, type NotebookRuntime, type library, registerFile } from "@observablehq/notebook-kit/runtime";
+import {
+	FileAttachment,
+	library,
+	runtime as kitRuntime,
+	type NotebookRuntime,
+} from "@observablehq/notebook-kit/runtime";
 import type { RuntimeValue } from "@observablehq/runtime";
 import { Library } from "@observablehq/stdlib";
+import { attachmentName, type AttachmentInfo } from "./attachment-info";
 import { isCallable, isObjectValue, isString } from "./value-kind";
 
-import type { AttachmentInfo } from "./attachment-info";
-
 export type AttachmentRegistry = {
-	baseUrl: string;
-	names: Set<string>;
+	files: ReadonlyMap<string, NotebookFile>;
 	blobUrls: Map<string, string>;
 	disposed: boolean;
 	cleanup(): void;
@@ -15,145 +18,109 @@ export type AttachmentRegistry = {
 
 const blobUrlPromises = new WeakMap<AttachmentRegistry, Map<string, Promise<string>>>();
 
-type RuntimeFileAttachment = ReturnType<typeof FileAttachment> & {
-	sqlite(): Promise<SQLiteDatabaseClient>;
-};
-type RuntimeFileAttachmentFactory = {
-	(name: string, base?: string): RuntimeFileAttachment;
+type NotebookFile = ReturnType<typeof FileAttachment>;
+type FileAttachmentFactory = {
+	(name: string, base?: string): NotebookFile;
 	prototype: typeof FileAttachment.prototype;
 };
-type RuntimeFileResolver = Parameters<NotebookRuntime["runtime"]["fileAttachments"]>[0];
-const NativeSQLiteDatabaseClient = new Library().SQLiteDatabaseClient();
-export type SQLiteSource = Parameters<typeof NativeSQLiteDatabaseClient.open>[0];
-type SqlJsDatabase = ConstructorParameters<typeof NativeSQLiteDatabaseClient>[0];
-type SqlJsModule = {
-	Database: new (data?: Uint8Array) => SqlJsDatabase;
-};
-export type SqlJsInit = (options: { locateFile(name: string): string }) => Promise<SqlJsModule>;
-export type SQLiteGlobalConfig = {
-	initSqlJs?: SqlJsInit;
-	locateFile?(name: string): string;
-};
-type RuntimeRecord = Record<string, RuntimeValue>;
-type DuckDBMethod<Receiver extends object> = (this: Receiver, ...args: RuntimeValue[]) => RuntimeValue;
-type DuckDBClientClass = Awaited<ReturnType<(typeof library)["DuckDBClient"]>>;
+type FileResolver = Parameters<NotebookRuntime["runtime"]["fileAttachments"]>[0];
+type DuckDBFile = Pick<NotebookFile, "name" | "href">;
 type DuckDBFileAttachment = {
 	name: string;
 	href?: string;
 	url(): Promise<string>;
 	blob(): Promise<Blob>;
 };
+type RuntimeRecord = Record<string, RuntimeValue>;
+type DuckDBMethod<Receiver extends object> = (this: Receiver, ...args: RuntimeValue[]) => RuntimeValue;
 
-let sqliteModule: Promise<SqlJsModule> | undefined;
+const ClassicSQLiteDatabaseClient = new Library().SQLiteDatabaseClient();
+export type SQLiteSource = Parameters<typeof ClassicSQLiteDatabaseClient.open>[0];
 
-export function extendRuntimeFileAttachments(runtime: NotebookRuntime): void {
+/**
+ * Notebook Kit's sql.js build behind the classic client, which adds `query`,
+ * `queryRow`, and the `describe` methods to Notebook Kit's `sql`.
+ */
+export class SQLiteDatabaseClient extends ClassicSQLiteDatabaseClient {
+	static async open(source: SQLiteSource | Promise<SQLiteSource>): Promise<SQLiteDatabaseClient> {
+		const [SQLite, bytes] = await Promise.all([library.SQLite(), Promise.resolve(source).then(sqliteBytes)]);
+		return new SQLiteDatabaseClient(new SQLite.Database(bytes));
+	}
+}
+
+async function sqliteBytes(source: SQLiteSource): Promise<Uint8Array> {
+	if (isString(source)) return fetch(source).then(sqliteBytes);
+	if (source instanceof ArrayBuffer) return new Uint8Array(source);
+	if (source instanceof Uint8Array) return source;
+	return source.arrayBuffer().then(sqliteBytes);
+}
+
+/** Open databases from the attachments that compiled notebook modules declare. */
+export function extendRuntimeFileAttachments(runtime: NotebookRuntime, registry: AttachmentRegistry): void {
 	const fileAttachments = runtime.runtime.fileAttachments;
-	runtime.runtime.fileAttachments = (resolve: RuntimeFileResolver) => {
+	runtime.runtime.fileAttachments = (resolve: FileResolver) => {
 		const FileAttachment = fileAttachments(resolve);
-		const wrapped = (name: string) => withSQLiteFileAttachment(FileAttachment(name));
-		return Object.assign(wrapped, { prototype: FileAttachment.prototype });
+		const attachment = (name: string) => withDatabases(FileAttachment(name), registry);
+		return Object.assign(attachment, { prototype: FileAttachment.prototype });
 	};
 }
 
-export function createFileAttachment(baseUrl: string, registry: AttachmentRegistry): RuntimeFileAttachmentFactory {
-	// A synthetic base URL scopes registered attachments to this runtime instance.
+export function createFileAttachment(baseUrl: string, registry: AttachmentRegistry): FileAttachmentFactory {
 	const attachment = (name: string, base?: string) => {
 		const key = String(name);
-		if (base !== undefined) return withSQLiteFileAttachment(FileAttachment(key, base));
-		const decoded = safeDecodeURI(key);
-		const registered = registry.names.has(key) ? key : decoded && registry.names.has(decoded) ? decoded : null;
-		return withSQLiteFileAttachment(
-			FileAttachment(registered ?? key, registered ? registry.baseUrl : baseUrl || document.baseURI),
-		);
+		const registered = base === undefined ? registeredFile(key, registry) : undefined;
+		return withDatabases(registered ?? FileAttachment(key, base ?? (baseUrl || document.baseURI)), registry);
 	};
 	return Object.assign(attachment, { prototype: FileAttachment.prototype });
 }
 
-function withSQLiteFileAttachment(file: ReturnType<typeof FileAttachment>): RuntimeFileAttachment {
-	if (hasSQLiteFileAttachment(file)) return file;
-	// SAFETY: The proxy preserves every FileAttachment member and adds the typed sqlite method.
+function withDatabases(file: NotebookFile, registry: AttachmentRegistry): NotebookFile {
 	return new Proxy(file, {
 		get(target, property) {
 			if (property === "sqlite") return () => SQLiteDatabaseClient.open(target);
-			if (!isKeyOf(target, property)) return undefined;
-			return target[property];
+			if (property === "duckdb") {
+				return async () => createDuckDBClient(await library.DuckDBClient(), registry).open(target, undefined);
+			}
+			return isKeyOf(target, property) ? target[property] : undefined;
 		},
-		has(target, property) {
-			return property === "sqlite" || property in target;
-		},
-	}) as RuntimeFileAttachment;
-}
-
-function hasSQLiteFileAttachment(file: ReturnType<typeof FileAttachment>): file is RuntimeFileAttachment {
-	return "sqlite" in file && isCallable(file.sqlite);
-}
-
-export class SQLiteDatabaseClient extends NativeSQLiteDatabaseClient {
-	static async open(source: SQLiteSource): Promise<SQLiteDatabaseClient> {
-		const [sqlite, data] = await Promise.all([loadSQLiteModule(), loadSQLiteSource(source)]);
-		return new SQLiteDatabaseClient(new sqlite.Database(data));
-	}
-}
-
-export async function loadSQLiteModule(): Promise<SqlJsModule> {
-	if (sqliteModule !== undefined) return sqliteModule;
-	const config = globalThis.observablejsSqlite;
-	const init = config?.initSqlJs ?? globalThis.initSqlJs;
-	if (init === undefined) {
-		throw new Error("SQLite requires a caller-provided sql.js initSqlJs loader");
-	}
-	const nextModule = init({
-		locateFile: (name) => config?.locateFile?.(name) ?? name,
 	});
-	const guarded = nextModule.catch((cause) => {
-		if (sqliteModule === guarded) sqliteModule = undefined;
-		throw cause;
-	});
-	sqliteModule = guarded;
-	return guarded;
 }
 
-async function loadSQLiteSource(source: SQLiteSource): Promise<Uint8Array> {
-	if (isString(source)) return fetch(source).then(loadSQLiteSource);
-	if (source instanceof ArrayBuffer) return new Uint8Array(source);
-	if (source instanceof Uint8Array) return source;
-	return source.arrayBuffer().then(loadSQLiteSource);
+function registeredFile(name: string, { files }: AttachmentRegistry): NotebookFile | undefined {
+	const decoded = safeDecodeURI(name);
+	return files.get(attachmentName(name)) ?? (decoded === null ? undefined : files.get(attachmentName(decoded)));
 }
 
+/**
+ * DuckDB requests files from its worker. Serve each attachment from a `blob:`
+ * URL, so the page fetches the file once and DuckDB reads local bytes.
+ */
 export function createDuckDBClient<T extends object>(DuckDBClient: T, registry: AttachmentRegistry): T {
 	return new Proxy(DuckDBClient, {
 		get(target, property) {
 			if (!isKeyOf(target, property)) return undefined;
 			const value = target[property];
-			if ((property === "of" || property === "sql") && isCallable(value)) {
+			if (!isCallable(value)) return value;
+			if (property === "of" || property === "sql") {
 				return (...args: RuntimeValue[]) => callDuckDBMethod(value, target, wrapDuckDBArgs(args, registry));
+			}
+			if (property === "open") {
+				return async (file: DuckDBFile, ...rest: RuntimeValue[]) =>
+					callDuckDBMethod(value, target, [await duckDBFile(file, registry), ...rest]);
+			}
+			if (property === "from") {
+				return async (files: Iterable<DuckDBFile>, ...rest: RuntimeValue[]) => {
+					const served = await Promise.all(Array.from(files, (file) => duckDBFile(file, registry)));
+					return callDuckDBMethod(value, target, [served, ...rest]);
+				};
 			}
 			return value;
 		},
 	});
 }
 
-type FileDatabaseDefinition = readonly [
-	readonly ["DuckDBClient", "invalidation"],
-	(DuckDBClient: DuckDBClientClass, invalidation: Promise<void>) => Promise<InstanceType<DuckDBClientClass>>,
-];
-
-/** Defines `db` over this runtime's attachments, served like `DuckDBClient.of` sources. */
-export function fileDatabase(registry: AttachmentRegistry): FileDatabaseDefinition {
-	return [
-		["DuckDBClient", "invalidation"],
-		async (DuckDBClient: DuckDBClientClass, invalidation: Promise<void>) => {
-			const files = await Promise.all(
-				Array.from(registry.names, async (name) => ({
-					name,
-					href: await registeredBlobUrl(FileAttachment(name, registry.baseUrl), registry),
-				})),
-			);
-			const db = await DuckDBClient.from(files, undefined);
-			void invalidation.then(() => db.terminate());
-			return db;
-		},
-	] as const;
+async function duckDBFile(file: DuckDBFile, registry: AttachmentRegistry): Promise<DuckDBFile> {
+	return isFileAttachmentLike(file) ? { name: file.name, href: await registeredBlobUrl(file, registry) } : file;
 }
 
 function callDuckDBMethod<Receiver extends object>(
@@ -290,27 +257,21 @@ function safeDecodeURI(value: string): string | null {
 	}
 }
 
-export function registerAttachments(attachments: Record<string, AttachmentInfo>): AttachmentRegistry {
-	// registerFile mutates Notebook Kit's global registry. Cleanup removes this base.
-	const base = createAttachmentRegistryBase();
-	const registered: string[] = [];
-	const blobUrls = new Map<string, string>();
-	for (const [name, info] of Object.entries(attachments)) {
-		registerFile(
-			name,
-			{
-				path: info.url,
-				mimeType: info.mimeType,
-				lastModified: info.lastModified,
-				size: info.size,
-			},
-			base,
-		);
-		registered.push(name);
+/**
+ * Create this notebook's attachments. Each registry holds its own files, since
+ * Notebook Kit's page-wide registry would share names such as `../rows.csv`
+ * between notebooks. Relative URLs resolve against the notebook's base URL.
+ */
+export function registerAttachments(attachments: Record<string, AttachmentInfo>, baseUrl?: string): AttachmentRegistry {
+	const base = baseUrl || document.baseURI;
+	const files = new Map<string, NotebookFile>();
+	for (const [key, { url, ...info }] of Object.entries(attachments)) {
+		const name = attachmentName(key);
+		files.set(name, kitRuntime.fileAttachments(() => ({ ...info, href: new URL(url, base).href }))(name));
 	}
+	const blobUrls = new Map<string, string>();
 	return {
-		baseUrl: base,
-		names: new Set(registered),
+		files,
 		blobUrls,
 		disposed: false,
 		cleanup() {
@@ -319,14 +280,8 @@ export function registerAttachments(attachments: Record<string, AttachmentInfo>)
 			for (const url of blobUrls.values()) URL.revokeObjectURL(url);
 			blobUrls.clear();
 			blobUrlPromises.delete(this);
-			for (const name of registered) registerFile(name, null, base);
 		},
 	};
-}
-
-function createAttachmentRegistryBase(): string {
-	const id = isCallable(crypto.randomUUID) ? crypto.randomUUID() : Math.random().toString(36).slice(2);
-	return new URL(`.pyobservablejs/${id}/`, document.baseURI).href;
 }
 
 function isKeyOf<Target extends object>(target: Target, property: PropertyKey): property is keyof Target {

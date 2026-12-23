@@ -23,7 +23,7 @@ const CSS_VARIABLES = {
 	sourceColor: "--pyobservablejs-source-color",
 } as const;
 
-type HighlightLanguage = "html" | "javascript" | "markdown" | "sql" | "typescript";
+type HighlightLanguage = "html" | "javascript" | "markdown" | "sql" | "tsx" | "typescript";
 
 type HighlightResult = {
 	tokens: ThemedToken[][];
@@ -57,6 +57,7 @@ const SOURCE_MODE_BY_CELL_MODE = {
 	"sql.view": { label: "SQL view", language: "sql" },
 	tex: { label: "TeX", language: null },
 	ts: { label: "TypeScript", language: "typescript" },
+	tsx: { label: "TSX", language: "tsx" },
 } satisfies Record<Cell["mode"], SourceMode>;
 
 let highlighterPromise: Promise<HighlighterCore> | undefined;
@@ -181,6 +182,7 @@ async function createHighlighter(): Promise<HighlighterCore> {
 		{ default: javascript },
 		{ default: markdown },
 		{ default: sql },
+		{ default: tsx },
 		{ default: typescript },
 		{ default: githubLightDefault },
 	] = await Promise.all([
@@ -190,12 +192,13 @@ async function createHighlighter(): Promise<HighlighterCore> {
 		import("@shikijs/langs/javascript"),
 		import("@shikijs/langs/markdown"),
 		import("@shikijs/langs/sql"),
+		import("@shikijs/langs/tsx"),
 		import("@shikijs/langs/typescript"),
 		import("@shikijs/themes/github-light-default"),
 	]);
 	return createHighlighterCore({
 		engine: createJavaScriptRegexEngine(),
-		langs: [html, javascript, markdown, sql, typescript],
+		langs: [html, javascript, markdown, sql, tsx, typescript],
 		themes: [githubLightDefault],
 	});
 }

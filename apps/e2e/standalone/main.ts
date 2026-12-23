@@ -294,6 +294,43 @@ function compiledImports(): void {
 	button("Update compiled import", () => notebook.updateVariables({ override: "updated" }));
 }
 
+function reactCells(): void {
+	const committed = status("Committed at ready");
+	const unmounted = status("Unmounted components");
+	unmounted.textContent = "0";
+	const target = region("React notebook");
+	const notebook = mountNotebook(
+		target,
+		{
+			cells: [
+				{
+					id: 1,
+					mode: "tsx",
+					value: `function Counter({step}: {step: number}) {
+	const [total, setTotal] = React.useState<number>(0);
+	React.useEffect(() => unmounted, []);
+	return <button onClick={() => setTotal(total + step)}>Total {total}, step {step}</button>;
+}`,
+				},
+				{ id: 2, mode: "tsx", value: "<Counter step={step} />" },
+			],
+		},
+		{
+			variables: {
+				step: 1,
+				unmounted: () => {
+					unmounted.textContent = String(Number(unmounted.textContent) + 1);
+				},
+			},
+		},
+	);
+	void notebook.ready().then(() => {
+		committed.textContent = target.textContent;
+	});
+	button("Change step", () => notebook.updateVariables({ step: 5 }));
+	button("Dispose React notebook", () => notebook.dispose());
+}
+
 function responsiveWidth(): void {
 	const target = region("Responsive notebook");
 	target.style.width = "240.5px";
@@ -319,6 +356,9 @@ function responsiveWidth(): void {
 switch (new URLSearchParams(location.search).get("scenario")) {
 	case "compiled-imports":
 		compiledImports();
+		break;
+	case "react":
+		reactCells();
 		break;
 	case "sql":
 		sqlTable();

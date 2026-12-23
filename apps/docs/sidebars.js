@@ -29,6 +29,7 @@ const sidebars = {
 				"guide/create/notebook-kit-html",
 				"guide/create/observable-notebooks",
 				"guide/create/files-and-modules",
+				"guide/create/databases",
 			],
 		},
 		{

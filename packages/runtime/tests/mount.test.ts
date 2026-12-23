@@ -1,3 +1,4 @@
+import { library } from "@observablehq/notebook-kit/runtime";
 import { afterEach, describe, expect, test, vi } from "vite-plus/test";
 import { mountNotebook, type MountedNotebook } from "../src";
 import { waitFor } from "./testing";
@@ -6,6 +7,7 @@ const mounts = new Set<MountedNotebook>();
 afterEach(() => {
 	for (const mount of mounts) mount.dispose();
 	mounts.clear();
+	vi.restoreAllMocks();
 });
 
 function track(mount: MountedNotebook): MountedNotebook {
@@ -18,6 +20,35 @@ async function settled(mount: MountedNotebook): Promise<void> {
 }
 
 describe("native notebook mounting", () => {
+	test.each([
+		["an expression", { mode: "ojs", value: "element" }],
+		["a display call", { mode: "js", value: "const shown = display(element);" }],
+	] as const)("waits for a React element displayed by %s until the caller cancels", async (_, cell) => {
+		vi.spyOn(library, "React").mockReturnValue(new Promise(() => {}));
+		vi.spyOn(library, "ReactDOM").mockReturnValue(new Promise(() => {}));
+		const element = { $$typeof: Symbol.for("react.transitional.element"), type: "b", key: null, props: {} };
+		const mount = track(
+			mountNotebook(document.createElement("div"), { cells: [{ id: 1, ...cell }] }, { variables: { element } }),
+		);
+		const cancellation = new AbortController();
+		const ready = mount.ready({ signal: cancellation.signal });
+		await vi.waitFor(() => expect(library.ReactDOM).toHaveBeenCalledOnce());
+		cancellation.abort();
+		await expect(ready).rejects.toThrow("Notebook ready cancelled");
+	});
+
+	test("leaves React DOM unloaded when no cell displays an element", async () => {
+		vi.spyOn(library, "React").mockResolvedValue({});
+		const ReactDOM = vi.spyOn(library, "ReactDOM");
+		const mount = track(
+			mountNotebook(document.createElement("div"), {
+				cells: [{ id: 1, mode: "js", value: "const kind = typeof React; display(kind);" }],
+			}),
+		);
+		await mount.ready();
+		expect(ReactDOM).not.toHaveBeenCalled();
+	});
+
 	test("shares unchanged immutable cell results across evaluation snapshots", async () => {
 		const mount = track(
 			mountNotebook(

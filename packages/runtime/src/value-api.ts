@@ -10,3 +10,4 @@ export {
 	isSymbol,
 	javaScriptKind,
 } from "./value-kind";
+export { isReactElement, reactElementName } from "./react-element";

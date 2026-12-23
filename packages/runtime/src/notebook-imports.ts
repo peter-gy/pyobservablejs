@@ -1,10 +1,11 @@
 import { parseJavaScript, transpile, type Cell } from "@observablehq/notebook-kit";
+import { isModuleMode } from "./cell-mode";
 import { resolveRuntimeImport } from "./import-code";
 import { isString } from "./value-kind";
 import type { RuntimeCellDefinition } from "./definition";
 
 export function transpileNotebookImports(cell: Cell): RuntimeCellDefinition | null {
-	if (cell.mode !== "js" && cell.mode !== "ts") return null;
+	if (!isModuleMode(cell.mode)) return null;
 	if (!cell.value.includes("import")) return null;
 	const parsed = parseJavaScript(cell.value, cell.mode);
 	if (parsed.body.type !== "Program") return null;

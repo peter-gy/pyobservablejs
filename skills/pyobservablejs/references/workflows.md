@@ -106,6 +106,52 @@ Use typed parsing when numbers/dates should be inferred, and explicit parsing
 or transformations when lexical strings such as identifiers must be preserved.
 URL-backed attachments are fetched by the browser and need network permission.
 
+Attachment names are paths relative to the notebook. `./rows.csv` and `rows.csv`
+identify one file, listed as `rows.csv` in `notebook.files`.
+
+## Query a database
+
+```python
+tracks_notebook = obs.Notebook(
+    obs.sql(
+        "SELECT name, seconds FROM tracks WHERE seconds >= ${minimum}",
+        key="tracks",
+        output="tracks",
+        database="file:tracks.db",
+    ),
+    files={"tracks.db": "tracks.db"},
+    variables={"minimum": 120},
+)
+```
+
+`file:<name>` opens a SQLite or DuckDB attachment. The default `var:db` runs
+DuckDB over every attachment, as in `SELECT * FROM 'rows.csv'`. `var:<name>` uses a
+client defined in JavaScript. `output` names the result for other cells.
+SQLite works with every engine. DuckDB needs a displayed view or
+`notebook.data.using(engine="chromium")`. Clients load from `esm.sh`.
+
+## Render React components
+
+```python
+counter = obs.Notebook(
+    obs.tsx(
+        """
+        function Counter({step}: {step: number}) {
+          const [total, setTotal] = React.useState(0);
+          return <button onClick={() => setTotal(total + step)}>Total {total}</button>;
+        }
+        """,
+        key="counter",
+    ),
+    obs.tsx("<Counter step={step} />", key="button"),
+    variables={"step": 1},
+)
+```
+
+A program cell declares components, and an expression cell renders an element.
+Components keep their state when Python updates a referenced variable. Publish a
+value for Python from a separate cell, since component state stays in the browser.
+
 ## Import Notebook Kit HTML
 
 ```python
@@ -121,8 +167,8 @@ imported = obs.Notebook.from_html(
 imported_view = imported.view()
 ```
 
-The options capture local literal file references and quoted relative JavaScript
-modules using `base_path`. Remote dependencies can still require the network.
+The options capture local literal file references, `file:` databases of SQL cells,
+and quoted relative JavaScript modules using `base_path`. Remote dependencies can still require the network.
 The imported source retains its theme and runtime profile. Treat imported HTML
 and its dependencies as executable code with the host page's privileges.
 

@@ -118,6 +118,7 @@ def test_observable_document_preserves_notebook_kit_cell_modes(
                 {"id": 4, "mode": "node", "value": "return 42;"},
                 {"id": 5, "mode": "python", "value": "answer = 42"},
                 {"id": 6, "mode": "r", "value": "answer <- 42"},
+                {"id": 7, "mode": "tsx", "value": "<b>{answer}</b>"},
             ],
         },
     )
@@ -131,6 +132,7 @@ def test_observable_document_preserves_notebook_kit_cell_modes(
         "application/vnd.node.javascript",
         "text/x-python",
         "text/x-r",
+        "text/x-tsx",
     ]
     assert [item["text"].strip() for item in scripts] == [
         "x^2",
@@ -139,6 +141,7 @@ def test_observable_document_preserves_notebook_kit_cell_modes(
         "return 42;",
         "answer = 42",
         "answer <- 42",
+        "<b>{answer}</b>",
     ]
 
 
@@ -176,7 +179,7 @@ def test_sql_view_cells_round_trip_through_notebook_html(
             mode="sql.view",
             key="query",
             output="query",
-            notebookkit_attrs={"database": "var:db"},
+            database="var:db",
         )
     )
     source = notebook.to_notebook_html()

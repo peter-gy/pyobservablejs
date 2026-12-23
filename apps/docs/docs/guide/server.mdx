@@ -97,10 +97,12 @@ Use `network=False` for offline execution, or a host list to restrict requests:
 ```python
 offline = notebook.data.using(network=False)
 restricted = notebook.data.using(
-    network=["cdn.jsdelivr.net", "static.observableusercontent.com"]
+    network=["esm.sh", "static.observableusercontent.com"]
 )
 ```
 
+Notebook Kit libraries and `npm:` imports load from `esm.sh`. Chromium also needs
+`cdn.jsdelivr.net` for notebooks that use the classic Observable library.
 A host entry matches every port of that host. Write `host:port` to allow one
 port. The policy applies to `fetch`, attachments, and module imports. The
 embedded engine also checks every redirect target.
@@ -138,7 +140,7 @@ and resolves version pins before calling the resolver.
 
 ## Chromium
 
-Use Chromium for canvas, layout, and browser APIs. Install the `chromium` extra,
+Use Chromium for canvas, layout, DuckDB, and browser APIs. Install the `chromium` extra,
 which adds [Playwright](https://playwright.dev/python/), a browser automation
 library:
 

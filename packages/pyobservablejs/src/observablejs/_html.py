@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+import dataclasses
 import math
 import re
+from collections.abc import Iterator
 from html.parser import HTMLParser
-from typing import Any, cast
+from typing import cast
 
-from ._cell_ids import _MAX_SAFE_CELL_ID
+from ._cell_ids import _MAX_SAFE_CELL_ID, _content_cell_id
 from ._cells import Cell
 from ._serialize import (
     CELL_KEY_ATTRIBUTE,
@@ -17,7 +19,7 @@ from ._serialize import (
     RuntimeProfile,
 )
 from ._themes import Theme, deserialize_theme_attribute
-from .types import NotebookKitCellMetadata
+from .types import CellFormat
 
 _MODE_BY_SCRIPT_TYPE = {
     script_type.lower(): mode for mode, script_type in SCRIPT_TYPES.items()
@@ -48,7 +50,6 @@ class _NotebookHTMLParser(HTMLParser):
         self._inside_notebook = False
         self._script_attrs: dict[str, str | None] | None = None
         self._script_parts: list[str] = []
-        self._max_cell_id = 0
         self._cell_ids: set[int] = set()
 
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
@@ -99,11 +100,6 @@ class _NotebookHTMLParser(HTMLParser):
             "\n".join(line.removeprefix("    ") for line in lines),
             flags=re.IGNORECASE,
         )
-        cell_attrs: dict[str, Any] = {}
-        cell_id = self._cell_id(attrs.get("id"))
-        for key in ("database", "format", "since"):
-            if attrs.get(key) is not None:
-                cell_attrs[key] = attrs[key]
         self.cells.append(
             Cell(
                 source=value,
@@ -116,31 +112,37 @@ class _NotebookHTMLParser(HTMLParser):
                 key=attrs.get(CELL_KEY_ATTRIBUTE),
                 display="hidden" not in attrs,
                 raw=True,
-                id=cell_id,
+                id=self._declared_cell_id(attrs.get("id")),
                 pinned="pinned" in attrs,
                 output=attrs.get("output"),
-                notebookkit_attrs=cast(NotebookKitCellMetadata, cell_attrs),
+                database=attrs.get("database"),
+                format=cast(CellFormat | None, attrs.get("format")),
+                since=attrs.get("since"),
             )
         )
 
-    def _cell_id(self, value: str | None) -> int:
+    def _declared_cell_id(self, value: str | None) -> int | None:
         cell_id = _notebook_kit_cell_id(value)
         if cell_id is None or cell_id in self._cell_ids:
-            if self._max_cell_id >= _MAX_SAFE_CELL_ID:
-                raise ValueError("Notebook has no available JavaScript-safe cell id")
-            self._max_cell_id += 1
-            cell_id = self._max_cell_id
-        elif cell_id > self._max_cell_id:
-            self._max_cell_id = cell_id
+            return None
         self._cell_ids.add(cell_id)
         return cell_id
+
+    def identified_cells(self) -> Iterator[Cell]:
+        """Yield cells in order, deriving missing ids after every declared one."""
+        for cell in self.cells:
+            if cell.id is None:
+                cell_id = _content_cell_id(cell.source, self._cell_ids)
+                self._cell_ids.add(cell_id)
+                cell = dataclasses.replace(cell, id=cell_id)
+            yield cell
 
 
 def parse_html(source: str) -> tuple[list[Cell], Theme, RuntimeProfile]:
     parser = _NotebookHTMLParser()
     parser.feed(source)
     return (
-        parser.cells,
+        list(parser.identified_cells()),
         parser.theme or "air",
         parser.runtime_profile or "notebook-kit",
     )

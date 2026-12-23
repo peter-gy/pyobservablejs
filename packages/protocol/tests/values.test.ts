@@ -52,6 +52,16 @@ describe("wire values", () => {
 		expect(revivePythonValue(variables.huge)).toBe(9007199254740993n);
 	});
 
+	test.each([
+		["ul", "ul"],
+		[function Chart() {}, "Chart"],
+		[Object.assign(() => null, { displayName: "Legend" }), "Legend"],
+		[Symbol.for("react.fragment"), "Component"],
+	])("summarizes a React element of type %s by name", (type, name) => {
+		const element = { $$typeof: Symbol.for("react.transitional.element"), type, key: null, props: { rows: [1] } };
+		expect(toWireValue({ element })).toEqual({ element: { __observablejs_type__: "element", value: name } });
+	});
+
 	test("escapes user objects that contain the reserved wire tag key", () => {
 		const value = {
 			__observablejs_type__: "datetime",

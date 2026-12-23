@@ -1,11 +1,13 @@
 import { afterEach, expect, test, vi } from "vite-plus/test";
 import { isCallable, isObjectValue } from "../src/value-kind";
 import { mountNotebook, type MountedNotebook, type NotebookSource } from "../src";
+import { stubDuckDBClient } from "./testing";
 
 const mounts: MountedNotebook[] = [];
 afterEach(() => {
 	for (const mount of mounts) mount.dispose();
 	mounts.length = 0;
+	vi.restoreAllMocks();
 });
 
 test("imports typed declarations through native modules and preserves lazy cells", async () => {
@@ -46,6 +48,33 @@ test("imports typed declarations through native modules and preserves lazy cells
 	expect((await mount.read("evaluations")).data).toEqual([]);
 	expect(resolveNotebook).toHaveBeenCalledTimes(1);
 	expect(mount.diagnostics).toEqual([]);
+});
+
+test("gives an imported notebook a database over its own attachments", async () => {
+	const from = vi.fn().mockResolvedValue({ sql: () => "imported rows", terminate() {} });
+	stubDuckDBClient({ from });
+	vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:sales");
+	vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => {});
+	const mount = mountNotebook(
+		document.createElement("div"),
+		{
+			cells: [
+				{ id: 1, mode: "js", value: 'import {rows} from "observable:@example/warehouse"; const remote = rows;' },
+				{ id: 2, mode: "js", value: "const local = db;" },
+			],
+		},
+		{
+			variables: { db: "Python database" },
+			resolveNotebook: async () => ({
+				attachments: { "sales.csv": { url: "data:text/csv,x" } },
+				source: { cells: [{ id: 1, mode: "sql", value: "SELECT 1", output: "rows" }] },
+			}),
+		},
+	);
+	mounts.push(mount);
+	expect((await mount.read("remote")).data).toBe("imported rows");
+	expect((await mount.read("local")).data).toBe("Python database");
+	expect(from).toHaveBeenCalledExactlyOnceWith([{ name: "sales.csv", href: "blob:sales" }]);
 });
 
 test("resolves module URLs against the source base rather than the host page", async () => {

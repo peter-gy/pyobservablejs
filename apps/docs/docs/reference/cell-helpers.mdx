@@ -5,8 +5,8 @@ description: Authored Cell identity, source modes, and Notebook Kit metadata.
 
 # Cell helpers
 
-`Cell` is the immutable authored-cell record. `ojs`, `js`, `md`, and `html`
-create the modes used most often from Python.
+`Cell` is the immutable authored-cell record. `ojs`, `js`, `tsx`, `md`, `html`,
+and `sql` create the modes used most often from Python.
 
 ```python
 import observablejs as obs
@@ -30,26 +30,29 @@ Cell(
     id=None,
     pinned=False,
     output=None,
-    notebookkit_attrs={},
+    database=None,
+    format=None,
+    since=None,
 )
 ```
 
-| Argument            | Contract                                                                                          |
-| ------------------- | ------------------------------------------------------------------------------------------------- |
-| `source`            | Cell source string.                                                                               |
-| `mode`              | `js`, `ts`, `ojs`, `md`, `html`, `tex`, `dot`, `sql`, `sql.view`, `node`, `python`, or `r`.       |
-| `key`               | Nonempty portable public identity. Serialized as `data-pyobservablejs-key`.                       |
-| `display`           | `False` emits the Notebook Kit `hidden` attribute.                                                |
-| `raw`               | `True` preserves indentation and surrounding newlines.                                            |
-| `id`                | Optional unique positive Notebook Kit serialization id through JavaScript's safe integer maximum. |
-| `pinned`            | Marks source for display when the notebook enables pinned source.                                 |
-| `output`            | Notebook Kit output metadata.                                                                     |
-| `notebookkit_attrs` | Typed mode metadata for `database`, `format`, or `since`.                                         |
+| Argument   | Contract                                                                                           |
+| ---------- | -------------------------------------------------------------------------------------------------- |
+| `source`   | Cell source string.                                                                                |
+| `mode`     | `js`, `ts`, `tsx`, `ojs`, `md`, `html`, `tex`, `dot`, `sql`, `sql.view`, `node`, `python`, or `r`. |
+| `key`      | Nonempty portable public identity. Serialized as `data-pyobservablejs-key`.                        |
+| `display`  | `False` emits the Notebook Kit `hidden` attribute.                                                 |
+| `raw`      | `True` preserves indentation and surrounding newlines.                                             |
+| `id`       | Optional unique positive Notebook Kit serialization id through JavaScript's safe integer maximum.  |
+| `pinned`   | Marks source for display when the notebook enables pinned source.                                  |
+| `output`   | Notebook Kit output metadata.                                                                      |
+| `database` | Database of a SQL cell. Notebook Kit uses `var:db` when it is `None`.                              |
+| `format`   | Representation that a `node`, `python`, or `r` cell writes, such as `json` or `csv`.               |
+| `since`    | Oldest cached SQL result to accept, as a date string or milliseconds since the Unix epoch.         |
 
 With `raw=False`, construction dedents the source and strips surrounding
 newlines. Invalid source or id types raise `TypeError`. Unsupported modes,
-empty keys, unsafe ids, and collisions between first-class fields and
-`notebookkit_attrs` raise `ValueError`.
+empty keys, and unsafe ids raise `ValueError`.
 
 `node`, `python`, and `r` preserve Notebook Kit interpreter cells. Their browser
 evaluation reads precomputed files from Notebook Kit's `.observable/cache`
@@ -57,19 +60,20 @@ directory. Serve those files with the host page when importing such a document.
 To calculate with the host Python kernel, pass results through
 [`variables`](../guide/connect/python-values.mdx).
 
-For SQL cells, `notebookkit_attrs={"database": "var:db"}` selects a database
-defined as the JavaScript variable `db`. `mode="sql"` evaluates the query and
-publishes its full result under `output`. `mode="sql.view"` publishes a reusable
-query under `output`. Call that query's `.query()` method from another cell to
-execute it against the bound database.
+`mode="sql"` evaluates a query and publishes its full result under `output`.
+`mode="sql.view"` publishes a reusable query under `output`. Call that query's
+`.query()` method from another cell to execute it against the bound database.
+See [Query databases](../guide/create/databases.mdx) for the `database` values.
 
 ## Helper functions
 
 ```python
-ojs(source, *, key=None, display=True, raw=False, id=None, pinned=False, output=None, notebookkit_attrs=None) -> Cell
-js(source, *, key=None, display=True, raw=False, id=None, pinned=False, output=None, notebookkit_attrs=None) -> Cell
-md(source, *, key=None, display=True, raw=False, id=None, pinned=False, output=None, notebookkit_attrs=None) -> Cell
-html(source, *, key=None, display=True, raw=False, id=None, pinned=False, output=None, notebookkit_attrs=None) -> Cell
+ojs(source, *, key=None, display=True, raw=False, id=None, pinned=False, output=None) -> Cell
+js(source, *, key=None, display=True, raw=False, id=None, pinned=False, output=None) -> Cell
+tsx(source, *, key=None, display=True, raw=False, id=None, pinned=False, output=None) -> Cell
+md(source, *, key=None, display=True, raw=False, id=None, pinned=False, output=None) -> Cell
+html(source, *, key=None, display=True, raw=False, id=None, pinned=False, output=None) -> Cell
+sql(source, *, key=None, display=True, raw=False, id=None, pinned=False, output=None, database="var:db", since=None) -> Cell
 ```
 
 The helper fixes the corresponding mode and forwards every other argument to

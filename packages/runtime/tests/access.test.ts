@@ -24,6 +24,70 @@ test("indexes declared and referenced attachments in source order", () => {
 	]);
 });
 
+test("reads an attachment through an equivalent path", async () => {
+	const mount = mountNotebook(
+		document.createElement("div"),
+		{ cells: [] },
+		{ attachments: { "./rows.csv": { url: "data:text/csv,x" } } },
+	);
+	mounts.push(mount);
+	const read = await mount.read({ attachment: "data/../rows.csv" });
+	expect(read).toMatchObject({ name: "rows.csv", data: new Uint8Array([120]) });
+});
+
+test("identifies attachments by their path relative to the notebook", () => {
+	const url = "https://example.test/remote.csv";
+	const info = inspectNotebook(
+		{
+			cells: [
+				{ id: 1, mode: "js", value: 'const rows = FileAttachment("./data/../rows.csv");' },
+				{ id: 2, mode: "ojs", value: 'again = FileAttachment("./rows.csv")' },
+				{ id: 3, mode: "tsx", value: "const el = <img src={FileAttachment(`logo.png`).href} />;" },
+				{ id: 4, mode: "sql", value: "SELECT 1", database: "file:./chinook.db" },
+				{ id: 5, mode: "js", value: `const remote = FileAttachment("${url}");` },
+			],
+		},
+		{ attachments: { "./rows.csv": { url: "data:text/csv,x" } } },
+	);
+	expect(info.attachments).toEqual([
+		{ name: "rows.csv", url: "data:text/csv,x", cells: [0, 1] },
+		{ name: "logo.png", url: null, cells: [2] },
+		{ name: "chinook.db", url: null, cells: [3] },
+		{ name: url, url, cells: [4] },
+	]);
+});
+
+test("inspects React cells with typed props, components, and imports inside JSX", () => {
+	const info = inspectNotebook({
+		cells: [
+			{
+				id: 1,
+				mode: "tsx",
+				value: `import {format} from "npm:d3-format@3";
+function Row({name, load}: {name: string; load?: () => Promise<unknown>}) {
+	return <li onClick={load}>{name}: {format(".1f")(total)}</li>;
+}`,
+			},
+			{
+				id: 2,
+				mode: "tsx",
+				value: '<ul><Row name="a" load={() => import("npm:d3-array@3")} />{fetch("/rows").name}</ul>',
+			},
+		],
+	});
+	expect(info.cells.map((cell) => cell.error)).toEqual([undefined, undefined]);
+	expect(info.cells.map((cell) => new Set(cell.references))).toEqual([
+		new Set(["JSX", "total"]),
+		new Set(["JSX", "Row"]),
+	]);
+	expect(info.cells[1]?.urls).toEqual(["/rows"]);
+	expect(info.graph.edges).toEqual([{ from: 1, to: 2, variable: "Row" }]);
+	expect(info.imports.map(({ cell, kind, resolved }) => ({ cell, kind, resolved }))).toEqual([
+		{ cell: 0, kind: "static", resolved: "https://esm.sh/d3-format@3" },
+		{ cell: 1, kind: "dynamic", resolved: "https://esm.sh/d3-array@3" },
+	]);
+});
+
 test("inspects imports in SQL database metadata", () => {
 	const info = inspectNotebook({
 		cells: [{ id: 1, mode: "sql", value: "SELECT 1", database: 'var:(await import("npm:x"))', hidden: true }],
@@ -34,7 +98,7 @@ test("inspects imports in SQL database metadata", () => {
 			cell: 0,
 			kind: "dynamic",
 			source: "npm:x",
-			resolved: "https://cdn.jsdelivr.net/npm/x/+esm",
+			resolved: "https://esm.sh/x",
 			bindings: [],
 			injections: [],
 		},
@@ -63,10 +127,10 @@ test("inspects constant dynamic import targets and preserves computed targets", 
 		],
 	});
 	expect(info.imports.map(({ source, resolved }) => ({ source, resolved }))).toEqual([
-		{ source: "npm:d3-array", resolved: "https://cdn.jsdelivr.net/npm/d3-array/+esm" },
-		{ source: "npm:d3-scale", resolved: "https://cdn.jsdelivr.net/npm/d3-scale/+esm" },
+		{ source: "npm:d3-array", resolved: "https://esm.sh/d3-array" },
+		{ source: "npm:d3-scale", resolved: "https://esm.sh/d3-scale" },
 		{ source: null, resolved: null },
-		{ source: "example-package/file.js", resolved: "https://cdn.jsdelivr.net/npm/example-package/file.js/+esm" },
+		{ source: "example-package/file.js", resolved: "https://esm.sh/example-package/file.js" },
 		{ source: "npm:d3-array", resolved: "npm:d3-array" },
 	]);
 });
@@ -80,6 +144,7 @@ test("inspects runtime imports beside erased TypeScript declarations", () => {
 				value: `
 declare function helper(value: string): void;
 declare namespace Types { type Name = string; }
+declare module "example-package" { import {Shape} from "npm:example-types"; export const shape: Shape; }
 import type {Shape} from "npm:example-types";
 import {type NumberValue, range} from "npm:d3-array";
 const values: number[] = range(3);
@@ -93,7 +158,7 @@ const values: number[] = range(3);
 			cell: 0,
 			kind: "static",
 			source: "npm:d3-array",
-			resolved: "https://cdn.jsdelivr.net/npm/d3-array/+esm",
+			resolved: "https://esm.sh/d3-array",
 			bindings: [{ imported: "range", local: "range" }],
 			injections: [],
 		},
@@ -140,7 +205,7 @@ test("inspects complete source, imports, attachments, and diagnostics without ev
 			cell: 3,
 			kind: "dynamic",
 			source: "npm:d3-array@3",
-			resolved: "https://cdn.jsdelivr.net/npm/d3-array@3/+esm",
+			resolved: "https://esm.sh/d3-array@3",
 			bindings: [],
 			injections: [],
 		},

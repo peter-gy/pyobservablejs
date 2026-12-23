@@ -94,65 +94,78 @@ def test_html_model_preserves_source_and_exposes_cell_nodes() -> None:
     ]
 
 
-def test_html_model_normalizes_cell_ids_like_notebook_kit() -> None:
+def test_html_cells_without_ids_match_notebook_kit() -> None:
     source = """<!doctype html>
 <notebook>
-  <script>first = 1</script>
-  <script id="2">second = 2</script>
-  <script id="2">third = 3</script>
-  <script id="-1">fourth = 4</script>
-  <script id="4.9">fifth = 5</script>
+  <script type="module">
+    const first = "é 🌍";
+  </script>
+  <script id="2">const second = 2;</script>
+  <script id="2">const third = 3;</script>
+  <script id="-1">const fourth = 4;</script>
+  <script id="4.9">const fifth = 5;</script>
+  <script type="text/markdown">Repeated</script>
+  <script type="text/markdown">Repeated</script>
 </notebook>
 """
 
-    model = notebook_model_from_html(
-        source,
-        files=None,
-        base_path=None,
-        embed_file_attachments=False,
-        rewrite_imports=False,
-    )
+    with obs.Notebook.from_html(source) as notebook:
+        ids = [cell.id for cell in notebook.cells]
+        graph = notebook.graph.snapshot()
 
-    assert [node.id for node in model.nodes] == [1, 2, 3, 4, 5]
+    # Notebook Kit parses the same source inside the engine.
+    assert [cell.id for cell in graph.cells] == ids
+    assert (ids[1], ids[4]) == (2, 4)
+    assert ids[6] == ids[5] + 1
+
+
+def test_html_cell_ids_survive_edits_to_other_cells() -> None:
+    def ids(*cells: str) -> dict[str, int]:
+        scripts = "".join(f"<script>{cell}</script>" for cell in cells)
+        notebook = obs.Notebook.from_html(f"<notebook>{scripts}</notebook>")
+        return {cell.source: cell.id for cell in notebook.cells}
+
+    before = ids("const a = 1;", "const b = 2;")
+    after = ids("const c = 3;", "const b = 2;", "const a = 1;")
+
+    assert after.items() >= before.items()
 
 
 @pytest.mark.parametrize(
-    ("source_id", "expected_ids"),
+    ("source_id", "expected_id"),
     [
-        ("1_0", [1, 2]),
-        ("９", [1, 2]),
-        ("\u00859\u0085", [1, 2]),
-        ("\ufeff2\ufeff", [2, 3]),
-        ("0x10", [16, 17]),
-        ("0b10", [2, 3]),
-        ("0o10", [8, 9]),
-        ("+0x10", [1, 2]),
-        ("077", [77, 78]),
-        ("1.9", [1, 2]),
-        (".5", [1, 2]),
-        ("1e3", [1000, 1001]),
-        ("Infinity", [1, 2]),
-        ("1e309", [1, 2]),
+        ("\ufeff2\ufeff", 2),
+        ("0x10", 16),
+        ("0b10", 2),
+        ("0o10", 8),
+        ("077", 77),
+        ("1.9", 1),
+        ("1e3", 1000),
+        ("1_0", None),
+        ("９", None),
+        ("\u00859\u0085", None),
+        ("+0x10", None),
+        (".5", None),
+        ("Infinity", None),
+        ("1e309", None),
     ],
 )
 def test_html_model_matches_ecmascript_number_for_cell_ids(
     source_id: str,
-    expected_ids: list[int],
+    expected_id: int | None,
 ) -> None:
-    source = f"""<notebook>
-<script id="{source_id}">first = 1</script>
-<script>second = 2</script>
-</notebook>"""
+    def cell_id(attribute: str) -> int:
+        model = notebook_model_from_html(
+            f"<notebook><script{attribute}>first = 1</script></notebook>",
+            files=None,
+            base_path=None,
+            embed_file_attachments=False,
+            rewrite_imports=False,
+        )
+        return model.nodes[0].id
 
-    model = notebook_model_from_html(
-        source,
-        files=None,
-        base_path=None,
-        embed_file_attachments=False,
-        rewrite_imports=False,
-    )
-
-    assert [node.id for node in model.nodes] == expected_ids
+    declared = cell_id(f' id="{source_id}"')
+    assert declared == (cell_id("") if expected_id is None else expected_id)
 
 
 def test_html_model_rejects_ids_above_the_javascript_safe_range() -> None:

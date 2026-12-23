@@ -35,6 +35,12 @@ It normalizes and analyzes the notebook, includes the selected cells and their
 dependencies, installs styles in the owning document or shadow root, and starts
 evaluation.
 
+Notebook Kit renders displayed React elements into roots that it keeps across
+evaluations, which preserves component state. `cell-renderer.ts` unmounts them when
+a render attempt ends. React commits after a cell settles, so `react.ts` renders
+one more root and waits for its commit before `ready()` resolves. PNG capture
+relies on that checkpoint.
+
 Injected variables are native JavaScript values. Functions, dates, collections,
 promises, and DOM objects retain their identities. Variable patches update the
 live runtime. Replacement rebuilds evaluation so released names return to their
@@ -154,7 +160,10 @@ The source path has one owner for each transition:
 Python performs the first two transitions before a browser exists because the
 public controller exposes canonical cell handles synchronously and retains the
 original source document. The adapter produces Notebook Kit HTML and does not
-compile or evaluate JavaScript. The same runtime module loader is available to
+compile or evaluate JavaScript. Two source rules therefore exist in both
+languages. Python `_cell_ids.py` derives the ids that Notebook Kit gives to cells
+without one, and Python `_files.py` and runtime `attachment-info.ts` normalize
+attachment names. The same runtime module loader is available to
 standalone TypeScript callers through `resolveNotebook`.
 
 Python `from_html` retains Notebook Kit HTML. Optional attachment embedding
@@ -187,8 +196,8 @@ then uses native Runtime modules, imports, and derivation. Notebook Kit's public
 `resolveImport` option maps notebook imports to the runtime's private module
 protocol before compilation, so evaluation does not depend on the compiled
 JavaScript export endpoint. Dependency modules
-have separate libraries and attachment registries and share the view's Runtime
-lifecycle. Runtime disposal owns all cell variables, including derived modules;
+have separate libraries, attachment registries, and `db` and `vg` builtins, and
+share the view's Runtime lifecycle. Runtime disposal owns all cell variables, including derived modules;
 the source loader releases attachment registries after runtime invalidation.
 Their cells remain lazy. Literal notebook imports require a source
 resolver for standalone TypeScript mounts.
@@ -249,7 +258,8 @@ extension built from `packages/engine-python`. It wraps the
 `pyobservablejs-engine-rust` crate, which embeds [V8](https://v8.dev/) through
 [deno_core](https://docs.rs/deno_core/) and has no Python dependency. Each
 `Engine` owns one isolate on its own thread, spawned from a single V8 platform
-thread. The isolate loads the `deno_web` extension sources embedded at build
+thread. `deno_core` creates that platform, so its event loop runs the foreground
+tasks that complete asynchronous WebAssembly compilation. The isolate loads the `deno_web` extension sources embedded at build
 time, runs `src/bootstrap.js`, then evaluates the `@pyobservablejs/engine-ts`
 bundle. See [the engine package](../packages/engine-ts/README.md) for module order
 inside the bundle.

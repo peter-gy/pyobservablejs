@@ -4,8 +4,10 @@ import {
 	isCallable,
 	isNumber,
 	isObjectValue,
+	isReactElement,
 	isString,
 	javaScriptKind,
+	reactElementName,
 } from "@pyobservablejs/runtime/values";
 
 const TYPE_KEY = "__observablejs_type__";
@@ -122,6 +124,9 @@ function toWireValueNode<Value>(value: Value, context: WireContext, depth: numbe
 	}
 	if (value instanceof Element) {
 		return wireMetadata(context, { [TYPE_KEY]: "element", value: value.tagName.toLowerCase() });
+	}
+	if (isReactElement(value)) {
+		return wireMetadata(context, { [TYPE_KEY]: "element", value: reactElementName(value) });
 	}
 	if (value instanceof Error) {
 		return wireMetadata(context, { [TYPE_KEY]: "error", name: value.name, message: value.message });

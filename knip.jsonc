@@ -12,6 +12,8 @@
 			"entry": ["src/pages/**/*.mdx", "src/theme/**/*.{js,jsx,ts,tsx}"],
 		},
 		"apps/e2e": {
+			// Browser tests serve these modules as Notebook Kit's React imports.
+			"entry": ["standalone/esm/**/*.ts"],
 			"vite": { "config": "standalone/vite.config.ts" },
 		},
 		"packages/pyobservablejs": {

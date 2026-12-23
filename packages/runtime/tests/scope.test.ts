@@ -1,6 +1,6 @@
 import { toCell } from "@observablehq/notebook-kit";
 import { describe, expect, test } from "vite-plus/test";
-import { type AttachmentRegistry } from "../src/attachments";
+import { registerAttachments } from "../src/attachments";
 import { createRuntimeDefinition, type RuntimeCellDefinition } from "../src/definition";
 import { createRuntime, createRuntimeCleanup, type NotebookOptions } from "../src/environment";
 import { runtimeDocument } from "../src/scope";
@@ -105,13 +105,7 @@ describe("runtime document scope", () => {
 
 	test("keeps scoped document collections live", () => {
 		const root = document.createElement("div");
-		const registry: AttachmentRegistry = {
-			baseUrl: "",
-			names: new Set(),
-			blobUrls: new Map(),
-			disposed: false,
-			cleanup() {},
-		};
+		const registry = registerAttachments({});
 		const runtime = createRuntime(root, baseOptions, registry);
 		const scoped = runtimeDocument(runtime)!;
 		const byClass = scoped.getElementsByClassName("late-entry");
@@ -160,13 +154,7 @@ describe("runtime document scope", () => {
 		root.append(input);
 		shadowRoot.append(root);
 		document.body.append(host);
-		const registry: AttachmentRegistry = {
-			baseUrl: "",
-			names: new Set(),
-			blobUrls: new Map(),
-			disposed: false,
-			cleanup() {},
-		};
+		const registry = registerAttachments({});
 		const runtime = createRuntime(root, baseOptions, registry);
 
 		try {
@@ -192,13 +180,7 @@ describe("runtime document scope", () => {
 		secondTarget.classList.add("second-only");
 		secondTarget.textContent = "Second";
 		secondRoot.append(secondTarget);
-		const registry: AttachmentRegistry = {
-			baseUrl: "",
-			names: new Set(),
-			blobUrls: new Map(),
-			disposed: false,
-			cleanup() {},
-		};
+		const registry = registerAttachments({});
 		const firstRuntime = createRuntime(firstRoot, baseOptions, registry);
 		const secondRuntime = createRuntime(secondRoot, baseOptions, registry);
 
@@ -219,13 +201,7 @@ describe("runtime document scope", () => {
 	});
 
 	test("releases runtime scope on cleanup", () => {
-		const registry: AttachmentRegistry = {
-			baseUrl: "",
-			names: new Set(),
-			blobUrls: new Map(),
-			disposed: false,
-			cleanup() {},
-		};
+		const registry = registerAttachments({});
 		const runtime = createRuntime(document.createElement("div"), baseOptions, registry);
 
 		expect(runtimeDocument(runtime)).toBeDefined();
@@ -262,13 +238,7 @@ function createScopedDocumentFixture() {
 	outside.append(outsideHeading, outsideForm, outsideImage, outsideLink);
 	document.body.append(outside);
 
-	const registry: AttachmentRegistry = {
-		baseUrl: "",
-		names: new Set(),
-		blobUrls: new Map(),
-		disposed: false,
-		cleanup() {},
-	};
+	const registry = registerAttachments({});
 	const runtime = createRuntime(root, baseOptions, registry);
 	const scoped = runtimeDocument(runtime)!;
 	return {

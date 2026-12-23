@@ -10,6 +10,29 @@ test("derives compiled module exports with aliases and view bindings", async ({ 
 	await expect(result).toHaveText("Q:updated / true / view-control / styles");
 });
 
+test("keeps React state across variable updates and unmounts components on disposal", async ({ page, baseURL }) => {
+	await page.route("https://esm.sh/**", (route) =>
+		route.fulfill({
+			contentType: "text/javascript",
+			headers: { "access-control-allow-origin": "*" },
+			body: `export * from "${baseURL}/esm${new URL(route.request().url()).pathname}.ts";`,
+		}),
+	);
+	await page.goto("/?scenario=react");
+	await expect(page.getByLabel("Committed at ready", { exact: true })).toHaveText("Total 0, step 1");
+	const counter = page.getByRole("region", { name: "React notebook", exact: true }).getByRole("button");
+	await counter.click();
+	await expect(counter).toHaveText("Total 1, step 1");
+	await page.getByRole("button", { name: "Change step", exact: true }).click();
+	await expect(counter).toHaveText("Total 1, step 5");
+	await counter.click();
+	await expect(counter).toHaveText("Total 6, step 5");
+	await expect(page.getByLabel("Unmounted components", { exact: true })).toHaveText("0");
+	await page.getByRole("button", { name: "Dispose React notebook", exact: true }).click();
+	await expect(page.getByLabel("Unmounted components", { exact: true })).toHaveText("1");
+	await expect(counter).toHaveCount(0);
+});
+
 test("renders native SQL results through Notebook Kit table display", async ({ page }) => {
 	await page.goto("/?scenario=sql");
 	const tables = page.getByRole("region", { name: "SQL notebook", exact: true }).getByRole("table");

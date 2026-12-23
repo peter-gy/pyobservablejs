@@ -10,7 +10,7 @@ export type RuntimeSession = {
 };
 
 export function createRuntimeSession(root: HTMLElement, options: RuntimeOptions): RuntimeSession {
-	const attachments = registerAttachments(options.attachments);
+	const attachments = registerAttachments(options.attachments, options.baseUrl);
 	try {
 		const runtime = createRuntime(root, options, attachments);
 		const closeImports = connectNotebookImports(

@@ -2,6 +2,7 @@ import { createCellEvaluation, type CellEvaluation } from "./cell-evaluation";
 import { hostOwnedNames, sourceRuntimeDefinition } from "./ownership";
 import type { Cell } from "@observablehq/notebook-kit";
 import {
+	clear,
 	observe,
 	type Definition as RuntimeDefinition,
 	type DisplayState,
@@ -45,6 +46,7 @@ export type CellRenderContext = {
 	viewSync: RuntimeViewSync;
 	values: NotebookValues;
 	diagnostics: DiagnosticCollector;
+	onDisplay(value: RuntimeValue): void;
 };
 
 type EvaluatedCellContext = CellRenderContext & { evaluation: CellEvaluation };
@@ -101,7 +103,10 @@ function defineCell(target: CellRenderTarget, context: EvaluatedCellContext, roo
 		};
 		if (ownedNames.length === exposed.length && ownedNames.length > 0) {
 			sync?.configure(exposed, false);
-			renderVariableCell(runtime, root, cell, definition, ownedNames, observeDiagnostics(observer, target, context));
+			releaseOnAbort(
+				renderVariableCell(runtime, root, cell, definition, ownedNames, observeDiagnostics(observer, target, context)),
+				context.signal,
+			);
 			context.evaluation.observeVariables(runtime, exposed, runtimeOutputNames(definition));
 			return;
 		}
@@ -110,21 +115,27 @@ function defineCell(target: CellRenderTarget, context: EvaluatedCellContext, roo
 		const observeCell = visible
 			? createVisibleCellObserver(viewSync, sourceDefinition, displayName, sync, renderError)
 			: createRuntimeInputObserver(observer, viewSync, sourceDefinition);
-		defineRuntimeCell(
-			runtime,
-			root,
-			cell,
-			sourceDefinition,
-			observeDiagnostics(
-				exposed.length ? observeCell : observeAnonymous(observeCell, context.values, target.index, context.diagnostics),
-				target,
-				context,
+		releaseOnAbort(
+			defineRuntimeCell(
+				runtime,
+				root,
+				cell,
+				sourceDefinition,
+				observeDiagnostics(
+					exposed.length
+						? observeCell
+						: observeAnonymous(observeCell, context.values, target.index, context.diagnostics),
+					target,
+					context,
+				),
+				{
+					document: runtimeDocument(runtime),
+					notebookNames,
+					runtimeProfile,
+					onDisplay: context.onDisplay,
+				},
 			),
-			{
-				document: runtimeDocument(runtime),
-				notebookNames,
-				runtimeProfile,
-			},
+			context.signal,
 		);
 		context.evaluation.observeVariables(runtime, exposed, runtimeOutputNames(definition));
 	} catch (error) {
@@ -142,6 +153,18 @@ function defineCell(target: CellRenderTarget, context: EvaluatedCellContext, roo
 		root.appendChild(createTopLevelError(error, root.ownerDocument));
 		sync?.fail(error, "rendering");
 	}
+}
+
+/** Unmount the React roots that a display retains for its later evaluations. */
+function releaseOnAbort(state: DisplayState, signal: AbortSignal): void {
+	signal.addEventListener(
+		"abort",
+		() => {
+			state.autoclear = true;
+			clear(state);
+		},
+		{ once: true },
+	);
 }
 
 function createRuntimeInputObserver(
@@ -185,7 +208,7 @@ function renderVariableCell(
 	sourceDefinition: RuntimeCellDefinition,
 	names: string[],
 	observer: typeof observe,
-): void {
+): DisplayState {
 	const definition: RuntimeDefinition = {
 		id: cell.id,
 		body: (...values: RuntimeValue[]) =>
@@ -197,7 +220,7 @@ function renderVariableCell(
 		autoview: false,
 		automutable: false,
 	};
-	defineCompiledRuntimeCell(runtime, root, definition, observer);
+	return defineCompiledRuntimeCell(runtime, root, definition, observer);
 }
 
 function createVisibleCellObserver(
@@ -341,6 +364,10 @@ function observeDiagnostics(
 			},
 			fulfilled(value) {
 				if (context.signal.aborted) return;
+				if (definition.autodisplay) {
+					// SAFETY: RuntimeValue includes every native Observable value.
+					context.onDisplay(value as RuntimeValue);
+				}
 				try {
 					observer.fulfilled(value);
 				} catch (cause) {

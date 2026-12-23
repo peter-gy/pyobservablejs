@@ -1,6 +1,6 @@
 import type { RuntimeValue } from "@observablehq/runtime";
 import { afterEach, describe, expect, test, vi } from "vite-plus/test";
-import { registerAttachments, type AttachmentRegistry } from "../src/attachments";
+import { registerAttachments } from "../src/attachments";
 import { createRuntime, createRuntimeCleanup, type NotebookOptions } from "../src/environment";
 import { isNumber, isString } from "../src/value-kind";
 import { waitFor } from "./testing";
@@ -218,13 +218,7 @@ describe("runtime environment", () => {
 		}
 		vi.stubGlobal("ResizeObserver", TestResizeObserver);
 		const root = document.createElement("div");
-		const registry: AttachmentRegistry = {
-			baseUrl: "",
-			names: new Set(),
-			blobUrls: new Map(),
-			disposed: false,
-			cleanup() {},
-		};
+		const registry = registerAttachments({});
 		const runtime = createRuntime(root, baseOptions, registry);
 		const values: number[] = [];
 
@@ -270,13 +264,7 @@ describe("runtime environment", () => {
 		const el = document.createElement("div");
 		root.append(el);
 		document.body.append(root);
-		const registry: AttachmentRegistry = {
-			baseUrl: "",
-			names: new Set(),
-			blobUrls: new Map(),
-			disposed: false,
-			cleanup() {},
-		};
+		const registry = registerAttachments({});
 		const runtime = createRuntime(root, baseOptions, registry);
 		runtime.main.define("directDarkProbe", ["dark"], (dark: boolean) => dark);
 		runtime.main.define("generatorDarkProbe", ["Generators"], (Generators: { dark(): AsyncGenerator<boolean> }) =>

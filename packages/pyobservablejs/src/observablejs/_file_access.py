@@ -10,6 +10,7 @@ from collections.abc import Iterator, Mapping
 from typing import TYPE_CHECKING, Any
 
 from . import _conversions as convert
+from ._attachment_names import attachment_name
 
 if TYPE_CHECKING:
     import pandas
@@ -140,7 +141,7 @@ class Files(Mapping[str, FileReference]):
     def __getitem__(self, name: str) -> FileReference:
         if name not in self:
             raise KeyError(name)
-        return FileReference(self._notebook, name)
+        return FileReference(self._notebook, attachment_name(name))
 
     def __iter__(self) -> Iterator[str]:
         inspection = self._notebook._analysis_cache
@@ -158,7 +159,7 @@ class Files(Mapping[str, FileReference]):
         )
 
     def __contains__(self, name: object) -> bool:
-        return name in tuple(iter(self))
+        return isinstance(name, str) and attachment_name(name) in tuple(self)
 
     def __len__(self) -> int:
         return sum(1 for _ in self)
@@ -255,9 +256,7 @@ class AsyncFiles(Mapping[str, AsyncFileReference]):
         self._view = view
 
     def __getitem__(self, name: str) -> AsyncFileReference:
-        if name not in self._notebook.files:
-            raise KeyError(name)
-        return AsyncFileReference(FileReference(self._notebook, name), self._view)
+        return AsyncFileReference(self._notebook.files[name], self._view)
 
     def __iter__(self) -> Iterator[str]:
         return iter(self._notebook.files)

@@ -4,9 +4,7 @@ import type { RuntimeCellDefinition } from "./definition";
 export function transpileObservableSql(cell: Cell): RuntimeCellDefinition {
 	if (!cell.value) return transpile(cell, { resolveLocalImports: true });
 	const database = cell.database ?? "var:db";
-	const source = database.startsWith("var:")
-		? database.slice(4)
-		: `DatabaseClient(${JSON.stringify(database)}, ${JSON.stringify({ id: cell.id, since: cell.since })})`;
+	const source = databaseExpression(cell, database);
 	const query = transpileTemplate(
 		cell.value,
 		`__query.sql(${source}, invalidation, ${JSON.stringify(database.startsWith("var:") ? source : database)})`,
@@ -39,4 +37,12 @@ yield ${rows};
 		autodisplay: false,
 		display: false,
 	};
+}
+
+function databaseExpression(cell: Cell, database: string): string {
+	if (database.startsWith("var:")) return database.slice("var:".length);
+	if (database.startsWith("file:")) {
+		return `await DatabaseClient.of(FileAttachment(${JSON.stringify(database.slice("file:".length))}))`;
+	}
+	return `DatabaseClient(${JSON.stringify(database)}, ${JSON.stringify({ id: cell.id, since: cell.since })})`;
 }

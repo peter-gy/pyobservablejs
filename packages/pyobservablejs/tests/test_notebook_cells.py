@@ -45,7 +45,7 @@ def test_cell_defaults_to_observable_js_and_dedents(script_tags: ScriptTags) -> 
 
 def test_notebook_rejects_list_wrapped_cells() -> None:
     bad_cells: Any = [obs.ojs("answer = 42")]
-    with pytest.raises(TypeError, match="obs.ojs"):
+    with pytest.raises(TypeError, match="obs.Cell or a cell helper"):
         obs.Notebook(bad_cells)
 
 

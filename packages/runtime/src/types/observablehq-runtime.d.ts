@@ -46,6 +46,7 @@ declare module "@observablehq/runtime" {
 	export class Module {
 		_runtime: Runtime;
 		_scope: Map<string, Variable>;
+		_builtins: Map<string, readonly [inputs: readonly string[], definition: VariableDefinition]>;
 		_resolve(name: string): Variable;
 		builtin(name: string, value: RuntimeValue): void;
 		builtin(name: string, inputs: readonly string[], definition: VariableDefinition): void;

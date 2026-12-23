@@ -1,13 +1,11 @@
 import { headlessRequire } from "./headless-require";
-import { NotebookRuntime, library } from "@observablehq/notebook-kit/runtime";
-import type { RuntimeLibrary } from "@observablehq/runtime";
+import { NotebookRuntime, library, main as kit, runtime as kitRuntime } from "@observablehq/notebook-kit/runtime";
+import type { Module, RuntimeLibrary } from "@observablehq/runtime";
 import { Library } from "@observablehq/stdlib";
 import {
 	createDuckDBClient,
 	createFileAttachment,
 	extendRuntimeFileAttachments,
-	fileDatabase,
-	loadSQLiteModule,
 	SQLiteDatabaseClient,
 	type AttachmentRegistry,
 } from "./attachments";
@@ -32,6 +30,7 @@ export type NotebookOptions = RuntimeOptions & {
 
 type NotebookRuntimeBuiltins = NonNullable<ConstructorParameters<typeof NotebookRuntime>[0]>;
 const RUNTIME_CORE_NAMES = ["@variable", "invalidation", "visibility"] as const;
+const DATABASE_NAMES = ["db", "vg"] as const;
 const builtinNamesByRuntime = new WeakMap<NotebookRuntime, ReadonlySet<string>>();
 const observableRequire = Symbol.for("@pyobservablejs/runtime/observable-require/v1");
 
@@ -45,16 +44,27 @@ export function createRuntime(
 	assertNoBuiltinCollisions(options.variables, builtinNames);
 	const variableBuiltins = createVariableBuiltins(options.variables);
 	const runtime = new NotebookRuntime(toNotebookRuntimeBuiltins({ ...builtins, ...variableBuiltins }));
-	// NotebookRuntime defines `db` on its main module over every file registered
-	// on the page, and main-module builtins shadow runtime builtins. A `db`
-	// variable keeps precedence. Otherwise `db` reads this runtime's attachments.
-	const db = variableBuiltins.db;
-	if (db) runtime.main.builtin("db", [], db);
-	else runtime.main.builtin("db", ...fileDatabase(attachmentRegistry));
+	bindDatabaseBuiltins(runtime.main, attachmentRegistry);
+	// Module builtins shadow the runtime builtins that carry variables.
+	for (const name of DATABASE_NAMES) {
+		const variable = variableBuiltins[name];
+		if (variable) runtime.main.builtin(name, [], variable);
+	}
 	builtinNamesByRuntime.set(runtime, builtinNames);
-	extendRuntimeFileAttachments(runtime);
+	extendRuntimeFileAttachments(runtime, attachmentRegistry);
 	bindRuntimeScope(runtime, scope);
 	return runtime;
+}
+
+/**
+ * Notebook Kit defines `db` and `vg` on its main module, with `db` over every
+ * file registered on the page. Each notebook module gets its own pair: `db`
+ * reads that notebook's attachments, and `vg` plots from that `db`.
+ */
+export function bindDatabaseBuiltins(module: Module, registry: AttachmentRegistry): void {
+	module.builtin("db", ...kitRuntime.fileDatabase(registry.files.values()));
+	const vg = kit._builtins.get("vg");
+	if (vg) module.builtin("vg", ...vg);
 }
 
 export function createRuntimeBuiltins(
@@ -71,7 +81,7 @@ export function createRuntimeBuiltins(
 				createDuckDBClient(DuckDBClient, attachmentRegistry),
 			),
 		FileAttachment: () => createFileAttachment(options.baseUrl, attachmentRegistry),
-		SQLite: () => loadSQLiteModule(),
+		SQLite: library.SQLite,
 		SQLiteDatabaseClient: () => SQLiteDatabaseClient,
 		document: () => scope.document,
 		width: options.headless ? () => 640 : () => library.Generators().width(root),

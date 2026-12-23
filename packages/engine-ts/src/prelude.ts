@@ -1,5 +1,6 @@
 import { createFetch, EngineHeaders, EngineRequest, EngineResponse } from "./fetch";
 import { claimHost } from "./host";
+import { wasmStreaming } from "./wasm";
 
 /** Host operations, claimed before any other engine module evaluates. */
 export const host = claimHost();
@@ -15,3 +16,4 @@ Object.assign(globalThis, {
 		setTimeout(callback, 0, ...args),
 	clearImmediate: (id: number) => clearTimeout(id),
 });
+Object.assign(WebAssembly, wasmStreaming);

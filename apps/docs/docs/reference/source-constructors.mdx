@@ -51,6 +51,9 @@ notebook = obs.Notebook.from_html(
 - `variables` sets the initial Python-owned variable mapping.
 - `show_pinned_source` displays source for cells marked as pinned.
 
+A cell without an `id` attribute receives the id that Notebook Kit derives from
+its source, so editing one cell keeps the ids of the others.
+
 The constructor raises `TypeError` for an invalid source type or file mapping.
 It raises `ValueError` for malformed notebook metadata, duplicate cell ids or
 keys, unsupported themes, and invalid local import graphs. File reads may raise
@@ -120,7 +123,7 @@ Creates a notebook from an existing `observablejs.types.ObservableDocument`.
 `ObservableClassicDocument` uses `nodes`, where `js` means Observable
 JavaScript. `ObservableNotebookModel` uses `cells`, while
 `ObservablePageDocument` carries those cells in `body`. Native cells preserve
-`js`, `ts`, and `ojs` as distinct languages. `stdlib` selects the library independently:
+`js`, `ts`, `tsx`, and `ojs` as distinct languages. `stdlib` selects the library independently:
 `"1"` uses classic Observable builtins and `"2"` uses Notebook Kit builtins.
 The defaults are `"1"` for classic documents and `"2"` for native models.
 Cell keys follow the same rules as `from_observablehq()`.
