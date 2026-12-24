@@ -32,6 +32,36 @@ def freeze_value(value: Any) -> Any:
     return value
 
 
+class VariableSnapshot(Mapping[str, object]):
+    """Read-only Python values of serialized variables, each decoded on first use."""
+
+    def __init__(
+        self, wire: Mapping[str, Any], previous: VariableSnapshot | None = None
+    ) -> None:
+        self._wire = wire
+        self._values: dict[str, object] = {}
+        if previous is not None:
+            self._values = {
+                name: value
+                for name, value in previous._values.items()
+                if name in wire and wire[name] is previous._wire[name]
+            }
+
+    def __getitem__(self, name: str) -> object:
+        if name not in self._values:
+            self._values[name] = freeze_value(deserialize_value(self._wire[name]))
+        return self._values[name]
+
+    def __iter__(self) -> Iterator[str]:
+        return iter(self._wire)
+
+    def __len__(self) -> int:
+        return len(self._wire)
+
+    def __repr__(self) -> str:
+        return repr(dict(self))
+
+
 TYPE_KEY = "__observablejs_type__"
 _MAX_SAFE_JS_INTEGER = 9_007_199_254_740_991
 _JSON_SCALAR_TYPES = frozenset({type(None), bool, int, float, str})
@@ -151,7 +181,8 @@ def same_wire_value(left: Any, right: Any) -> bool:
     if type(left) is not type(right):
         return False
     if isinstance(left, list):
-        return len(left) == len(right) and all(
+        # Python's own comparison finds a difference in a long column quickly.
+        return left == right and all(
             same_wire_value(left_item, right_item)
             for left_item, right_item in zip(left, right, strict=True)
         )
@@ -200,9 +231,13 @@ def serialize_value(value: Any) -> Any:
             "value": base64.standard_b64encode(data).decode("ascii"),
         }
 
-    records = _try_dataframe_records(value)
-    if records is not None:
-        return serialize_value(records)
+    columns = _try_dataframe_columns(value)
+    if columns is not None:
+        return {
+            TYPE_KEY: "table",
+            "length": len(value),
+            "columns": [_serialize_column(str(name), items) for name, items in columns],
+        }
 
     series = _try_series_values(value)
     if series is not None:
@@ -217,12 +252,47 @@ def serialize_value(value: Any) -> Any:
         if TYPE_KEY in serialized:
             return {TYPE_KEY: "object", "value": serialized}
         return serialized
-    if isinstance(value, range):
-        return list(value)
     if isinstance(value, Iterable):
-        return [serialize_value(v) for v in value]
+        items = list(value)
+        return items if _is_json(items) else [serialize_value(v) for v in items]
 
     raise TypeError(f"Value of type {type(value).__name__!r} is not serializable")
+
+
+def _serialize_column(name: str, values: list[Any]) -> dict[str, Any]:
+    """Return one table column, whose type tells the browser what to revive."""
+
+    if _is_json(values):
+        return {"name": name, "type": "json", "values": values}
+    kinds = set(map(type, values)) - {type(None)}
+    if all(issubclass(kind, _dt.date) for kind in kinds):
+        dates = [None if value is None else value.isoformat() for value in values]
+        return {"name": name, "type": "datetime", "values": dates}
+    return {
+        "name": name,
+        "type": "tagged",
+        "values": [serialize_value(value) for value in values],
+    }
+
+
+def _is_json(values: list[Any]) -> bool:
+    """Whether JSON carries every item without a type tag."""
+
+    kinds = set(map(type, values))
+    if not kinds <= _JSON_SCALAR_TYPES:
+        return False
+    integers = _of_type(values, int, kinds)
+    if integers and not (
+        -_MAX_SAFE_JS_INTEGER <= min(integers) and max(integers) <= _MAX_SAFE_JS_INTEGER
+    ):
+        return False
+    return all(map(math.isfinite, _of_type(values, float, kinds)))
+
+
+def _of_type(values: list[Any], kind: type, kinds: set[type]) -> list[Any]:
+    if kinds == {kind}:
+        return values
+    return [value for value in values if type(value) is kind] if kind in kinds else []
 
 
 def deserialize_value(value: Any) -> Any:
@@ -302,6 +372,8 @@ def deserialize_value(value: Any) -> Any:
         return _map_value(value["value"])
     if tag == "set" and isinstance(value.get("value"), list):
         return [deserialize_value(item) for item in value["value"]]
+    if tag == "table":
+        return _table_rows(value)
     return {key: deserialize_value(item) for key, item in value.items()}
 
 
@@ -316,13 +388,37 @@ def _map_value(entries: list[Any]) -> Any:
     return mapping if len(mapping) == len(pairs) else pairs
 
 
-def _try_dataframe_records(value: Any) -> Any | None:
-    if _is_loaded_type(value, "polars", "DataFrame") and hasattr(value, "to_dicts"):
-        return value.to_dicts()
-    if _is_loaded_type(value, "pandas", "DataFrame") and hasattr(value, "to_dict"):
-        return value.to_dict(orient="records")
+def _table_rows(table: Mapping[str, Any]) -> list[dict[str, Any]]:
+    rows: list[dict[str, Any]] = [{} for _ in range(table["length"])]
+    for column in table["columns"]:
+        name, items = column["name"], column["values"]
+        if column["type"] == "datetime":
+            items = [
+                item
+                if item is None
+                else deserialize_value({TYPE_KEY: "datetime", "value": item})
+                for item in items
+            ]
+        elif column["type"] == "tagged":
+            items = [deserialize_value(item) for item in items]
+        for row, item in zip(rows, items, strict=True):
+            row[name] = item
+    return rows
+
+
+def _try_dataframe_columns(value: Any) -> list[tuple[object, list[Any]]] | None:
+    if _is_loaded_type(value, "polars", "DataFrame"):
+        return list(value.to_dict(as_series=False).items())
+    if _is_loaded_type(value, "pandas", "DataFrame"):
+        return [
+            (name, _pandas_values(value.iloc[:, index]))
+            for index, name in enumerate(value.columns)
+        ]
     if _is_loaded_type(value, "pyarrow", "Table"):
-        return value.to_pylist()
+        return [
+            (name, value.column(index).to_pylist())
+            for index, name in enumerate(value.column_names)
+        ]
     if _is_loaded_type(value, "polars", "LazyFrame"):
         raise TypeError("Call collect() on a LazyFrame to use it as a variable")
     return None
@@ -332,8 +428,17 @@ def _try_series_values(value: Any) -> Any | None:
     if _is_loaded_type(value, "polars", "Series") and hasattr(value, "to_list"):
         return value.to_list()
     if _is_loaded_type(value, "pandas", "Series") and hasattr(value, "tolist"):
-        return value.tolist()
+        return _pandas_values(value)
     return None
+
+
+def _pandas_values(series: Any) -> list[Any]:
+    values = series.tolist()
+    if not series.hasnans:
+        return values
+    # Nullable columns mark a missing value with an object that only pandas knows.
+    missing = sys.modules["pandas"].NA
+    return [None if value is missing else value for value in values]
 
 
 _MISSING = object()

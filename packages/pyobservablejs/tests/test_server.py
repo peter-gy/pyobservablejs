@@ -1016,28 +1016,18 @@ def test_references_compare_by_selection_and_have_no_truth_value() -> None:
         assert "n" not in catalog.datasets
 
 
-def test_concurrent_writes_and_reads_end_on_the_latest_values(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    from observablejs._controller import NotebookController
-
+def test_concurrent_writes_and_reads_end_on_the_latest_values() -> None:
     with obs.Notebook(
         obs.js("const total = `${a}:${b}`;"), variables={"a": 0, "b": 0}
     ) as notebook:
         total = notebook.data["total"]
         assert total.to_python() == "0:0"
-        original = NotebookController.set_trait
         during: list[object] = []
-
-        def read_between_traits(self: Any, name: str, value: object) -> None:
-            if name in {"_variables", "_variable_update"}:
-                during.append(total.to_python())
-            original(self, name, value)
-
-        monkeypatch.setattr(NotebookController, "set_trait", read_between_traits)
+        notebook._controller.observe(
+            lambda _change: during.append(total.to_python()), names="revision"
+        )
         notebook.variables["a"] = 5
-        monkeypatch.undo()
-        assert set(during) == {"5:0"}
+        assert during == ["5:0"]
         notebook.variables["b"] = 1
         assert total.to_python() == "5:1"
 

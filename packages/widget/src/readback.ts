@@ -2,12 +2,15 @@ import { isNumber } from "@pyobservablejs/runtime/values";
 import { errorDetails } from "@pyobservablejs/runtime";
 import type { Diagnostic, NotebookState } from "@pyobservablejs/runtime";
 import { readCaptureState } from "./model";
-import type { AnyWidgetModel, WidgetModel } from "./model";
+import { isRecord, resultKey } from "./model";
+import type { AnyWidgetModel, WidgetModel, WireResult } from "./model";
 import { createWireBudget, sameWireValue, encodeCellResult } from "@pyobservablejs/protocol";
-import type { WireBudget } from "@pyobservablejs/protocol";
+import type { WireBudget, WireCell, WireReadback, WireValue } from "@pyobservablejs/protocol";
 
-type ReadbackState = NonNullable<WidgetModel["_readback"]>;
-type CellReadback = ReadbackState["results"][string];
+type ReadbackState = Omit<WireReadback, "revision">;
+type CellReadback = WireCell;
+/** The model fields that hold one complete readback. */
+export type ReadbackFields = Pick<WidgetModel, "_readback" | `_result_${string}`>;
 type ErrorPhase = CellReadback["errors"][number]["phase"];
 type CachedCell = {
 	revision: number;
@@ -18,16 +21,31 @@ type CachedCell = {
 	diagnostics: ReadonlyArray<Diagnostic>;
 };
 
+// Hosts forward every save to the kernel, and marimo reruns the cells that use the view.
+// Evaluation usually settles within this time, so its pending state never travels.
+const PUBLISH_INTERVAL_MS = 50;
+
+/**
+ * Publishes evaluated cells to Python. Each cell has its own model field, which
+ * travels only when the cell changes. `_readback` names the version of every
+ * cell that belongs to one consistent state. Python asks for all of them again
+ * when it lacks one, such as after another tab wrote the same model.
+ */
 export class ReadbackPublisher {
 	readonly captureState: boolean;
 	readonly #model: AnyWidgetModel;
+	readonly #publisher = crypto.getRandomValues(new Uint32Array(4)).join("-");
 	#transportRevision: number;
 	#inputRevision: number | null;
 	#generation = 0;
 	#closed = false;
 	#cells = new Map<string, CachedCell>();
+	#published = new Map<string, WireResult>();
+	#current: ReadbackState | undefined;
 	#pending: ReadbackState | undefined;
-	#scheduled = false;
+	#timer: ReturnType<typeof setTimeout> | undefined;
+	#due = 0;
+	#publishedAt = -Infinity;
 
 	constructor(
 		model: AnyWidgetModel,
@@ -42,13 +60,21 @@ export class ReadbackPublisher {
 		const current = model.get("_readback");
 		this.#transportRevision = safeRevision(current?.revision) ?? 0;
 		this.#inputRevision = safeRevision(current?.input_revision);
+		const receive = (message: WireValue) => {
+			if (isRecord(message) && message.type === "resend" && message.publisher === this.#publisher) {
+				this.#resend();
+			}
+		};
+		model.on("msg:custom", receive);
 		signal.addEventListener(
 			"abort",
 			() => {
+				model.off("msg:custom", receive);
 				this.#closed = true;
 				this.#generation += 1;
 				this.#cells.clear();
 				this.#pending = undefined;
+				clearTimeout(this.#timer);
 			},
 			{ once: true },
 		);
@@ -74,7 +100,6 @@ export class ReadbackPublisher {
 			);
 			const pending = Object.keys(results).length > 0;
 			this.#enqueue({
-				revision: 0,
 				input_revision: offset,
 				settled_revision: pending ? previous.settled_revision : offset,
 				pending,
@@ -98,7 +123,6 @@ export class ReadbackPublisher {
 			this.#cells = cells;
 			this.diagnostics?.update([...cells.values()].flatMap((cell) => cell.diagnostics));
 			this.#enqueue({
-				revision: 0,
 				input_revision: state.inputRevision + offset,
 				settled_revision: state.settledRevision === null ? null : state.settledRevision + offset,
 				pending: state.pending,
@@ -116,7 +140,6 @@ export class ReadbackPublisher {
 		this.#cells.clear();
 		const revision = (this.#inputRevision ?? -1) + 1;
 		this.#enqueue({
-			revision: 0,
 			input_revision: revision,
 			settled_revision: revision,
 			pending: false,
@@ -125,19 +148,30 @@ export class ReadbackPublisher {
 		});
 	}
 
-	snapshot(): ReadbackState {
+	/** Publish the current state and return its fields, for a reply that must not wait for the model. */
+	snapshot(): ReadbackFields {
 		this.#flush();
-		const snapshot = this.#model.get("_readback");
-		if (!snapshot) {
+		const readback = this.#model.get("_readback");
+		if (!readback) {
 			throw new Error("View readback is unavailable");
 		}
-		return snapshot;
+		const results = Array.from(this.#published, ([index, result]) => [resultKey(index), result] as const);
+		return { _readback: readback, ...Object.fromEntries(results) };
+	}
+
+	#resend(): void {
+		this.#published.clear();
+		this.#pending ??= this.#current;
+		this.#flush();
 	}
 
 	#flush(): void {
+		clearTimeout(this.#timer);
+		this.#timer = undefined;
 		const pending = this.#pending;
 		this.#pending = undefined;
 		if (pending && !this.#closed) {
+			this.#publishedAt = performance.now();
 			try {
 				this.#save(pending);
 			} catch (error) {
@@ -149,15 +183,11 @@ export class ReadbackPublisher {
 	#enqueue(state: ReadbackState): void {
 		this.#inputRevision = state.input_revision;
 		this.#pending = state;
-		if (this.#scheduled) {
-			return;
-		}
-		this.#scheduled = true;
-		// Capture native values synchronously, then publish one complete wire snapshot.
-		queueMicrotask(() => {
-			this.#scheduled = false;
-			this.#flush();
-		});
+		const now = performance.now();
+		const due = state.pending ? now + PUBLISH_INTERVAL_MS : Math.max(now, this.#publishedAt + PUBLISH_INTERVAL_MS);
+		this.#due = this.#timer === undefined ? due : Math.min(this.#due, due);
+		clearTimeout(this.#timer);
+		this.#timer = setTimeout(() => this.#flush(), this.#due - now);
 	}
 
 	#serializeCell(
@@ -196,13 +226,31 @@ export class ReadbackPublisher {
 	}
 
 	#save(state: ReadbackState): void {
+		const publisher = this.#publisher;
+		const version = this.#transportRevision + 1;
+		const results: Record<string, number> = {};
+		const changed: Array<[string, WireResult]> = [];
+		for (const [index, cell] of Object.entries(state.results)) {
+			const published = this.#published.get(index);
+			const unchanged = published && sameWireValue(published, { publisher, version: published.version, ...cell });
+			const result = unchanged ? published : { publisher, version, ...cell };
+			results[index] = result.version;
+			if (!unchanged) {
+				changed.push([index, result]);
+			}
+		}
 		const current = this.#model.get("_readback");
-		if (current && sameWireValue({ ...current, revision: 0 }, state)) {
+		const readback = { ...state, publisher, revision: version, results };
+		if (current && sameWireValue({ ...current, revision: version }, readback)) {
 			return;
 		}
-		this.#inputRevision = state.input_revision;
-		state.revision = ++this.#transportRevision;
-		this.#model.set("_readback", state);
+		this.#current = state;
+		this.#transportRevision = version;
+		for (const [index, result] of changed) {
+			this.#published.set(index, result);
+			this.#model.set(resultKey(index), result);
+		}
+		this.#model.set("_readback", readback);
 		this.#model.save_changes();
 	}
 }

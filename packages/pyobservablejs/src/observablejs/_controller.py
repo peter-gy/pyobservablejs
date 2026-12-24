@@ -5,7 +5,7 @@ from __future__ import annotations
 import dataclasses
 import weakref
 from collections.abc import Iterable, Mapping
-from typing import Any, Literal, Protocol
+from typing import Any, Literal, Protocol, cast
 
 import traitlets
 
@@ -26,7 +26,8 @@ class Closable(Protocol):
     def close(self) -> None: ...
 
 
-@dataclasses.dataclass(frozen=True)
+# Compared by identity, so observers hear of every change.
+@dataclasses.dataclass(frozen=True, eq=False)
 class VariableRevision:
     """The variables after one change, published to other threads as a unit."""
 
@@ -43,8 +44,7 @@ class NotebookController(traitlets.HasTraits):
     _spec = traitlets.Dict()
     theme = traitlets.Any(default_value=None)
     _attachments = traitlets.Dict()
-    _variables = traitlets.Dict(default_value={})
-    _variable_update = traitlets.Dict(default_value={})
+    revision: VariableRevision = cast(Any, traitlets.Any())
     _view_values = traitlets.Dict(default_value={})
     _options = traitlets.Dict()
     _cell_keys = traitlets.List(traitlets.Unicode(), default_value=[])
@@ -64,7 +64,6 @@ class NotebookController(traitlets.HasTraits):
         self._variable_values, variable_wire = self._prepare_variables(variables)
         self._resources: weakref.WeakSet[Closable] = weakref.WeakSet()
         self._notebook_closed = False
-        self.revision = VariableRevision(0, "replace", variable_wire, variable_wire)
         spec = dict(model.spec)
         if not model.source:
             spec["cells"] = [
@@ -77,7 +76,7 @@ class NotebookController(traitlets.HasTraits):
                 _spec=spec,
                 theme=model.theme,
                 _attachments=dict(model.attachments),
-                _variables=variable_wire,
+                revision=VariableRevision(0, "replace", variable_wire, variable_wire),
                 _options={"show_source": show_pinned_source},
                 _cell_keys=list(model.cell_keys),
             )
@@ -113,7 +112,7 @@ class NotebookController(traitlets.HasTraits):
             for name, value in prepared.items()
             if name in cleared_view_names
             or not same_wire_value(
-                self._variables.get(name, _MISSING_VARIABLE), serialized[name]
+                self.revision.variables.get(name, _MISSING_VARIABLE), serialized[name]
             )
         }
         if not changed:
@@ -121,7 +120,10 @@ class NotebookController(traitlets.HasTraits):
         changed_wire = {name: serialized[name] for name in changed}
         self._variable_values = {**self._variable_values, **changed}
         self._publish_variables(
-            "set", {**self._variables, **changed_wire}, changed_wire, serialized
+            "set",
+            {**self.revision.variables, **changed_wire},
+            changed_wire,
+            serialized,
         )
         return True
 
@@ -137,7 +139,11 @@ class NotebookController(traitlets.HasTraits):
         self._require_open()
         return self._replace_variables(
             {key: value for key, value in self._variable_values.items() if key != name},
-            {key: value for key, value in self._variables.items() if key != name},
+            {
+                key: value
+                for key, value in self.revision.variables.items()
+                if key != name
+            },
         )
 
     def _require_open(self) -> None:
@@ -153,12 +159,19 @@ class NotebookController(traitlets.HasTraits):
         self, values: Mapping[str, Any], wire: Mapping[str, Any]
     ) -> bool:
         python_names = set(self._variable_values).union(wire)
-        if same_wire_value(self._variables, wire) and not (
+        if same_wire_value(self.revision.variables, wire) and not (
             python_names.intersection(self._view_values)
         ):
             return False
         self._variable_values = dict(values)
-        wire = dict(wire)
+        # Equal values keep their identity, so views receive only the changed ones.
+        previous = self.revision.variables
+        wire = {
+            name: previous[name]
+            if name in previous and same_wire_value(previous[name], value)
+            else value
+            for name, value in wire.items()
+        }
         self._publish_variables("replace", wire, wire, python_names)
         return True
 
@@ -169,14 +182,10 @@ class NotebookController(traitlets.HasTraits):
         update: Mapping[str, Any],
         python_names: Iterable[str],
     ) -> None:
-        sequence = self.revision.sequence + 1
-        self.revision = VariableRevision(sequence, kind, variables, update)
         with self.hold_trait_notifications():
             self._clear_view_values(python_names)
-            self.set_trait("_variables", variables)
-            self.set_trait(
-                "_variable_update",
-                {"seq": sequence, "kind": kind, "values": update},
+            self.revision = VariableRevision(
+                self.revision.sequence + 1, kind, variables, update
             )
 
     def _clear_view_values(self, names: Iterable[str]) -> None:

@@ -113,7 +113,8 @@ mount method or replace the mount when its source, selection, attachments, or
 runtime options change.
 
 `protocol/src/values.ts` owns the Python wire codec shared by the widget and engine. `ReadbackPublisher` serializes
-native runtime results and publishes one revisioned `_readback` mapping. It owns transport revisions and
+native runtime results and publishes the cells that changed with a revisioned
+`_readback` mapping that names their versions. It owns transport revisions and
 generation guards across remounts. Serialization failures become cell errors at
 this boundary.
 
@@ -130,6 +131,8 @@ synchronization, and teardown paths.
 
 `Notebook` is the public [traitlets](https://traitlets.readthedocs.io/)
 controller. Traitlets provides validated attributes and change notifications.
+The package imports the widget stack in the first `view()`, so evaluation without a
+view loads neither ipywidgets nor IPython.
 The controller owns the prepared definition, canonical cell handles, variables,
 attachment records, theme, and detached `NotebookState`.
 

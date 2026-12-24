@@ -94,6 +94,12 @@ class ViewRequests:
         finally:
             self._ready.discard(future)
 
+    def resend(self, publisher: str) -> None:
+        """Ask one browser tab to publish every cell result again."""
+
+        if not self._closed:
+            self._send("resend", publisher=publisher)
+
     def close(self) -> None:
         if self._closed:
             return

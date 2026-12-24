@@ -23,7 +23,7 @@ from ._host import (
     validate_network,
 )
 from ._imports import NotebookImports
-from ._readback import state_from_readback, validate_readback_wire
+from ._readback import decode_state
 from .types import ViewState
 
 if TYPE_CHECKING:
@@ -304,14 +304,11 @@ class Evaluation:
         notebook = self._notebook
         if "inspection" in value and notebook._analysis_cache is None:
             notebook._analysis_cache = decode_analysis(value["inspection"], notebook)
+        revision, state = decode_state(notebook, self._indexes, value["state"])
         snapshot = _Snapshot(
-            value["state"]["revision"],
+            revision,
             value["generation"],
-            state_from_readback(
-                notebook,
-                self._indexes,
-                validate_readback_wire(value["state"], self._indexes),
-            ),
+            state,
             decode_datasets(
                 value["datasets"], notebook, value["generation"], self._identity
             ),

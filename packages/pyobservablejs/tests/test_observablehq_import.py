@@ -14,6 +14,7 @@ from helpers import (
     ObservableHQResponseInstaller,
     ScriptTags,
     notebook_session,
+    wire_variables,
 )
 
 
@@ -887,6 +888,4 @@ def test_notebook_from_observablehq_initial_variables_serialize_to_frontend_stat
     )
 
     assert widget.variables == {"py_answer": 7}
-    assert notebook_session(widget).get_state(["_variables"])["_variables"] == {
-        "py_answer": 7
-    }
+    assert wire_variables(widget) == {"py_answer": 7}

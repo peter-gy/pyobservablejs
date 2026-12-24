@@ -3,10 +3,11 @@ import type { Diagnostic, MountedNotebook } from "@pyobservablejs/runtime";
 import { isNumber, isString } from "@pyobservablejs/runtime/values";
 import { isRecord, readSelector, readOptions, executeRead, describeResponse } from "@pyobservablejs/protocol";
 import type { WireValue, WireRead } from "@pyobservablejs/protocol";
-import type { AnyWidgetModel, WidgetModel, WireDiagnostics } from "./model";
+import type { AnyWidgetModel, WireDiagnostics } from "./model";
+import type { ReadbackFields } from "./readback";
 
 type NotebookAccess = Pick<MountedNotebook, "inspection" | "datasets" | "read" | "discover" | "diagnostics">;
-export type ReadySnapshot = { readback: NonNullable<WidgetModel["_readback"]>; diagnostics: WireDiagnostics };
+export type ReadySnapshot = { readback: ReadbackFields; diagnostics: WireDiagnostics };
 type ResponseBody =
 	| {
 			result:

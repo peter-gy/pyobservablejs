@@ -1,7 +1,15 @@
 import { expect, test, vi } from "vite-plus/test";
 import { DiagnosticPublisher } from "../src/errors";
 import { ReadbackPublisher } from "../src/readback";
-import { createHost, createNotebookFixture, createView, renderProps, variableValue, widget } from "./testing";
+import {
+	createHost,
+	createNotebookFixture,
+	createView,
+	renderProps,
+	setVariables,
+	variableValue,
+	widget,
+} from "./testing";
 
 test("publishes bootstrap failures with stacks when capture is disabled", async () => {
 	const view = createView();
@@ -54,7 +62,7 @@ test("reports authored errors and recovery with capture disabled", async () => {
 		_spec: {
 			cells: [{ id: 12, mode: "ojs", value: 'answer = fail ? (() => {throw new Error("authored failure")})() : 42' }],
 		},
-		_variables: { fail: true },
+		variables: { fail: true },
 		_cell_keys: ["answer"],
 	});
 	view.set("_capture_state", false);
@@ -69,7 +77,7 @@ test("reports authored errors and recovery with capture disabled", async () => {
 				message: "authored failure",
 				cell: { index: 0, id: 12, key: "answer", mode: "ojs", source: expect.stringContaining("authored failure") },
 			});
-		session.set("_variable_update", { seq: 1, kind: "set", values: { fail: false } });
+		setVariables(session, 1, "set", { fail: false });
 		await expect.poll(() => view.get("_diagnostics")).toMatchObject({ sequence: 1, errors: [] });
 		expect(view.get("_readback")?.input_revision).toBeNull();
 	} finally {
@@ -80,14 +88,14 @@ test("reports authored errors and recovery with capture disabled", async () => {
 test("catches model event failures and retains them through fatal cleanup", async () => {
 	const { session, view, host } = createNotebookFixture({
 		_spec: { cells: [{ id: 1, mode: "ojs", value: "answer = gain" }] },
-		_variables: { gain: 1 },
+		variables: { gain: 1 },
 	});
 	const controller = new AbortController();
 	const el = document.createElement("div");
 	try {
 		widget.render(renderProps(view, el, controller.signal, host));
 		await expect.poll(() => variableValue(view, "answer")).toBe(1);
-		expect(() => session.set("_variable_update", { seq: 1, kind: "set", values: { document: 42 } })).not.toThrow();
+		expect(() => setVariables(session, 1, "set", { document: 42 })).not.toThrow();
 		await expect
 			.poll(() => view.get("_diagnostics")?.errors?.[0])
 			.toMatchObject({
@@ -128,7 +136,7 @@ test("clears stale diagnostics on a new mount and rejects callbacks from the old
 	controller.abort();
 });
 
-test("reports readback microtask transport failures", async () => {
+test("reports readback transport failures", async () => {
 	const model = createView();
 	const controller = new AbortController();
 	const fail = vi.fn();
@@ -137,15 +145,14 @@ test("reports readback microtask transport failures", async () => {
 		throw new Error("comm failed");
 	});
 	publisher.start()({ inputRevision: 0, settledRevision: 0, pending: false, graph: null, results: {}, errors: [] });
-	await Promise.resolve();
-	expect(fail).toHaveBeenCalledWith(expect.objectContaining({ message: "comm failed" }));
+	await expect.poll(() => fail.mock.calls).toEqual([[expect.objectContaining({ message: "comm failed" })]]);
 	controller.abort();
 });
 
 test("acknowledges readiness after the requested Python update is applied and readback commits", async () => {
 	const { session, view, host } = createNotebookFixture({
 		_spec: { cells: [{ id: 1, mode: "ojs", value: "answer = gain" }] },
-		_variables: { gain: 1 },
+		variables: { gain: 1 },
 	});
 	const controller = new AbortController();
 	try {
@@ -168,14 +175,14 @@ test("acknowledges readiness after the requested Python update is applied and re
 		});
 		await Promise.resolve();
 		expect(view.sentMessages()).toHaveLength(0);
-		session.set("_variable_update", { seq: 1, kind: "set", values: { gain: 9 } });
+		setVariables(session, 1, "set", { gain: 9 });
 		await expect.poll(() => view.sentMessages().length).toBe(1);
 		expect(view.sentMessages()[0].content).toMatchObject({
 			type: "response",
 			id: "checkpoint",
 			result: {
 				ready: true,
-				readback: { revision: revisionAtResponse, pending: false },
+				readback: { _readback: { revision: revisionAtResponse, pending: false } },
 				diagnostics: { sequence: 1, errors: [] },
 			},
 		});
@@ -237,7 +244,7 @@ test("carries readiness state and all diagnostics when trait delivery is delayed
 				{ id: 2, mode: "ojs", value: 'second = fail ? (() => {throw new Error("second failed")})() : 2' },
 			],
 		},
-		_variables: { fail: false },
+		variables: { fail: false },
 	});
 	const controller = new AbortController();
 	try {
@@ -256,7 +263,7 @@ test("carries readiness state and all diagnostics when trait delivery is delayed
 				params: { operation: "ready", sequence },
 			});
 		request("failure", 1);
-		session.set("_variable_update", { seq: 1, kind: "set", values: { fail: true } });
+		setVariables(session, 1, "set", { fail: true });
 		await expect.poll(() => view.sentMessages().length).toBe(1);
 		expect(view.sentMessages()[0].content).toMatchObject({
 			id: "failure",
@@ -270,13 +277,17 @@ test("carries readiness state and all diagnostics when trait delivery is delayed
 			},
 		});
 		request("recovery", 2);
-		session.set("_variable_update", { seq: 2, kind: "set", values: { fail: false } });
+		setVariables(session, 2, "set", { fail: false });
 		await expect.poll(() => view.sentMessages().length).toBe(2);
 		expect(view.sentMessages()[1].content).toMatchObject({
 			id: "recovery",
 			result: {
 				ready: true,
-				readback: { pending: false, results: { 0: { values: { first: 1 } }, 1: { values: { second: 2 } } } },
+				readback: {
+					_readback: { pending: false },
+					_result_0: { values: { first: 1 } },
+					_result_1: { values: { second: 2 } },
+				},
 				diagnostics: { sequence: 2, errors: [] },
 			},
 		});

@@ -16,6 +16,7 @@ import {
 	variableValue,
 	waitFor,
 	widget,
+	setVariables,
 } from "./testing";
 
 const cells = [
@@ -138,7 +139,7 @@ describe("NotebookView composition", () => {
 	test("full and selected views share interactions and keep derived readback isolated", async () => {
 		const session = createSession({
 			_spec: { cells },
-			_variables: { z: 100, y: 10 },
+			variables: { z: 100, y: 10 },
 			_cell_keys: ["data", "x"],
 		});
 		const full = createView("anywidget:session", null);
@@ -213,7 +214,7 @@ describe("NotebookView composition", () => {
 					{ id: 2, mode: "ojs", value: "scaled = gain * base", output: "scaled" },
 				],
 			},
-			_variables: { base: 2 },
+			variables: { base: 2 },
 			_cell_keys: ["gain", "scaled"],
 		});
 		const captured = createView("anywidget:session", null);
@@ -241,8 +242,7 @@ describe("NotebookView composition", () => {
 			expect(await waitFor(() => composedText(capturedEl, "8"))).toBeInstanceOf(HTMLElement);
 			expect(await waitFor(() => composedText(uncapturedEl, "8"))).toBeInstanceOf(HTMLElement);
 
-			session.set("_variable_update", { seq: 1, kind: "set", values: { base: 3 } });
-			session.set("_variables", { base: 3 });
+			setVariables(session, 1, "set", { base: 3 });
 
 			expect(await waitFor(() => composedText(capturedEl, "12"))).toBeInstanceOf(HTMLElement);
 			expect(await waitFor(() => composedText(uncapturedEl, "12"))).toBeInstanceOf(HTMLElement);
@@ -281,7 +281,7 @@ describe("NotebookView composition", () => {
 	test("full and data views keep their shared input stable across Python updates", async () => {
 		const session = createSession({
 			_spec: { cells },
-			_variables: { z: 100, y: 10 },
+			variables: { z: 100, y: 10 },
 			_cell_keys: ["data", "x"],
 		});
 		const full = createView("anywidget:session", null);
@@ -305,8 +305,7 @@ describe("NotebookView composition", () => {
 		expect(session.get("_view_values")).toEqual({ x: 8 });
 		const interactionSaves = session.saveCount();
 
-		session.set("_variable_update", { seq: 1, kind: "set", values: { z: 200 } });
-		session.set("_variables", { z: 200, y: 10 });
+		setVariables(session, 1, "set", { z: 200 });
 
 		expect(await waitFor(() => sameArray(variableValue(full, "data"), [198, 206, 214]))).toBe(true);
 		expect(await waitFor(() => sameArray(variableValue(dataView, "data"), [198, 206, 214]))).toBe(true);
@@ -322,7 +321,7 @@ describe("NotebookView composition", () => {
 	test("shares real interactions after an initial Python view value and seeds fresh views", async () => {
 		const session = createSession({
 			_spec: { cells },
-			_variables: { x: 7, z: 100, y: 10 },
+			variables: { x: 7, z: 100, y: 10 },
 		});
 		const first = createView("anywidget:session", [1]);
 		const second = createView("anywidget:session", [1]);
@@ -348,8 +347,7 @@ describe("NotebookView composition", () => {
 		expect(await waitFor(() => rangeWithValue(freshEl, 8))).toBeInstanceOf(HTMLInputElement);
 		expect(await waitFor(() => (variableValue(fresh, "x") === 8 ? 8 : undefined))).toBe(8);
 
-		session.set("_variable_update", { seq: 1, kind: "set", values: { x: 7 } });
-		session.set("_variables", { x: 7, z: 100, y: 10 });
+		setVariables(session, 1, "set", { x: 7 });
 		expect(await waitFor(() => rangeWithValue(firstEl, 7))).toBe(firstInput);
 		expect(await waitFor(() => rangeWithValue(secondEl, 7))).toBe(secondInput);
 		expect(await waitFor(() => rangeWithValue(freshEl, 7))).toBeInstanceOf(HTMLInputElement);
@@ -421,7 +419,7 @@ describe("NotebookView composition", () => {
 		const firstEl = document.createElement("div");
 		const secondEl = document.createElement("div");
 		widget.render(renderProps(view, firstEl, firstController.signal, host));
-		await waitFor(() => composedText(firstEl, "42"));
+		await waitFor(() => (hasRendered(view) ? true : undefined));
 		const firstRevision = view.savedReadbacks().at(-1)!.revision;
 
 		widget.render(renderProps(view, secondEl, secondController.signal, host));
@@ -438,6 +436,7 @@ describe("NotebookView composition", () => {
 		widget.render(renderProps(view, thirdEl, thirdController.signal, host));
 		expect(await waitFor(() => composedText(thirdEl, "42"))).toBeInstanceOf(HTMLElement);
 		expect(view.get("_diagnostics")?.errors).toEqual([]);
+		await waitFor(() => (hasRendered(view) && !view.get("_readback")?.pending ? true : undefined));
 		const snapshots = view.savedReadbacks();
 		expect(snapshots.at(-1)!.revision).toBeGreaterThan(firstRevision);
 		expect(snapshots.every((snapshot, index) => index === 0 || snapshot.revision > snapshots[index - 1].revision)).toBe(

@@ -4,9 +4,7 @@ from __future__ import annotations
 
 import json
 import re
-import urllib.error
 import urllib.parse
-import urllib.request
 from collections.abc import Mapping
 from typing import cast
 
@@ -51,6 +49,9 @@ def observablehq_url(reference: str) -> str:
 def fetch_observablehq_document(
     specifier: str, *, timeout: float | None = 30
 ) -> ObservableDocument:
+    import urllib.error
+    import urllib.request
+
     reference = notebook_reference(specifier)
     if not _REFERENCE.fullmatch(reference):
         raise ValueError(f"Invalid ObservableHQ notebook specifier: {specifier!r}")

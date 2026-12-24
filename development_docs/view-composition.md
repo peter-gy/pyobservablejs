@@ -39,12 +39,24 @@ Paths are relative to their package's `src/` directory.
 variables, named browser inputs, render options, and cell keys. Source-backed
 definitions carry their runtime profile and origin inside the Notebook Kit HTML.
 `NotebookView` carries an anywidget session reference, normalized cell indexes,
-the `_capture_state` boolean, and its `_readback` mapping.
+the `_capture_state` boolean, and its readback fields.
+
+Each variable is a session model field of its own, named `_variable:<name>`, so a
+change sends that value alone. `_variable_names` lists the current names. A later message
+sets `_variable_update` to the sequence, kind, and names of the change, because
+hosts can announce the fields of one message in any order. Data frames travel by
+column and become rows in the browser.
 
 The widget resolves `_session` with `host.getModel` and requires
 `_model_role="session"`. The wire reference is `anywidget:<model_id>`, using
 [anywidget's model-reference protocol](https://anywidget.dev/en/afm/).
 Session data travels through the session model's synchronization channel.
+
+Views of one frontend build share one evaluated module graph per page, across
+notebooks and kernels. The graph outlives the view that loaded it. Hold
+module-level state in `runtime` and `widget` in weak collections keyed by
+runtime or element, so that mounts stay independent. anywidget passes a new
+model object to `initialize` and to each `render`, so a model cannot be the key.
 
 ```mermaid
 flowchart TB
@@ -132,21 +144,33 @@ subscriber still receives each snapshot synchronously. Unchanged cell records
 are shared across snapshots. Captured values keep their
 native identities and remain owned by their caller.
 
-`ReadbackPublisher` converts each native snapshot into one `_readback` mapping:
-`revision`, `input_revision`, `settled_revision`, `pending`, `results`, and
-`errors`. It serializes values, records serialization errors, and keeps revisions
-monotonic across mount replacements. The graph stays out of this mapping, because
-the `_inspection` trait already carries the analysis. Capture runs synchronously so later mutations cannot alter
-a queued wire value. The publisher reuses empty cell encodings. Cached
-encodings that consume budget still require the same available capacity, so
-preceding cells can change whether later values are summarized. It sends the
-latest complete snapshot from a microtask. This batches cell settlements before
-anywidget clones changed traits for the comm. Its generation guard rejects
-publication from a replaced mount.
+`ReadbackPublisher` writes each cell result to a model field of its own,
+`_result_<index>`, and only when that result changed. `_readback` carries
+`revision`, `input_revision`, `settled_revision`, `pending`, `errors`, and
+`results`, which maps each selected cell to the version of its result. A version is
+the readback revision that first included the result. The publisher serializes
+values, records serialization errors, and keeps revisions monotonic across mount
+replacements. The `_inspection` trait carries the graph.
 
-Python compares transport revisions and validates the whole mapping before
-replacing `NotebookView.state`. The accepted snapshot stays separate from the
-incoming trait value because transport can batch assignments before validation.
+Capture runs synchronously so later mutations cannot alter a queued wire value. The
+publisher reuses empty cell encodings. Cached encodings that consume budget still
+require the same available capacity, so preceding cells can change whether later
+values are summarized. It publishes at most once every 50 ms and holds a pending
+state for that long, because evaluation usually settles first. Hosts forward each
+publication to the kernel, and marimo reruns the cells that use the view. Its
+generation guard rejects publication from a replaced mount.
+
+Python `BrowserReadback` decodes each arriving result once. `NotebookView.set_state`
+replaces `NotebookView.state` when Python holds every result that `_readback` names.
+An invalid message leaves the accepted results and revision unchanged.
+
+Every browser tab that shows a view writes the same model, so each publisher marks
+its fields with a random `publisher` identity, and the tab that published last wins.
+When Python lacks a named result, after it rejected a message or accepted another
+tab, it sends a `resend` message and that publisher writes every result again.
+
+Results stay out of the Python traits, so displaying a view again does not send
+them back to the browser.
 
 `_capture_state=False` passes `captureState: false` to the mount and skips wire
 publication. Rendering, variables, and named inputs continue independently of

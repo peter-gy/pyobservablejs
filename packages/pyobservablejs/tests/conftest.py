@@ -133,69 +133,49 @@ def browser_value_sync() -> BrowserValueSync:
         *,
         index: int = 0,
     ) -> None:
-        current = cast(dict[str, Any], view._readback)
         del value_names
-        input_revision = current["input_revision"]
-        if input_revision is None:
-            input_revision = 0
-        records = dict(cast(dict[str, Any], current["results"]))
-        for cell in view.cells:
-            records.setdefault(
-                str(cell.index),
-                {
-                    "revision": input_revision,
-                    "status": "pending",
-                    "values": {},
-                    "errors": [],
-                },
-            )
-        records[str(index)] = {
-            "revision": input_revision,
-            "status": "success",
-            "values": values,
-            "errors": [],
+        current = cast(dict[str, Any], view._readback)
+        version = current["revision"] + 1
+        input_revision = current["input_revision"] or 0
+
+        def result(status: str, values: dict[str, Any]) -> dict[str, Any]:
+            return {
+                "publisher": "tab",
+                "version": version,
+                "revision": input_revision,
+                "status": status,
+                "values": values,
+                "errors": [],
+            }
+
+        changed = {
+            str(cell.index): result("pending", {})
+            for cell in view.cells
+            if str(cell.index) not in current["results"]
         }
-        pending = any(record["status"] == "pending" for record in records.values())
-        _sync_browser_readback(
-            view,
-            input_revision=input_revision,
-            settled_revision=(
-                current["settled_revision"] if pending else input_revision
-            ),
-            pending=pending,
-            results=records,
+        changed[str(index)] = result("success", values)
+        statuses = {str(r.cell.index): r.status for r in view.state.results} | {
+            name: value["status"] for name, value in changed.items()
+        }
+        pending = "pending" in statuses.values()
+        view.set_state(
+            {
+                "_readback": {
+                    "publisher": "tab",
+                    "revision": version,
+                    "input_revision": input_revision,
+                    "settled_revision": (
+                        current["settled_revision"] if pending else input_revision
+                    ),
+                    "pending": pending,
+                    "results": current["results"] | dict.fromkeys(changed, version),
+                    "errors": current["errors"],
+                },
+                **{f"_result_{name}": value for name, value in changed.items()},
+            }
         )
 
     return sync
-
-
-def _sync_browser_readback(
-    view: obs.NotebookView,
-    *,
-    input_revision: int | None | object = ...,
-    settled_revision: int | None | object = ...,
-    pending: bool | None = None,
-    results: dict[str, Any] | None = None,
-    errors: list[dict[str, Any]] | None = None,
-) -> None:
-    current = cast(dict[str, Any], view._readback)
-    view.set_trait(
-        "_readback",
-        {
-            "revision": current["revision"] + 1,
-            "input_revision": (
-                current["input_revision"] if input_revision is ... else input_revision
-            ),
-            "settled_revision": (
-                current["settled_revision"]
-                if settled_revision is ...
-                else settled_revision
-            ),
-            "pending": current["pending"] if pending is None else pending,
-            "results": current["results"] if results is None else results,
-            "errors": current["errors"] if errors is None else errors,
-        },
-    )
 
 
 @pytest.fixture

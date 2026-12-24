@@ -16,7 +16,7 @@ from ._data import Selection, ViewData
 from ._datasets import DatasetInfo, ReadFormat, decode_datasets, decode_read
 from ._file_access import AsyncFiles
 from ._notebook_cells import Cells
-from ._readback import state_from_readback, validate_readback_wire
+from ._readback import BrowserReadback
 from ._requests import ViewRequests
 from ._widget_session import _NotebookSession
 from ._wire import wire_bool, wire_object, wire_sequence
@@ -52,7 +52,7 @@ class NotebookView(BundledWidget):
     _datasets_snapshot: tuple[Mapping[str, object], tuple[DatasetInfo, ...]] | None = (
         None
     )
-    _accepted_readback: dict[str, Any] | None = None
+    _browser_readback: BrowserReadback
     _accepted_diagnostics: dict[str, Any] | None = None
     _diagnostic_snapshot: (
         tuple[dict[str, Any], tuple[errors.Diagnostic, ...]] | None
@@ -66,6 +66,7 @@ class NotebookView(BundledWidget):
     _capture_state = traitlets.Bool(default_value=True).tag(sync=True)
     _readback = traitlets.Dict(
         default_value={
+            "publisher": "",
             "revision": 0,
             "input_revision": None,
             "settled_revision": None,
@@ -73,14 +74,14 @@ class NotebookView(BundledWidget):
             "results": {},
             "errors": [],
         }
-    ).tag(sync=True)
+    ).tag(sync=True, echo_update=False)
     state: ViewState = cast(Any, traitlets.Any(read_only=True))
     datasets: tuple[DatasetInfo, ...] = cast(
         Any, traitlets.Any(default_value=(), read_only=True)
     )
-    _inspection = traitlets.Dict(default_value={}).tag(sync=True)
-    _datasets = traitlets.Dict(default_value={}).tag(sync=True)
-    _diagnostics = traitlets.Dict(default_value={}).tag(sync=True)
+    _inspection = traitlets.Dict(default_value={}).tag(sync=True, echo_update=False)
+    _datasets = traitlets.Dict(default_value={}).tag(sync=True, echo_update=False)
+    _diagnostics = traitlets.Dict(default_value={}).tag(sync=True, echo_update=False)
     diagnostics: tuple[errors.Diagnostic, ...] = cast(
         Any, traitlets.Any(default_value=(), read_only=True)
     )
@@ -107,9 +108,9 @@ class NotebookView(BundledWidget):
         view._requests = ViewRequests(view)
         view._data = ViewData(view)
         view._files = AsyncFiles(notebook, view)
-        view._accepted_readback = view._readback
+        view._browser_readback = BrowserReadback(notebook, view._selected_indexes())
         view._view_closed = False
-        view.set_trait("state", view._state_from_readback(view._readback))
+        view.set_trait("state", ViewState())
         notebook._controller._resources.add(view)
         return view
 
@@ -119,11 +120,19 @@ class NotebookView(BundledWidget):
                 TypeError("Browser state must be a mapping"), "receive state"
             )
         try:
-            super().set_state(sync_data)
+            update = self._browser_readback.receive(sync_data)
+            super().set_state(update.traits)
+            self._browser_readback.accept(update)
         except errors.ProtocolError:
             raise
         except (traitlets.TraitError, TypeError, ValueError, KeyError) as cause:
             raise self._protocol_failure(cause, "receive state") from cause
+        if self._view_closed or not self._capture_state:
+            return
+        if update.state is not None:
+            self.set_trait("state", update.state)
+        if update.missing_from is not None:
+            self._requests.resend(update.missing_from)
 
     def _protocol_failure(
         self, cause: Exception, operation: str
@@ -246,7 +255,7 @@ class NotebookView(BundledWidget):
         if (
             acknowledgment["ready"] is not True
             or not isinstance(acknowledgment["readback"], Mapping)
-            or not acknowledgment["readback"]
+            or "_readback" not in acknowledgment["readback"]
             or not isinstance(acknowledgment["diagnostics"], Mapping)
             or not acknowledgment["diagnostics"]
         ):
@@ -255,11 +264,11 @@ class NotebookView(BundledWidget):
             )
         self.set_state(
             {
-                "_readback": acknowledgment["readback"],
+                **acknowledgment["readback"],
                 "_diagnostics": acknowledgment["diagnostics"],
             }
         )
-        if self._accepted_readback is None or self.state.input_revision is None:
+        if self.state.input_revision is None:
             raise self._protocol_failure(
                 ValueError("Readiness acknowledgment has no evaluation state"),
                 "readiness response",
@@ -377,44 +386,11 @@ class NotebookView(BundledWidget):
             raise traitlets.TraitError("_cell_indexes must contain unique indexes")
         return sorted(value)
 
-    @traitlets.validate("_readback")
-    def _validate_readback(self, proposal: Any) -> dict[str, Any]:
-        try:
-            value = validate_readback_wire(proposal["value"], self._selected_indexes())
-            revision = cast(int, value["revision"])
-            current = self._accepted_readback
-            current_revision = (
-                current.get("revision") if isinstance(current, Mapping) else -1
-            )
-            # ipywidgets batches incoming traits before cross-validation. Compare
-            # against the last published wire state, not the staged trait value.
-            if isinstance(current_revision, int) and revision <= current_revision:
-                return cast(dict[str, Any], current)
-            return value
-        except errors.ProtocolError:
-            raise
-        except (TypeError, ValueError, traitlets.TraitError) as cause:
-            raise self._protocol_failure(cause, "readback") from cause
-
-    @traitlets.observe("_readback")
-    def _publish_readback_state(self, change: Any) -> None:
-        self._accepted_readback = change["new"]
-        if (
-            not hasattr(self, "_notebook")
-            or not self._capture_state
-            or self._view_closed
-        ):
-            return
-        self.set_trait("state", self._state_from_readback(change["new"]))
-
     def _selected_indexes(self) -> tuple[int, ...]:
         indexes = self._trait_values.get("_cell_indexes")
         if indexes is None:
             return tuple(range(len(self._session._cell_keys)))
         return tuple(cast(Sequence[int], indexes))
-
-    def _state_from_readback(self, value: Mapping[str, Any]) -> ViewState:
-        return state_from_readback(self._notebook, self._selected_indexes(), value)
 
     @property
     def notebook(self) -> Notebook:
