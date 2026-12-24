@@ -14,6 +14,11 @@ export type ValueEntry = {
 	error?: Error;
 };
 
+/** A read no longer matches the evaluated value. Adapters recognize the name. */
+export class StaleValueError extends Error {
+	override name = "StaleViewError";
+}
+
 const datasetOwners = new WeakMap<object, NotebookValues>();
 
 export class NotebookValues {
@@ -153,7 +158,12 @@ export class NotebookValues {
 			const entry = this.#entries.get(key)!;
 			if (query.name === undefined && !this.#primary.get(entry.cell)?.has(entry.name)) continue;
 			if (query.name !== undefined && query.name !== entry.name) continue;
-			if (selected) throw new Error("Value selection is ambiguous. Specify both cell and name");
+			if (selected)
+				throw new Error(
+					query.cell === undefined
+						? `Several cells define ${JSON.stringify(query.name)}. Select a cell`
+						: "The cell defines several variables. Select one by name",
+				);
 			selected = entry;
 		}
 		if (!selected) throw new Error("Value is outside the evaluated selection or is not defined");
@@ -180,11 +190,11 @@ export class NotebookValues {
 			const onAbort = () => fail(new DOMException("Notebook read cancelled", "AbortError"));
 			const check = () => {
 				if (signal.aborted) return onAbort();
-				if (epoch !== this.#epoch) return fail(new Error("Notebook changed during the read"));
+				if (epoch !== this.#epoch) return fail(new StaleValueError("The notebook changed during the read"));
 				try {
 					const entry = this.entry(target ?? selector);
 					if (revision !== undefined && entry.revision !== revision)
-						return fail(new Error("Dataset revision is stale"));
+						return fail(new StaleValueError("The dataset is stale. Its value has changed since it was discovered"));
 					if (entry.status === "error") return fail(entry.error ?? new Error("Notebook value failed"));
 					if (entry.status !== "success") {
 						if (!target) {
@@ -205,6 +215,14 @@ export class NotebookValues {
 			signal.addEventListener("abort", onAbort, { once: true });
 			check();
 		});
+	}
+
+	/** Wait for every value of one cell and return the latest revision among them. */
+	async waitCell(cell: number, signal: AbortSignal): Promise<number> {
+		const names = Array.from(this.#cells.get(cell) ?? [], (key) => this.#entries.get(key)!.name);
+		if (!names.length) throw new Error("Cell is outside the evaluated selection");
+		const entries = await Promise.all(names.map((name) => this.wait({ cell, name }, signal)));
+		return Math.max(...entries.map((entry) => entry.revision));
 	}
 
 	#set(entry: ValueEntry): void {

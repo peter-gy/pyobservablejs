@@ -40,9 +40,9 @@ def test_from_html_embeds_static_template_and_stdlib_alias_file_attachments(
     )
 
     widget = notebook_from_html_path(notebook)
-    module_text = script_by_id(script_tags(widget.to_notebook_html()), "1")["text"]
+    module_text = script_by_id(script_tags(widget.to_html()), "1")["text"]
 
-    assert set(widget.state.attachments) == {"templated.csv", "aliased.csv"}
+    assert set(widget.state.files) == {"templated.csv", "aliased.csv"}
     assert normalized_source(module_text) == normalized_source(
         """
         import {FileAttachment as localFile} from "observablehq:stdlib";
@@ -52,13 +52,8 @@ def test_from_html_embeds_static_template_and_stdlib_alias_file_attachments(
         const c = FileAttachment(`${name}.csv`).csv();
         """
     )
-    assert (
-        decode_data_url(widget.state.attachments["templated.csv"]["url"])[1]
-        == b"x\n1\n"
-    )
-    assert (
-        decode_data_url(widget.state.attachments["aliased.csv"]["url"])[1] == b"x\n2\n"
-    )
+    assert decode_data_url(widget.state.files["templated.csv"]["url"])[1] == b"x\n1\n"
+    assert decode_data_url(widget.state.files["aliased.csv"]["url"])[1] == b"x\n2\n"
 
 
 def test_from_html_embeds_file_databases_of_sql_cells(tmp_path: pathlib.Path) -> None:
@@ -75,7 +70,7 @@ def test_from_html_embeds_file_databases_of_sql_cells(tmp_path: pathlib.Path) ->
         encoding="utf-8",
     )
 
-    attachments = notebook_from_html_path(notebook).state.attachments
+    attachments = notebook_from_html_path(notebook).state.files
 
     assert set(attachments) == {"chinook.db", "sales.duckdb"}
     assert attachments["chinook.db"]["mimeType"] == "application/vnd.sqlite3"
@@ -99,7 +94,7 @@ const after = FileAttachment("./after.png");
         encoding="utf-8",
     )
 
-    assert set(notebook_from_html_path(notebook).state.attachments) == set(names)
+    assert set(notebook_from_html_path(notebook).state.files) == set(names)
 
 
 def test_from_html_embeds_attachments_after_crlf_line_continuations(
@@ -111,9 +106,7 @@ def test_from_html_embeds_attachments_after_crlf_line_continuations(
         'const f = FileAttachment("x.csv");</script></notebook>'
     )
 
-    notebook = obs.Notebook.from_html(
-        source, base_path=tmp_path, embed_file_attachments=True
-    )
+    notebook = obs.Notebook.from_html(source, base_path=tmp_path)
 
     assert list(notebook.files) == ["x.csv"]
 
@@ -171,9 +164,9 @@ def test_from_html_embeds_only_bare_file_attachment_calls(
     )
 
     widget = notebook_from_html_path(notebook)
-    module_text = script_by_id(script_tags(widget.to_notebook_html()), "1")["text"]
+    module_text = script_by_id(script_tags(widget.to_html()), "1")["text"]
 
-    assert set(widget.state.attachments) == {"data.csv"}
+    assert set(widget.state.files) == {"data.csv"}
     assert normalized_source(module_text) == normalized_source(
         """
         obj.FileAttachment("secret.csv");
@@ -183,9 +176,7 @@ def test_from_html_embeds_only_bare_file_attachment_calls(
         FileAttachment("data.csv");
         """
     )
-    assert (
-        decode_data_url(widget.state.attachments["data.csv"]["url"])[1] == b"x,y\n1,2\n"
-    )
+    assert decode_data_url(widget.state.files["data.csv"]["url"])[1] == b"x,y\n1,2\n"
 
 
 @pytest.mark.parametrize(
@@ -256,10 +247,10 @@ def test_from_html_embeds_only_executable_file_attachments(
     )
 
     widget = notebook_from_html_path(notebook)
-    ignored_text = script_by_id(script_tags(widget.to_notebook_html()), "1")["text"]
-    module_text = script_by_id(script_tags(widget.to_notebook_html()), "2")["text"]
+    ignored_text = script_by_id(script_tags(widget.to_html()), "1")["text"]
+    module_text = script_by_id(script_tags(widget.to_html()), "2")["text"]
 
-    assert set(widget.state.attachments) == {"image.csv", "points.csv"}
+    assert set(widget.state.files) == {"image.csv", "points.csv"}
     assert normalized_source(ignored_text) == normalized_source(body)
     assert normalized_source(module_text) == normalized_source(
         """
@@ -267,11 +258,8 @@ def test_from_html_embeds_only_executable_file_attachments(
         const points = FileAttachment("points.csv").csv();
         """
     )
-    assert (
-        decode_data_url(widget.state.attachments["image.csv"]["url"])[1]
-        == b"name\nplot\n"
-    )
-    mime_type, payload = decode_data_url(widget.state.attachments["points.csv"]["url"])
+    assert decode_data_url(widget.state.files["image.csv"]["url"])[1] == b"name\nplot\n"
+    mime_type, payload = decode_data_url(widget.state.files["points.csv"]["url"])
     assert mime_type == "text/csv"
     assert payload == b"x,y\n1,2\n"
 
@@ -305,13 +293,11 @@ def test_from_html_discovers_file_attachments_after_member_expression_division(
     )
 
     widget = notebook_from_html_path(notebook)
-    module_text = script_by_id(script_tags(widget.to_notebook_html()), "1")["text"]
+    module_text = script_by_id(script_tags(widget.to_html()), "1")["text"]
 
-    assert set(widget.state.attachments) == {"data.csv"}
+    assert set(widget.state.files) == {"data.csv"}
     assert module_text.strip() == body
-    assert (
-        decode_data_url(widget.state.attachments["data.csv"]["url"])[1] == b"x,y\n1,2\n"
-    )
+    assert decode_data_url(widget.state.files["data.csv"]["url"])[1] == b"x,y\n1,2\n"
 
 
 def test_from_html_respects_unquoted_script_types(
@@ -340,7 +326,7 @@ def test_from_html_respects_unquoted_script_types(
 
     widget = notebook_from_html_path(notebook)
 
-    scripts = script_tags(widget.to_notebook_html())
+    scripts = script_tags(widget.to_html())
     markdown_script = script_by_id(scripts, "1")
     module_script = script_by_id(scripts, "2")
     markdown_text = markdown_script["text"]
@@ -363,7 +349,7 @@ def test_from_html_respects_unquoted_script_types(
         FileAttachment("points.csv");
         """
     )
-    assert set(widget.state.attachments) == {"points.csv"}
+    assert set(widget.state.files) == {"points.csv"}
 
 
 def test_from_html_ignores_data_type_when_script_type_is_absent(
@@ -392,7 +378,7 @@ def test_from_html_ignores_data_type_when_script_type_is_absent(
 
     widget = notebook_from_html_path(notebook)
 
-    scripts = script_tags(widget.to_notebook_html())
+    scripts = script_tags(widget.to_html())
     first_text = script_by_id(scripts, "1")["text"]
     second_text = script_by_id(scripts, "2")["text"]
     assert_javascript_import_payloads(
@@ -415,7 +401,7 @@ def test_from_html_ignores_data_type_when_script_type_is_absent(
         FileAttachment("points.csv");
         """
     )
-    assert set(widget.state.attachments) == {"points.csv"}
+    assert set(widget.state.files) == {"points.csv"}
 
 
 def test_from_html_handles_gt_in_script_attribute_values(
@@ -439,7 +425,7 @@ def test_from_html_handles_gt_in_script_attribute_values(
 
     widget = notebook_from_html_path(notebook)
 
-    script = script_by_id(script_tags(widget.to_notebook_html()), "1")
+    script = script_by_id(script_tags(widget.to_html()), "1")
     module_text = script["text"]
     assert script["attrs"].get("data-note") == ">"
     assert_javascript_import_payloads(
@@ -452,7 +438,7 @@ def test_from_html_handles_gt_in_script_attribute_values(
         FileAttachment("points.csv");
         """
     )
-    assert set(widget.state.attachments) == {"points.csv"}
+    assert set(widget.state.files) == {"points.csv"}
 
 
 def test_from_html_ignores_scripts_outside_notebook(
@@ -484,7 +470,7 @@ def test_from_html_ignores_scripts_outside_notebook(
     )
 
     widget = notebook_from_html_path(notebook)
-    rendered = widget.to_notebook_html()
+    rendered = widget.to_html()
     scripts = script_tags(rendered)
     outside_scripts = [
         script
@@ -493,7 +479,7 @@ def test_from_html_ignores_scripts_outside_notebook(
     ]
     notebook_script = script_by_id(scripts, "1")
 
-    assert widget.state.attachments == {}
+    assert widget.state.files == {}
     assert len(widget.cells) == 1
     assert len(outside_scripts) == 1
     assert normalized_source(outside_scripts[0]["text"]) == normalized_source(
@@ -537,12 +523,12 @@ def test_from_html_ignores_script_tags_inside_html_comments(
     )
 
     widget = notebook_from_html_path(notebook)
-    rendered = widget.to_notebook_html()
+    rendered = widget.to_html()
     scripts = script_tags(rendered)
     comments = comment_nodes(rendered)
     real_script = script_by_id(scripts, "real")
 
-    assert widget.state.attachments == {}
+    assert widget.state.files == {}
     assert len(widget.cells) == 1
     assert [script["attrs"].get("id") for script in scripts] == ["real"]
     assert real_script["text"].strip() == "const value = 1;"
@@ -581,7 +567,7 @@ def test_from_html_ignores_longer_closing_tag_prefixes(
 
     widget = notebook_from_html_path(notebook)
 
-    module_text = script_by_id(script_tags(widget.to_notebook_html()), "1")["text"]
+    module_text = script_by_id(script_tags(widget.to_html()), "1")["text"]
     assert_javascript_import_payloads(
         module_text,
         [("import", b"export const value = 1;\n", (), ())],
@@ -593,7 +579,7 @@ def test_from_html_ignores_longer_closing_tag_prefixes(
         FileAttachment("points.csv");
         """
     )
-    assert set(widget.state.attachments) == {"points.csv"}
+    assert set(widget.state.files) == {"points.csv"}
 
 
 def test_from_html_ignores_notebook_close_text_inside_script(
@@ -618,7 +604,7 @@ def test_from_html_ignores_notebook_close_text_inside_script(
 
     widget = notebook_from_html_path(notebook)
 
-    module_text = script_by_id(script_tags(widget.to_notebook_html()), "1")["text"]
+    module_text = script_by_id(script_tags(widget.to_html()), "1")["text"]
     assert_javascript_import_payloads(
         module_text,
         [("import", b"export const value = 1;\n", (), ())],
@@ -630,7 +616,7 @@ def test_from_html_ignores_notebook_close_text_inside_script(
         FileAttachment("points.csv");
         """
     )
-    assert set(widget.state.attachments) == {"points.csv"}
+    assert set(widget.state.files) == {"points.csv"}
 
 
 def test_from_html_treats_unknown_script_type_as_javascript(
@@ -655,7 +641,7 @@ def test_from_html_treats_unknown_script_type_as_javascript(
     widget = notebook_from_html_path(notebook)
 
     assert [cell.mode for cell in widget.cells] == ["js"]
-    module_text = script_by_id(script_tags(widget.to_notebook_html()), "1")["text"]
+    module_text = script_by_id(script_tags(widget.to_html()), "1")["text"]
     assert_javascript_import_payloads(
         module_text,
         [("import", b"export const value = 1;\n", (), ())],
@@ -666,7 +652,7 @@ def test_from_html_treats_unknown_script_type_as_javascript(
         FileAttachment("points.csv");
         """
     )
-    assert set(widget.state.attachments) == {"points.csv"}
+    assert set(widget.state.files) == {"points.csv"}
 
 
 def test_from_html_rewrites_minified_static_imports(
@@ -694,7 +680,7 @@ def test_from_html_rewrites_minified_static_imports(
 
     widget = notebook_from_html_path(notebook)
 
-    module_text = script_by_id(script_tags(widget.to_notebook_html()), "1")["text"]
+    module_text = script_by_id(script_tags(widget.to_html()), "1")["text"]
     assert_javascript_import_payloads(
         module_text,
         [
@@ -702,3 +688,50 @@ def test_from_html_rewrites_minified_static_imports(
             ("export", b"export const value = 2;\n", (), ("value",)),
         ],
     )
+
+
+def test_from_file_embeds_local_files_and_reads_the_title(
+    tmp_path: pathlib.Path,
+) -> None:
+    (tmp_path / "rows.csv").write_text("x\n1\n", encoding="utf-8")
+    (tmp_path / "factor.js").write_text("export const factor = 3;", encoding="utf-8")
+    path = tmp_path / "report.html"
+    path.write_text(
+        """<!doctype html>
+<notebook theme="ink">
+  <title>Quarterly  report &amp; notes</title>
+  <script id="1" type="module">
+    import {factor} from "./factor.js";
+    const rows = await FileAttachment("rows.csv").csv({typed: true});
+    const scaled = rows.map(({x}) => x * factor);
+  </script>
+</notebook>
+""",
+        encoding="utf-8",
+    )
+
+    with obs.Notebook.from_file(str(path), files={"extra.txt": "data:,x"}) as notebook:
+        assert notebook.title == "Quarterly report & notes"
+        assert notebook.theme == "ink"
+        assert list(notebook.files) == ["rows.csv", "extra.txt"]
+        assert notebook.data["scaled"].to_python() == [3]
+        copy = obs.Notebook.from_html(notebook.to_html(), files=notebook.state.files)
+        assert copy.data["scaled"].to_python() == [3]
+        copy.close()
+
+
+def test_from_html_without_a_base_path_leaves_references_alone(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    (tmp_path / "rows.csv").write_text("x\n1\n", encoding="utf-8")
+    monkeypatch.chdir(tmp_path)
+    source = '<notebook><script>FileAttachment("rows.csv").csv()</script></notebook>'
+    notebook = obs.Notebook.from_html(source)
+    assert notebook.to_html() == source
+    assert list(notebook.files) == []
+    assert notebook.cells[0].files == ("rows.csv",)
+
+
+def test_from_html_requires_a_notebook_element() -> None:
+    with pytest.raises(ValueError, match=r"Notebook\.from_file"):
+        obs.Notebook.from_html("report.html")

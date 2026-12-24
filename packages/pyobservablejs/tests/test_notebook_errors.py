@@ -63,7 +63,6 @@ def snapshot(
         "input_revision": revision,
         "settled_revision": None if pending else revision,
         "pending": pending,
-        "graph": {},
         "errors": [],
         "results": {
             "0": {
@@ -213,7 +212,7 @@ def test_fatal_diagnostics_fail_bootstrap_reads_before_runtime_ready(
     browser: Browser,
 ) -> None:
     async def run() -> None:
-        pending = asyncio.create_task(browser.view._read("answer", format="json"))
+        pending = asyncio.create_task(browser.view.data["answer"].to_python())
         asyncio.get_running_loop().call_soon(
             publish,
             browser,
@@ -228,7 +227,7 @@ def test_fatal_diagnostics_fail_bootstrap_reads_before_runtime_ready(
         with pytest.raises(obs.errors.WidgetError):
             await pending
         with pytest.raises(obs.errors.WidgetError):
-            await browser.view._read("answer", format="json")
+            await browser.view.data["answer"].to_python()
 
     asyncio.run(run())
 
@@ -236,14 +235,14 @@ def test_fatal_diagnostics_fail_bootstrap_reads_before_runtime_ready(
 def test_authored_diagnostics_do_not_fail_unrelated_reads(browser: Browser) -> None:
     async def run() -> None:
         browser.ready()
-        pending = asyncio.create_task(browser.view._read("answer", format="json"))
+        pending = asyncio.create_task(browser.view.data["answer"].to_python())
         request = await browser.message()
         publish(browser, [diagnostic()])
         browser.reply(
             request,
             {"cell": 0, "name": "answer", "revision": 1, "format": "json", "data": 42},
         )
-        assert (await pending).data == 42
+        assert await pending == 42
 
     asyncio.run(run())
 
@@ -252,7 +251,7 @@ def test_bootstrap_failure_rejects_ready_after_existing_notebook_updates(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     notebook = obs.Notebook(obs.ojs("answer = 42", key="answer"))
-    notebook.update_variables({"answer": 43})
+    notebook.variables.update({"answer": 43})
     browser = Browser(notebook.view(), monkeypatch)
     record = diagnostic(
         origin="widget",
@@ -320,7 +319,7 @@ def test_read_error_taxonomy_preserves_remote_ownership(
 ) -> None:
     async def run() -> None:
         browser.ready()
-        pending = asyncio.create_task(browser.view._read("answer", format="json"))
+        pending = asyncio.create_task(browser.view.data["answer"].to_python())
         request = await browser.message()
         browser.deliver(
             type="response", id=request["id"], generation="first", error=record
@@ -341,8 +340,8 @@ def test_renewed_fatal_report_fails_waiting_work_at_the_new_sequence(
             origin="widget", phase="rendering", component="packages/widget/src/view.ts"
         )
         publish(browser, [record])
-        browser.view.notebook.update_variables({"fix": True})
-        pending = asyncio.create_task(browser.view._read("answer", format="json"))
+        browser.view.notebook.variables.update({"fix": True})
+        pending = asyncio.create_task(browser.view.data["answer"].to_python())
         asyncio.get_running_loop().call_soon(
             lambda: publish(browser, [record], revision=2, sequence=1)
         )
@@ -365,7 +364,7 @@ def test_ready_acknowledges_current_updates_and_recovers_from_prior_errors(
             errors=[{"name": "Error", "message": "old failure", "phase": "evaluation"}],
         )
         publish(browser, [diagnostic(origin=origin)])
-        browser.view.notebook.update_variables({"fix": True})
+        browser.view.notebook.variables.update({"fix": True})
         pending = asyncio.create_task(browser.view.ready())
         request = await browser.message()
         assert request["params"] == {"operation": "ready", "sequence": 1}
@@ -445,7 +444,7 @@ def test_ready_rejects_a_checkpoint_superseded_by_new_python_updates(
         publish(browser, [])
         pending = asyncio.create_task(browser.view.ready())
         request = await browser.message()
-        browser.view.notebook.update_variables({"later": True})
+        browser.view.notebook.variables.update({"later": True})
         browser.reply(
             request,
             {

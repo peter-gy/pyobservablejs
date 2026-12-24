@@ -24,24 +24,17 @@ document: obs.types.ObservableDocument = {
 
 ## Input contracts
 
-| Type                                                                                  | Contract                                                        |
-| ------------------------------------------------------------------------------------- | --------------------------------------------------------------- |
-| `CellMode`, `CellFormat`                                                              | Supported Notebook Kit cell modes and file formats.             |
-| `CellSelector`                                                                        | String key, authored `Cell`, or notebook-owned `NotebookCell`.  |
-| `NotebookViewOptions`                                                                 | Keyword options shared by `Notebook.view()` and view factories. |
-| `NotebookTheme`, `ThemePair`, `Theme`                                                 | Theme names and light or dark pairs.                            |
-| `FileSpec`, `FileInput`                                                               | File input record, URL, or filesystem path.                     |
-| `ObservableClassicDocument`, `ObservableNode`, `ObservableFile`                       | Classic Observable document records.                            |
-| `ObservableNotebookModel`, `ObservableBody`, `ObservableCell`, `ObservableAttachment` | Native Notebook Kit source.                                     |
-| `ObservablePageDocument`, `ObservableDocument`                                        | Public-page source and the accepted source union.               |
-| `ObservableResolution`                                                                | Classic dependency and standard-library resolution.             |
-| `ObservableSource`, `ObservableData`, `ObservableDisplay`                             | Nested ObservableHQ source and display records.                 |
-
-`NotebookViewOptions` currently accepts one optional key:
-
-| Key             | Type   | Default | Contract                                           |
-| --------------- | ------ | ------- | -------------------------------------------------- |
-| `capture_state` | `bool` | `True`  | Synchronizes browser evaluation state with Python. |
+| Type                                                                                  | Contract                                                       |
+| ------------------------------------------------------------------------------------- | -------------------------------------------------------------- |
+| `CellMode`, `CellFormat`                                                              | Supported Notebook Kit cell modes and file formats.            |
+| `CellSelector`                                                                        | String key, authored `Cell`, or notebook-owned `NotebookCell`. |
+| `NotebookTheme`, `ThemePair`, `Theme`                                                 | Theme names and light or dark pairs.                           |
+| `FileSpec`, `FileInput`                                                               | File input record, URL, or filesystem path.                    |
+| `ObservableClassicDocument`, `ObservableNode`, `ObservableFile`                       | Classic Observable document records.                           |
+| `ObservableNotebookModel`, `ObservableBody`, `ObservableCell`, `ObservableAttachment` | Native Notebook Kit source.                                    |
+| `ObservablePageDocument`, `ObservableDocument`                                        | Public-page source and the accepted source union.              |
+| `ObservableResolution`                                                                | Classic dependency and standard-library resolution.            |
+| `ObservableSource`, `ObservableData`, `ObservableDisplay`                             | Nested ObservableHQ source and display records.                |
 
 Runtime parsing remains defensive when JSON data does not match an annotation.
 
@@ -62,16 +55,26 @@ The immutable records are:
 `FileSnapshot` and `ThemeSnapshot` describe the read-only mappings inside
 `NotebookState`.
 
-See [Notebook](notebook.mdx#controller-state) for controller snapshots and
+See [Notebook](notebook.mdx#notebookstate) for controller snapshots and
 [View state and graph](values-and-graph.mdx) for browser revisions and results.
 
-## Inspection and data contracts
+## Analysis and data
 
-`NotebookInspection`, `CellInspection`, `ImportInfo`, `ImportBinding`, and
-`AttachmentInspection` describe prepared source and static references.
-`DatasetInfo`, `DatasetDescription`, and `ColumnInfo` describe evaluated data.
-`DataReference` and `AsyncDataReference` provide direct conversions. `DataCatalog` carries discovered references and diagnostics. These records are available under
-`obs.types`. Custom exceptions and diagnostic records live under
-[`obs.errors`](errors.mdx).
+| Type                                           | Contract                                                                          |
+| ---------------------------------------------- | --------------------------------------------------------------------------------- |
+| `NotebookGraph`, `DependencyEdge`              | [Dependencies](values-and-graph.mdx#notebookgraph) between cells                  |
+| `ImportInfo`, `ImportBinding`                  | Imports of a cell, from [`cell.imports`](notebook-view-and-cell.mdx#notebookcell) |
+| `DataReference`, `AsyncDataReference`          | [References](data-access.mdx) to computed values                                  |
+| `FileReference`, `AsyncFileReference`          | References to [attachments](data-access.mdx#files)                                |
+| `DataDescription`, `DatasetInfo`, `ColumnInfo` | Shape of a value, of a dataset in a view, and of one column                       |
+| `DataCatalog`, `DataSource`                    | Result of `discover()` and entries of `reference.sources`                         |
 
-See [Data access](data-access.mdx) for selectors, formats, and lifecycle.
+`ImportInfo` has `kind`, `source`, `resolved`, `bindings`, and `injections`.
+`source` is the specifier in the cell and `resolved` the URL that loads. Both are
+`None` for a dynamic import with a computed specifier. `injections` are the
+bindings of an Observable `import ... with` clause.
+
+`DatasetInfo` adds `cell`, `name`, `revision`, and `generation` to
+`DataDescription`. Entries of `view.datasets` have this type.
+
+Exceptions and diagnostic records live under [`obs.errors`](errors.mdx).

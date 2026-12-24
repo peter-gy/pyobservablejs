@@ -37,9 +37,9 @@ evaluation.
 
 Notebook Kit renders displayed React elements into roots that it keeps across
 evaluations, which preserves component state. `cell-renderer.ts` unmounts them when
-a render attempt ends. React commits after a cell settles, so `react.ts` renders
-one more root and waits for its commit before `ready()` resolves. PNG capture
-relies on that checkpoint.
+a render attempt ends. React commits after a cell settles, and Notebook Kit loads
+Inputs before it inserts a SQL table. `displays.ts` waits for both before `ready()`
+resolves. HTML reads and PNG capture rely on that checkpoint.
 
 Injected variables are native JavaScript values. Functions, dates, collections,
 promises, and DOM objects retain their identities. Variable patches update the
@@ -84,15 +84,21 @@ Row reads from native Arrow tables acquire each column vector once per read,
 including across record-batch boundaries. Stored row properties are read directly
 from their descriptors; only Arrow row proxies need protocol-based property access.
 
+An HTML read selects a cell and returns everything that it displays. Mounted
+notebooks serialize the rendered output. Headless evaluation records the displayed
+values of each cell, and `displayHtml` in `displays.ts` renders them with the same
+Notebook Kit rules and React's static renderer.
+
 The widget's `requests.ts` binds these operations to core anywidget custom
 messages for full reads. Static inspection and current dataset descriptors use
 separate synchronized traits, so source is sent once per render and catalog
-updates carry metadata. Python exposes readonly `inspection` and `datasets`
-traits independently of preview capture. The read channel routes generations
+updates carry metadata. The `_inspection` trait carries the analysis and the
+render generation. Its first valid report fills `Notebook._analysis_cache`, which
+`cells`, `graph`, and `view.graph` read. The read channel routes generations
 and cancellations and sends Arrow IPC as binary buffers. Python `_requests.py`
 owns pending reads and timeouts and observes the synchronized generation.
-`_inspection.py` owns immutable inspection and data result types. Python
-validates and decodes these contracts and retains canonical cell handles.
+`_analysis.py` decodes static analysis onto cell handles, `_datasets.py` decodes
+dataset descriptions and read payloads, and `_wire.py` checks their shapes.
 
 An explicit read either returns the requested representation or fails.
 Reactive preview serialization retains its separate size budget. Original
@@ -107,8 +113,7 @@ mount method or replace the mount when its source, selection, theme, attachments
 or runtime options change.
 
 `protocol/src/values.ts` owns the Python wire codec shared by the widget and engine. `ReadbackPublisher` serializes
-native runtime results, converts graph field names to the wire shape, and
-publishes one revisioned `_readback` mapping. It owns transport revisions and
+native runtime results and publishes one revisioned `_readback` mapping. It owns transport revisions and
 generation guards across remounts. Serialization failures become cell errors at
 this boundary.
 
@@ -136,8 +141,9 @@ model and owns a detached Python `ViewState` populated from its browser mount.
 same-owner `NotebookCell` handles. Each call creates an independent view model
 and mount. A composite selection evaluates its cells together. Closing one
 view leaves sibling views and the controller alive. Closing the controller
-closes every tracked view and its private session. The standalone Python
-`view_from_*` factories make their returned view own the temporary controller.
+closes every tracked view and its private session. Displaying a `Notebook` calls
+`view()` through `_repr_mimebundle_` in Jupyter and `_display_` in marimo, so each
+output owns its view model.
 
 Python accepts a strictly newer transport revision, validates the complete wire
 shape, and replaces `NotebookView.state` once. `capture_state=False` keeps the
@@ -155,6 +161,7 @@ The source path has one owner for each transition:
 | Parse and compile cell languages                                    | Observable Notebook Kit through runtime `graph.ts` |
 | Lower notebook imports in modern JavaScript or TypeScript cells     | Runtime `notebook-imports.ts`                      |
 | Resolve revisions, cache source, and define native modules          | Runtime `modules.ts` and `module-definition.ts`    |
+| Supply or fetch dependency source                                   | Python `_imports.py`                               |
 | Request dependency source over the widget comm                      | Widget `imports.ts` and Python `_imports.py`       |
 
 Python performs the first two transitions before a browser exists because the
@@ -166,9 +173,15 @@ without one, and Python `_files.py` and runtime `attachment-info.ts` normalize
 attachment names. The same runtime module loader is available to
 standalone TypeScript callers through `resolveNotebook`.
 
-Python `from_html` retains Notebook Kit HTML. Optional attachment embedding
-registers local files as data URL records. Optional import rewriting embeds
-local JavaScript modules before the source reaches the browser.
+Python `from_html` retains Notebook Kit HTML. With a `base_path`, `_files.py`
+registers referenced local files as data URL records and embeds local JavaScript
+modules in the source. `from_file` reads the document and passes its directory.
+
+`NotebookModel.imports` holds supplied notebooks by reference, including the
+imports of those notebooks. `load_import` answers a request from a widget session
+or an engine: first the exact reference, then the specifier that an Observable
+document pins to it, then the reference without its revision. Remaining references
+load from the document API when the network policy allows its host.
 
 `from_observablehq` reads `https://api.observablehq.com/document/<notebook>`,
 the record Notebook Kit's `notebooks download` command converts. Notebook pages
@@ -190,7 +203,7 @@ notebook resolutions.
 
 The browser uses Notebook Kit's parsers and compiler for imported source too.
 The widget requests dependency models over the private session's correlated
-`observablejs:import` channel. Python caches fetched source per session. The
+`observablejs:import` channel. Python caches source per session. The
 runtime caches module definitions per resolved identity and resolution scope,
 then uses native Runtime modules, imports, and derivation. Notebook Kit's public
 `resolveImport` option maps notebook imports to the runtime's private module
@@ -298,15 +311,13 @@ and mirrors coherent controller snapshots. `_view.py` owns the renderable widget
 and its correlated read and state-publication boundaries. `_execution.py` owns a
 private engine resource with one immutable snapshot. It applies current controller
 bindings before preparing synchronous or asynchronous reads, including validation
-of discovered dataset generations. Headless I/O never runs inside controller observers. Public data, file,
-cell, and graph namespaces delegate to that backend or to the originating
-anywidget view. Importing `observablejs` loads neither the native extension nor
+of discovered dataset generations. Headless I/O never runs inside controller observers. Importing `observablejs` loads neither the native extension nor
 Playwright.
 
 `_host.py` owns request correlation, readiness, timeouts, and notebook source
-callbacks for both engines, plus the embedded transport. Static inspection shares
-one offline embedded engine that closes after 30 idle seconds. Python metadata
-and state decoding are shared with browser views. Static inspection is
+callbacks for both engines, plus the embedded transport. `_analyzer.py` shares one
+offline embedded engine for static analysis and closes it after 30 idle seconds.
+Python metadata and state decoding are shared with browser views. Static inspection is
 transferred at startup. Subsequent checkpoints carry monotonically revisioned
 state, dataset metadata, and diagnostics.
 
@@ -315,22 +326,26 @@ state, dataset metadata, and diagnostics.
 thread. The page calls `mountNotebook` directly, without a widget. A routed
 virtual origin serves the packaged browser modules and receives framed responses.
 The engine is explicit and fixed per execution. The protocol package also owns
-shared cell readback encoding and graph wire mapping, while adapters own
-publication revisions and delivery.
+shared cell readback encoding, while adapters own publication revisions and
+delivery.
 
 ## Data namespaces
 
-`_data.py` owns synchronous headless references. `_async_data.py` owns awaitable
-view references and async headless access. Both use `_data_types.py` descriptions,
-static provenance, and discovery catalogs. `_file_access.py` owns file references
-and `_conversions.py` owns optional dataframe decoders. `_namespaces.py` owns cell
-collections, dependency traversal, and rendering. Every dataframe converter
-returns the target library's native object. The notebook and its canonical cell
-namespaces share an execution pool. Reads reuse an existing enclosing selection;
-discovery keeps its exact catalog scope. Distinct selections remain independent
-when no enclosing evaluation exists, preserving lazy evaluation of unrelated cells.
-`using(...)` creates an independent execution configuration. `_evaluation_pool.py`
-owns startup and cancellation before handing an open evaluation to a caller.
+`_data.py` owns references. A `Selection` holds a target, path, columns, and row
+range, and produces the wire request. `DataReference` reads it through an engine,
+and `AsyncDataReference` through a view or an engine. `NotebookData`,
+`AsyncNotebookData`, and `ViewData` create references by variable name or cell.
+`_file_access.py` owns file references and `_conversions.py` owns optional
+dataframe decoders. `_notebook_cells.py` owns cell handles, which read definitions
+from the model and dependencies from the analysis. Every dataframe converter
+returns the target library's native object.
+
+A notebook keeps one `EvaluationPool` for each engine and network policy, so
+`using(...)` with equal arguments returns the same evaluations. Reads reuse an
+existing enclosing selection. Discovery keeps its exact catalog scope. Distinct
+selections remain independent when no enclosing evaluation exists, preserving lazy
+evaluation of unrelated cells. `_evaluation_pool.py` owns startup and cancellation
+before handing an open evaluation to a caller.
 
 The TypeScript protocol owns selection parsing, automatic Python-value read
 representation, exact read encoding, and metadata-only descriptions. Runtime

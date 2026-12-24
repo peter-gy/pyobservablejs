@@ -53,6 +53,12 @@ export function createDiagnostic<Cause>(cause: Cause, context: DiagnosticContext
 	return Object.freeze(diagnostic);
 }
 
+/** The input that Observable Runtime names when a variable inherits its failure. */
+export function failedInput<Cause>(cause: Cause): string | undefined {
+	const input = property(cause, "name") === "RuntimeError" ? property(cause, "input") : undefined;
+	return isString(input) ? input : undefined;
+}
+
 function diagnosticOf<Value>(value: Value): Diagnostic | undefined {
 	try {
 		if (value instanceof DiagnosticError) return value.diagnostic;

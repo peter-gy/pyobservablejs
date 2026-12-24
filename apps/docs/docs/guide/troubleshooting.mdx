@@ -10,26 +10,20 @@ exceptions. In a reactive marimo cell, read `view.value` and call
 `view.raise_for_errors()`. The exception includes structured diagnostics, cell
 source, and browser stacks. See [Errors and diagnostics](../reference/errors.mdx).
 
-## State has no results yet
+## `view.state.values` is empty
 
-`NotebookView.state` starts empty before a browser mounts the widget. Inspect
-the revisions and pending flag before consuming a result:
+State arrives after the browser has displayed the view. Check that the view is
+displayed, and read the value with a default:
 
 ```python
-state = full_view.state
-
-if (
-    not state.pending
-    and state.input_revision is not None
-    and state.settled_revision == state.input_revision
-):
-    result = state.result("chart")
+view.state.values.get("total")
+view.state.settled   # False while cells run and before display
 ```
 
-Both revisions are `None` before mount. `pending=True` means a newer input
-revision is still evaluating. Readback belongs to one view, so rendering a
-sibling does not populate this state. See [Read browser
-results](connect/browser-results.mdx).
+State belongs to one view, so displaying another view of the notebook does not
+fill it. A view created with `capture_state=False` never receives state. Read from
+it with `await view.data["total"].to_python()`, as described in [Inspect
+notebooks](connect/inspect-notebooks.mdx).
 
 ## A cell result has `status="error"`
 
@@ -37,7 +31,7 @@ Inspect `result.errors`. Every error includes a `name`, `message`, and phase.
 Cell errors may also identify the failed output variable.
 
 ```python
-result = full_view.state.result("chart")
+result = view.state.result("chart")
 
 for error in result.errors:
     print(error.phase, error.variable, error.message)
@@ -81,30 +75,23 @@ the types that can move between Python and the browser. Convert custom objects t
 lists, or DataFrames first. Use [file
 attachments](create/files-and-modules.mdx) for large tables and binary data.
 
-## A value is missing from a cell result
+## A value is missing from `view.state.values`
 
-Read values from the result for the cell that defines them. Results stay
-separate even when several cells define the same JavaScript variable name.
+`values` uses the names of variables, such as `total` for
+`const total = rows.length;`. A cell that displays a value without defining a
+variable appears under its key, and an anonymous one is absent. The cell must be
+part of the view. Values of hidden dependencies are read with
+[`view.data`](connect/inspect-notebooks.mdx).
 
-```python
-value = full_view.state.result("summary").values["total"]
-```
+## The chart did not react to a variable
 
-The cell must define a named output, such as `const total = rows.length;`.
-Anonymous HTML and chart expressions render output but have an empty `values`
-mapping. The defining cell must also be selected by the view. Hidden
-dependencies evaluate, but their values are excluded from that view's results.
-
-## The chart did not react to `update_variables`
-
-- An unchanged value is a no-op unless the browser has changed a shared input
-  with that name. In that case, the update clears the browser-owned value and
-  reapplies the Python value. Mutating a list in place changes the browser value
-  only when its contents differ.
-- The cell must reference the variable by that exact name. Check
-  `full_view.state.graph.external_references` to see what the cells actually
-  resolve from the environment. See [Inspect the dependency
-  graph](connect/dependencies.mdx).
+- The cell must use the exact name. `notebook.graph.external_references` lists
+  the names that cells read and no cell defines. See [Inspect
+  dependencies](connect/dependencies.mdx).
+- Changing a list in place has no effect until you assign it again with
+  `notebook.variables["rows"] = rows`.
+- Assigning an equal value does nothing, except when a browser input has changed
+  a shared name. The Python value then replaces the browser value.
 
 ## A marimo cell shows stale readback
 
@@ -113,12 +100,12 @@ view's `value` in a separate reading cell. This subscription is specific to
 marimo:
 
 ```python
-full_view
+view
 ```
 
 ```python
-full_view.value  # marimo subscription
-full_view.state
+view.value  # marimo subscription
+view.state
 ```
 
 In Jupyter, rerun the reading cell or attach a `state` observer as described in
@@ -130,12 +117,12 @@ Source-backed notebooks take their theme from the source HTML. Edit the
 `<notebook theme="...">` attribute in the document. See [Themes and
 pinned source](customize/themes-and-source.mdx#theme-names).
 
-## `RuntimeError: Cannot mutate a closed Notebook`
+## `RuntimeError: The Notebook is closed`
 
 `notebook.close()` closes the session and every view. `view.close()` closes
-one view. After closing, variable mutators and `view()` raise `RuntimeError`.
-Cell handles, attachments, variables, and theme stay readable. Recreate the
-notebook to continue.
+one view. After closing, `view()`, reads, and variable changes raise
+`RuntimeError`. Cell definitions, variables, and theme stay readable. Create the
+notebook again to continue.
 
 ## `require is not defined` in an authored notebook
 
@@ -149,9 +136,9 @@ access](customize/browser-execution.mdx#runtime-profiles).
 
 npm imports, URL-backed attachments, and ObservableHQ imports load from the
 network in the browser at render time, and the page content security policy
-must permit those origins. Embed local modules and files with
-`rewrite_imports=True` and `embed_file_attachments=True` to reduce runtime
-fetches. See [Browser execution and network
+must permit those origins. Load HTML notebooks with `Notebook.from_file` to embed
+their local modules and files, and supply imported notebooks through
+[`imports`](../reference/notebook.mdx#supply-imported-notebooks). See [Browser execution and network
 access](customize/browser-execution.mdx#module-imports-and-the-network).
 
 ## `OSError` or `ValueError` from `from_observablehq`

@@ -12,23 +12,20 @@ import observablejs as obs
 
 The top-level package exports the runtime objects and cell helpers:
 
-| Export                                                                | Contract                                                         |
-| --------------------------------------------------------------------- | ---------------------------------------------------------------- |
-| [`Notebook`](notebook.mdx)                                            | Controls a notebook definition and Python-owned state.           |
-| [`NotebookView`](notebook-view-and-cell.mdx#notebookview)             | Renders selected cells and exposes one consistent browser state. |
-| [`view_from_*`](notebook-view-and-cell.mdx#standalone-view-factories) | Builds a full renderable view through a standalone factory.      |
-| [`NotebookCell`](notebook-view-and-cell.mdx#notebookcell)             | Identifies one notebook-owned cell by key.                       |
-| [`Cell`](cell-helpers.mdx#cell)                                       | Describes one authored cell.                                     |
-| [`ojs`, `js`, `md`, `html`](cell-helpers.mdx#helper-functions)        | Create common cell modes.                                        |
-| [`NotebookGraph`](values-and-graph.mdx#notebookgraph)                 | Contains cells and symbolic dependencies.                        |
-| [`CellInfo`](values-and-graph.mdx#cellinfo)                           | Describes one graph cell.                                        |
-| [`DependencyEdge`](values-and-graph.mdx#dependencyedge)               | Links source and target cells through one variable.              |
-| [`NOTEBOOK_THEMES`](themes.mdx)                                       | Lists accepted Notebook Kit themes.                              |
-| [`types`](types.mdx)                                                  | Namespaces advanced typed mappings and state records.            |
+| Export                                                                       | Contract                                                       |
+| ---------------------------------------------------------------------------- | -------------------------------------------------------------- |
+| [`Notebook`](notebook.mdx)                                                   | Builds, loads, displays, and evaluates a notebook              |
+| [`NotebookView`](notebook-view-and-cell.mdx#notebookview)                    | Displays a notebook or some of its cells in one browser output |
+| [`NotebookCell`](notebook-view-and-cell.mdx#notebookcell)                    | Identifies and describes one cell                              |
+| [`Cell`](cell-helpers.mdx#cell)                                              | Describes one authored cell                                    |
+| [`js`, `ojs`, `tsx`, `md`, `html`, `sql`](cell-helpers.mdx#helper-functions) | Create cells of the common modes                               |
+| [`NOTEBOOK_THEMES`](themes.mdx)                                              | Lists the accepted Notebook Kit themes                         |
+| [`types`](types.mdx)                                                         | Annotations and records                                        |
+| [`errors`](errors.mdx)                                                       | Exceptions and diagnostics                                     |
 
 Use [Source constructors](source-constructors.mdx) for imported notebooks,
 [File attachments](file-attachments.mdx) for `files`, and [Variables and
-serialization](variables-and-serialization.mdx) for state conversion.
-Use [Data access](data-access.mdx) to inspect source and read evaluated datasets.
-Use [Errors and diagnostics](errors.mdx) for `ready()`, `raise_for_errors()`, and
-the `observablejs.errors` exception namespace.
+serialization](variables-and-serialization.mdx) for value conversion.
+Use [Data and files](data-access.mdx) to read computed values and attachments,
+and [View state and graph](values-and-graph.mdx) for browser results and
+dependencies.

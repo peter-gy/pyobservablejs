@@ -59,13 +59,15 @@ test.each([
 	["17", arrow17FromArrays],
 ] as const)("reads Arrow %s rows through native vectors and row proxies", async (_version, fromArrays) => {
 	const table = fromArrays({ id: [1, 2], label: ["first", null] });
-	const expected = [
+	expect((await readDataset(table, { format: "rows" })).data).toEqual([
 		{ id: 1, label: "first" },
 		{ id: 2, label: null },
-	];
-	expect((await readDataset(table, { format: "rows" })).data).toEqual(expected);
+	]);
 	const exported = ipcTable((await readDataset([...table], { format: "arrow" })).data);
-	expect(exported.toArray().map((row) => row.toJSON())).toEqual(expected);
+	expect(exported.toArray().map((row) => row.toJSON())).toEqual([
+		{ id: 1n, label: "first" },
+		{ id: 2n, label: null },
+	]);
 });
 
 test("row reads reuse native columns across record-batch boundaries", async () => {
@@ -177,7 +179,7 @@ test("rejects omitted properties in explicit reads and permits intentional proje
 		ipcTable((await readDataset([symbolRow], { format: "arrow" })).data)
 			.getChild("amount")
 			?.get(0),
-	).toBe(2);
+	).toBe(2n);
 	expect(getter).not.toHaveBeenCalled();
 	await expect(readDataset([row], { format: "rows", columns: ["missing"] })).rejects.toThrow("Unknown dataset column");
 	await expect(readDataset([row], { format: "rows", offset: -1 })).rejects.toThrow("offset");
@@ -245,7 +247,7 @@ test("classifies opaque values without invoking protocol getters", async () => {
 		},
 	);
 	expect(describeDataset(value)).toBeNull();
-	await expect(readDataset(value, { format: "native" })).rejects.toThrow("not a supported dataset");
+	await expect(readDataset(value, { format: "native" })).rejects.toThrow("not a dataset");
 	const partialArrow = Object.defineProperties(
 		{ schema: { fields: [] }, getChild() {}, get() {}, select() {} },
 		{
@@ -297,11 +299,11 @@ test("Arrow projection captures values before asynchronous conversion and retain
 		ipcTable((await reading).data)
 			.getChild("id")
 			?.get(0),
-	).toBe(0);
+	).toBe(0n);
 	const late = [...rows, { id: 110, label: "last", extra: 7 }];
 	const projected = ipcTable((await readDataset(late, { format: "arrow", columns: ["extra"] })).data);
 	expect(projected.numRows).toBe(111);
-	expect(projected.getChild("extra")?.get(110)).toBe(7);
+	expect(projected.getChild("extra")?.get(110)).toBe(7n);
 	await expect(readDataset(late, { format: "arrow", columns: ["absent"] })).rejects.toThrow("Unknown dataset column");
 });
 
@@ -317,7 +319,7 @@ test("CSV headers do not override transformed rows or hide fields beyond the sch
 	const table = ipcTable((await readDataset(rows, { format: "arrow" })).data);
 	expect(table.schema.fields.map((field) => field.name)).toEqual(["state", "ages", "extra"]);
 	expect(table.getChild("state")?.get(0)).toBe("CA");
-	expect(table.getChild("extra")?.get(100)).toBe(3);
+	expect(table.getChild("extra")?.get(100)).toBe(3n);
 	const empty = Object.assign([], { columns: ["State", "Value"] });
 	expect(describeDataset(empty)?.columns.map((column) => column.name)).toEqual(["State", "Value"]);
 });
@@ -331,7 +333,7 @@ test("retains calculated fields added to schema-bearing query rows, including be
 	const result = await readDataset(rows, { format: "arrow" });
 	const table = ipcTable(result.data);
 	expect(table.schema.fields.map((field) => field.name)).toEqual(["id", "total"]);
-	expect(table.getChild("total")?.get(100)).toBe(7);
+	expect(table.getChild("total")?.get(100)).toBe(7n);
 	Object.assign(rows[0]!, { total: 3 });
 	expect(describeDataset(rows)?.columns.map((column) => column.name)).toEqual(["id", "total"]);
 	expect((await readDataset(rows, { format: "rows", limit: 1 })).data).toEqual([{ id: 0, total: 3 }]);
@@ -341,12 +343,33 @@ test("Arrow inference distinguishes shared nested records from cycles", async ()
 	const shared = { x: 1 };
 	const rows = [{ value: { child: shared } }, { value: shared }];
 	const table = ipcTable((await readDataset(rows, { format: "arrow" })).data);
-	expect(table.getChild("value")?.get(0)?.toJSON()).toMatchObject({ child: { x: 1 }, x: null });
-	expect(table.getChild("value")?.get(1)?.toJSON()).toEqual({ child: null, x: 1 });
+	expect(table.getChild("value")?.get(0)?.toJSON()).toMatchObject({ child: { x: 1n }, x: null });
+	expect(table.getChild("value")?.get(1)?.toJSON()).toEqual({ child: null, x: 1n });
 	interface CyclicRecord {
 		child?: CyclicRecord;
 	}
 	const cycle: CyclicRecord = {};
 	cycle.child = cycle;
 	await expect(readDataset([{ value: cycle }], { format: "arrow" })).rejects.toThrow("Cyclic values");
+});
+
+test("Arrow number columns are integers unless the whole column has a fraction", async () => {
+	const rows = [
+		{ year: 2025, share: 1, nested: { ids: [1, 2] }, label: "a" },
+		{ year: 2026, share: 0.5, nested: { ids: [3] }, label: "b" },
+	];
+	const types = async (options: { limit?: number }) =>
+		ipcTable((await readDataset(rows, { format: "arrow", ...options })).data).schema.fields.map((field) =>
+			String(field.type),
+		);
+	const expected = ["Int64", "Float64", "Struct<{ids:List<Int64>}>", "Utf8"];
+	expect(await types({})).toEqual(expected);
+	expect(await types({ limit: 1 })).toEqual(expected);
+});
+
+test("empty arrays keep the columns that a read selects", async () => {
+	expect(describeDataset([])).toMatchObject({ kind: "rows", rowCount: 0, columns: [] });
+	const table = ipcTable((await readDataset([], { format: "arrow", columns: ["region", "total"] })).data);
+	expect(table.numRows).toBe(0);
+	expect(table.schema.fields.map((field) => field.name)).toEqual(["region", "total"]);
 });

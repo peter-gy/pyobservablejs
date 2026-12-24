@@ -1,13 +1,14 @@
 ---
-title: Inspect notebook data
-description: Discover browser datasets and read their values through the data namespace.
+title: Inspect notebooks
+description: Read the values, datasets, and dependencies of a displayed notebook.
 ---
 
-# Inspect notebook data
+# Inspect notebooks
 
-A displayed view exposes `data`, `files`, and `graph` namespaces through anywidget.
-These namespaces work with every wheel, including the pure Python wheel that
-Pyodide installs.
+A displayed view answers questions from Python about the notebook that is running
+in the browser. `view.data` reads its values, `view.files` its attachments, and
+`view.graph` its dependencies. They work with every wheel, including the pure
+Python wheel that [Pyodide](https://pyodide.org/) installs.
 
 ## Display a notebook
 
@@ -24,31 +25,10 @@ view = notebook.view("total", capture_state=False)
 view
 ```
 
-The view displays `12`. It evaluates `rows` as a hidden dependency. Preview
-capture is optional for namespace reads and dataset discovery.
+The view displays `12`. It evaluates `rows` without showing it. Reads do not need
+state capture, so `capture_state=False` avoids sending previews to Python.
 
-## Inspect source and dependencies
-
-Cell handles and source are available immediately:
-
-```python
-print(notebook.cells["rows"].source)
-print(notebook.cells.keys())
-```
-
-After display, ask the originating browser for its analysis:
-
-```python
-names = await view.data.names()
-graph = await view.graph.snapshot()
-upstream = await view.graph.upstream("total")
-```
-
-The graph describes the full definition. Reading it does not execute additional
-cells or fetch imports. `view.inspection` is the latest readonly analysis snapshot
-for traitlets observers and starts as `None` before publication.
-
-## Read a hidden dependency
+## Read a value
 
 Run this in a later Jupyter cell:
 
@@ -61,18 +41,33 @@ print(rows)
 [{'amount': 2}, {'amount': 4}, {'amount': 6}]
 ```
 
-The method waits for the requested value and returns detached Python data. It
-reads this view's current browser values, including browser interactions.
+The read waits for the value and returns a detached Python object. It uses the
+current values of the browser inputs.
 
-Use a target library directly when you need a dataframe:
+Select what you need, then convert it. The browser applies the selection before
+it sends any data:
 
 ```python
-frame = await view.data["rows"].to_polars(columns=["amount"], limit=2)
+first = await view.data["rows"][0]["amount"].to_python()
+frame = await view.data["rows"].select("amount")[:2].to_polars()
 table = await view.data["rows"].to_arrow()
 ```
 
-Install Polars or PyArrow for the corresponding conversion. Projection and row
-ranges reduce transfer volume before conversion.
+`to_polars()` and `to_arrow()` need [Polars](https://docs.pola.rs/) and
+[PyArrow](https://arrow.apache.org/docs/python/).
+
+## Follow dependencies
+
+```python
+list(view.data)                          # ["rows", "total"]
+view.notebook.cells["total"].upstream()  # (NotebookCell('rows', mode='ojs'),)
+view.graph.external_references           # ()
+```
+
+These come from an analysis of the source that the browser reports when the view
+starts. Until then `view.graph` is `None` and `list(view.data)` is empty. In
+native wheels, `notebook.graph` provides the same information before anything is
+displayed. See [Inspect dependencies](dependencies.mdx).
 
 ## Discover datasets
 
@@ -83,18 +78,18 @@ for dataset in catalog.datasets:
 frame = await catalog.datasets["rows"].to_polars()
 ```
 
-`catalog.errors` reports failures while retaining independent datasets.
-`catalog.pending` marks incomplete evaluation. Discovered references pin the
-observed value revision. Get a new catalog when a value changes.
+`catalog.errors` reports failed cells beside the datasets that succeeded.
+`catalog.pending` marks unfinished cells. A discovered dataset is pinned to the
+value that was found, so get a new catalog after a value changes.
 
-For passive reactive observation, `view.datasets` publishes the latest readonly
-metadata tuple. Inspect that trait directly or observe it with traitlets. In
-marimo, `view.value` subscribes a cell to frontend updates.
+`view.datasets` is a trait with the same descriptions. In marimo, `view.value`
+makes a cell rerun when it changes.
 
 ## Run full reads in marimo
 
-An executing marimo cell blocks browser response processing. Launch the read in
-a background coroutine so the cell can finish and the browser can reply:
+[marimo](https://docs.marimo.io/) handles browser messages after a running cell
+finishes. Start the read in a background task, so the cell can finish and the
+browser can reply:
 
 ```python
 import asyncio
@@ -133,9 +128,9 @@ raw = await view.files["sales.csv"].read_bytes()
 frame = await view.files["sales.csv"].to_polars()
 ```
 
-These methods use the view's browser URL resolution and credentials. Reading
-`view.data[name]` evaluates the producing code and its transformations instead.
+These methods use the page's URL resolution and credentials. `view.data[name]`
+returns the value that a cell computes from a file instead.
 
-For synchronous Python scripts, use [headless notebook data](../server.mdx).
-See the [namespace reference](../../reference/data-access.mdx) for descriptions,
-provenance, conversion options, and async headless access.
+In a Python script, read values without a browser through [headless
+Python](../server.mdx). See [Data and files](../../reference/data-access.mdx) for
+every selection and conversion.

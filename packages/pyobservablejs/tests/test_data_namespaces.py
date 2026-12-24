@@ -24,20 +24,9 @@ def widget_only(monkeypatch: pytest.MonkeyPatch) -> Iterator[Browser]:
         yield browser
 
 
-def test_widget_names_graph_and_python_reads_need_no_native_engine(
-    widget_only: Browser,
-) -> None:
+def test_view_reads_need_no_native_engine(widget_only: Browser) -> None:
     async def run() -> None:
-        names = asyncio.create_task(widget_only.view.data.names())
-        request = await widget_only.message()
-        assert request["params"]["operation"] == "inspect"
-        widget_only.reply(request, inspection())
-        assert await names == ("rows", "total")
-        upstream = asyncio.create_task(widget_only.view.graph.upstream("total"))
-        request = await widget_only.message()
-        widget_only.reply(request, inspection())
-        assert await upstream == (widget_only.view.notebook.cells["rows"],)
-        reading = asyncio.create_task(widget_only.view.data["rows"].to_python(limit=2))
+        reading = asyncio.create_task(widget_only.view.data["rows"][:2].to_python())
         request = await widget_only.message()
         assert request["params"]["options"] == {
             "format": "python",
@@ -84,7 +73,7 @@ def test_widget_dataframes_and_discovered_references(widget_only: Browser) -> No
         catalog = await discovering
         ref = catalog.datasets["rows"]
         assert ref.cell is widget_only.view.notebook.cells["rows"]
-        frame = asyncio.create_task(ref.to_polars(columns=["amount"]))
+        frame = asyncio.create_task(ref.select("amount").to_polars())
         request = await widget_only.message()
         assert request["params"]["options"]["revision"] == dataset()["revision"]
         widget_only.reply(

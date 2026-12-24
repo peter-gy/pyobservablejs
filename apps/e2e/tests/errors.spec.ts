@@ -22,7 +22,7 @@ test("Jupyter raises detailed Python errors and checkpoints a corrected evaluati
 	await expect(authored).toContainText("input constraint");
 	await expect(authored).toContainText("answer");
 	await expect(authored).toContainText("RangeError");
-	await runCell("error_notebook.update_variables");
+	await runCell("error_notebook.variables");
 	await expect(outputs.filter({ hasText: "Recovered: 42" })).toBeVisible();
 	await runCell("render_notebook = obs.Notebook");
 	await expect(page.getByText("Unable to inspect value: TypeError: inspection probe", { exact: true })).toBeVisible();

@@ -49,8 +49,7 @@ notebook = obs.Notebook(
         key="result",
     ),
 )
-view = notebook.view()
-view
+notebook
 ```
 
 Cells run in the browser through [Notebook Kit](https://observablehq.com/notebook-kit/).
@@ -61,29 +60,34 @@ trust, since their JavaScript runs in the host page.
 
 ## Run headlessly
 
-Read notebook values in Python scripts and services. Native wheels for Linux,
+Use the same notebook in Python scripts and services. Native wheels for Linux,
 macOS, and Windows evaluate cells in a V8 engine inside the Python process:
 
 ```python
-print(notebook.with_variables(threshold=0.5).data["doubled"].to_python())
+notebook.variables["threshold"] = 0.8
+
+notebook.data["doubled"].to_python()  # 1.6
+notebook.render_html("result")  # the displayed Markdown as HTML
 ```
 
-Read Python values, Polars or pandas dataframes, Arrow tables, and attachment bytes
-through the data and file namespaces. [Headless Python guide](https://peter-gy.github.io/pyobservablejs/guide/server/).
+`notebook.data[name]` also converts to Polars, pandas, and Arrow, after an optional
+selection such as `notebook.data["sales"].select("year", "amount")[:1000]`.
+[Headless Python guide](https://peter-gy.github.io/pyobservablejs/guide/server/).
 
 ## Build on it
 
 - **Compose views.** `notebook.view("result")` displays the result and evaluates
   its dependencies. [Select and arrange cells](https://peter-gy.github.io/pyobservablejs/guide/display/cells/).
-- **Connect Python.** `notebook.update_variables({"threshold": 0.8})` updates
-  mounted views. Read named results through `view.state`.
+- **Connect Python.** Assigning `notebook.variables[name]` updates displayed views.
+  `view.state.values` holds what the browser has evaluated.
   [Send values and read results](https://peter-gy.github.io/pyobservablejs/guide/connect/).
-- **Bring notebooks and data.** Load Notebook Kit HTML, public ObservableHQ
-  notebooks, local files, and JavaScript modules.
+- **Bring notebooks and data.** `Notebook.from_file` and `Notebook.from_observablehq`
+  load existing notebooks. `files` and `imports` supply their data and the notebooks
+  they import.
   [Create and import notebooks](https://peter-gy.github.io/pyobservablejs/guide/create/).
-- **Inspect and extract.** Browse cells, imports, attachments, and dependencies.
-  Read datasets as Arrow or projected rows.
-  [Inspect notebook data](https://peter-gy.github.io/pyobservablejs/guide/connect/inspect-notebooks/).
+- **Inspect notebooks.** `notebook.graph` and `notebook.cells` show dependencies,
+  imports, and files without running a cell.
+  [Inspect dependencies](https://peter-gy.github.io/pyobservablejs/guide/connect/dependencies/).
 - **Work with agents.** The installed package carries instructions that match
   its API. [Read the packaged skill](https://peter-gy.github.io/pyobservablejs/guide/agents/)
   or the [documentation map](https://peter-gy.github.io/pyobservablejs/llms.txt).

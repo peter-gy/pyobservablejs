@@ -2,8 +2,7 @@
 
 Source-backed notebooks can reference local files with ``FileAttachment`` or
 relative JavaScript imports. This module discovers those references inside real
-notebook script cells and rewrites local assets to data URLs when the caller
-requests embedded file attachments or import rewriting.
+notebook script cells and embeds the local files as data URLs.
 """
 
 from __future__ import annotations
@@ -118,32 +117,17 @@ def normalize_files(
     return attachments
 
 
-def prepare_source(
-    source: str,
-    *,
-    base_path: str | pathlib.Path | None,
-    embed: bool,
-    rewrite_imports: bool,
+def embed_local_files(
+    source: str, base_path: str | pathlib.Path
 ) -> tuple[str, dict[str, FileAttachment]]:
-    """Prepare Notebook Kit HTML and discovered attachments.
+    """Return Notebook Kit HTML and the attachments it needs from ``base_path``.
 
-    ``embed`` discovers local ``FileAttachment`` files and ``file:`` databases.
-    ``rewrite_imports``
-    rewrites relative JavaScript imports to data URLs. Either option needs a
-    base path because the source string has no filesystem owner.
+    Relative JavaScript imports become data URLs in the source. Referenced
+    ``FileAttachment`` files and ``file:`` databases become attachments.
     """
 
-    if (embed or rewrite_imports) and base_path is None:
-        raise ValueError(
-            "base_path is required when embedding files or rewriting imports"
-        )
-    if not embed and not rewrite_imports:
-        return source, {}
-    base = pathlib.Path(cast(str | pathlib.Path, base_path)).expanduser().resolve()
-    attachments = _collect_attachments(source, base) if embed else {}
-    if rewrite_imports:
-        source = _embed_local_imports(source, base)
-    return source, attachments
+    base = pathlib.Path(base_path).expanduser().resolve()
+    return _embed_local_imports(source, base), _collect_attachments(source, base)
 
 
 def _normalize_file_info(

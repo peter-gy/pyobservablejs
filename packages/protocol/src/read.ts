@@ -7,6 +7,7 @@ import {
 	isCallable,
 	isNumber,
 	isObjectValue,
+	isReactElement,
 	isString,
 	isSymbol,
 } from "@pyobservablejs/runtime/values";
@@ -97,7 +98,7 @@ type ReadShapeBudget = { nodes: number; bytes: number; ancestors: WeakSet<object
 function consumeReadBudget(budget: ReadShapeBudget, nodes: number, bytes: number): void {
 	budget.nodes -= nodes;
 	budget.bytes -= bytes;
-	if (budget.nodes < 0 || budget.bytes < 0) throw readShapeError();
+	if (budget.nodes < 0 || budget.bytes < 0) throw readSizeError();
 }
 
 function taggedReadValue(budget: ReadShapeBudget, tag: string, value?: WireValue): WireRecord {
@@ -107,8 +108,11 @@ function taggedReadValue(budget: ReadShapeBudget, tag: string, value?: WireValue
 }
 
 function encodeExactValue<Value>(value: Value, budget: ReadShapeBudget, depth = 0): WireValue {
+	if (value instanceof Element || isReactElement(value))
+		throw new TypeError("This value is a rendered element. Render its cell as HTML or PNG, or read its data");
 	consumeReadBudget(budget, 1, isString(value) ? 32 + value.length * 6 : 32);
-	if (depth >= 100 || isCallable(value) || isSymbol(value)) throw readShapeError();
+	if (depth >= 100) throw readShapeError("more than 100 levels of nesting");
+	if (isCallable(value) || isSymbol(value)) throw readShapeError(`a ${javaScriptKind(value)}`);
 	if (value === undefined) return taggedReadValue(budget, "undefined");
 	if (value === null || isString(value) || isBoolean(value)) return value;
 	if (isNumber(value)) {
@@ -116,62 +120,64 @@ function encodeExactValue<Value>(value: Value, budget: ReadShapeBudget, depth = 
 		return Number.isFinite(value) ? value : taggedReadValue(budget, "number", String(value));
 	}
 	if (isBigInt(value)) return taggedReadValue(budget, "bigint", String(value));
-	if (!isObjectValue(value)) throw readShapeError();
+	if (!isObjectValue(value)) throw readShapeError(`a ${javaScriptKind(value)}`);
 	const prototype = Object.getPrototypeOf(value);
 	if (prototype === Date.prototype && value instanceof Date) {
-		if (Reflect.ownKeys(value).length || !Number.isFinite(value.getTime())) throw readShapeError();
+		if (Object.keys(value).length) throw readShapeError("a date with extra properties");
+		if (!Number.isFinite(value.getTime())) throw readShapeError("an invalid date");
 		return taggedReadValue(budget, "datetime", value.toISOString());
 	}
 	// Only the active path is cyclic. Repeated branches are encoded independently,
 	// without preview summaries or a temporary clone of the complete source value.
-	if (budget.ancestors.has(value)) throw readShapeError();
+	if (budget.ancestors.has(value)) throw readShapeError("a reference to itself");
 	budget.ancestors.add(value);
 	try {
-		if (prototype === Map.prototype && value instanceof Map) {
-			if (Reflect.ownKeys(value).length || value.size * 2 > budget.nodes) throw readShapeError();
+		// Subclasses such as D3's InternMap hold their entries like the native class.
+		if (value instanceof Map) {
+			if (Object.keys(value).length) throw readShapeError("a Map with extra properties");
 			const entries: WireValue[] = [];
-			for (const [key, item] of value) {
+			for (const [key, item] of Map.prototype.entries.call(value)) {
 				entries.push([encodeExactValue(key, budget, depth + 1), encodeExactValue(item, budget, depth + 1)]);
 			}
 			return taggedReadValue(budget, "map", entries);
 		}
-		if (prototype === Set.prototype && value instanceof Set) {
-			if (Reflect.ownKeys(value).length || value.size > budget.nodes) throw readShapeError();
+		if (value instanceof Set) {
+			if (Object.keys(value).length) throw readShapeError("a Set with extra properties");
 			const items: WireValue[] = [];
-			for (const item of value) items.push(encodeExactValue(item, budget, depth + 1));
+			for (const item of Set.prototype.values.call(value)) items.push(encodeExactValue(item, budget, depth + 1));
 			return taggedReadValue(budget, "set", items);
 		}
 		const array = Array.isArray(value);
 		if (array ? prototype !== Array.prototype : prototype !== Object.prototype && prototype !== null)
-			throw readShapeError();
-		if (array && value.length > budget.nodes) throw readShapeError();
+			throw readShapeError(instanceName(value));
+		if (array && value.length > budget.nodes) throw readSizeError();
 		const keys = Reflect.ownKeys(value);
 		if (array) {
-			for (const key of keys) {
-				if (key === "length") continue;
-				if (
-					!isString(key) ||
-					!Number.isInteger(Number(key)) ||
-					String(Number(key)) !== key ||
-					Number(key) < 0 ||
-					Number(key) >= value.length
-				)
-					throw readShapeError();
-			}
+			const extra = keys.filter(
+				(key) =>
+					key !== "length" &&
+					(!isString(key) ||
+						!Number.isInteger(Number(key)) ||
+						String(Number(key)) !== key ||
+						Number(key) < 0 ||
+						Number(key) >= value.length),
+			);
+			if (extra.length) throw readShapeError(`an array with extra properties (${extra.map(String).join(", ")})`);
 			const items: WireValue[] = [];
 			for (let index = 0; index < value.length; index++) {
 				const descriptor = Object.getOwnPropertyDescriptor(value, String(index));
-				if (descriptor && (!descriptor.enumerable || !("value" in descriptor))) throw readShapeError();
+				if (descriptor && (!descriptor.enumerable || !("value" in descriptor)))
+					throw readShapeError(`a computed property (${index})`);
 				items.push(encodeExactValue(descriptor?.value, budget, depth + 1));
 			}
 			return items;
 		}
 		const entries: WireRecord = {};
 		for (const key of keys) {
-			if (!isString(key)) throw readShapeError();
+			if (!isString(key)) throw readShapeError("an object with symbol properties");
 			consumeReadBudget(budget, 1, key.length * 6);
 			const descriptor = Object.getOwnPropertyDescriptor(value, key);
-			if (!descriptor?.enumerable || !("value" in descriptor)) throw readShapeError();
+			if (!descriptor?.enumerable || !("value" in descriptor)) throw readShapeError(`a computed property (${key})`);
 			Object.defineProperty(entries, key, {
 				value: encodeExactValue(descriptor.value, budget, depth + 1),
 				enumerable: true,
@@ -185,10 +191,18 @@ function encodeExactValue<Value>(value: Value, budget: ReadShapeBudget, depth = 
 	}
 }
 
-function readShapeError(): TypeError {
-	return new TypeError(
-		"This value cannot be read exactly as JSON. Use Arrow, attachment bytes, or a smaller projection",
-	);
+function instanceName<Value>(value: Value): string {
+	const constructor = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(value), "constructor")?.value;
+	const name = isCallable(constructor) ? Object.getOwnPropertyDescriptor(constructor, "name")?.value : undefined;
+	return isString(name) && name ? `an instance of ${name}` : "a class instance";
+}
+
+function readShapeError(part: string): TypeError {
+	return new TypeError(`Python has no equivalent for ${part}. Read a part without it, or convert it in a cell`);
+}
+
+function readSizeError(): RangeError {
+	return new RangeError("This value is too large to read as Python objects. Select a part of it, or read it as Arrow");
 }
 
 export async function executeRead(

@@ -112,20 +112,12 @@ Before display, both revision fields are `None`. Display starts revision `0`
 and sets `pending=True`. A revision finishes after every selected cell either
 succeeds or fails.
 
-```python
-state = view.state
-ready = (
-    not state.pending
-    and state.input_revision is not None
-    and state.settled_revision == state.input_revision
-)
-```
+`view.state.settled` is true once that has happened for the latest inputs.
 
 Python variable updates and browser inputs start a new revision when selected
 cells need to run again. Assigning a new theme restarts each open view. Create a
 new view for a different selection. Create a new notebook for a different cell
-definition or set of files. A restarted view clears its previous graph while
-work is pending.
+definition or set of files.
 
 ## Close views
 

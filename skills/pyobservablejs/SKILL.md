@@ -11,8 +11,10 @@ description: >-
 
 `pyobservablejs` runs [Observable Notebook Kit](https://observablehq.com/notebook-kit/)
 cells in a browser through [anywidget](https://anywidget.dev/), a widget protocol
-supported by Jupyter and marimo. Python constructs the notebook and supplies
-values. Displaying a view starts browser evaluation.
+supported by Jupyter and marimo, and in an engine inside the Python process.
+Python constructs the notebook and supplies values. Displaying a view evaluates
+it in the browser. `notebook.data` and `notebook.render_html()` evaluate it in
+Python.
 
 ## Use the target environment
 
@@ -36,12 +38,12 @@ The installed skill and `help(obs.NotebookView.ready)` match this environment.
 
 ## Keep the four objects distinct
 
-| Object         | Use it for                                                                                                   |
-| -------------- | ------------------------------------------------------------------------------------------------------------ |
-| `Notebook`     | Cell definitions, Python variables, attachments, theme, and shared session lifetime.                         |
-| `NotebookCell` | A canonical cell handle. Use its key for authored selections and the handle for imported or anonymous cells. |
-| `NotebookView` | One displayed selection with its own evaluation, results, diagnostics, and lifetime.                         |
-| `DatasetInfo`  | An evaluated table's metadata and revision, owned by one view. Relist it after data or runtime changes.      |
+| Object         | Use it for                                                                                              |
+| -------------- | ------------------------------------------------------------------------------------------------------- |
+| `Notebook`     | Cell definitions, Python variables, attachments, computed data, and the lifetime of views and engines.  |
+| `NotebookCell` | A cell handle with source, dependencies, and value. Use it to select imported or anonymous cells.       |
+| `NotebookView` | One displayed selection with its own evaluation, results, diagnostics, and lifetime.                    |
+| `DatasetInfo`  | An evaluated table's metadata and revision, owned by one view. Relist it after data or runtime changes. |
 
 Create one view per live output location. Views share controller variables and
 serializable named browser inputs. A focused view evaluates its dependency
@@ -95,11 +97,18 @@ In Jupyter, run this in a later cell after displaying the view:
 
 ```python
 state = await view.ready(timeout=30)
-print(state.result("chart").values["rowCount"])
+print(state.values["rowCount"])
 ```
 
-The example prints `2`. After `notebook.update_variables({"minimum": 5})`, a
-new `ready()` checkpoint returns the updated state with `rowCount == 1`.
+The example prints `2`. After `notebook.variables["minimum"] = 5`, a new `ready()`
+checkpoint returns the updated state with `rowCount == 1`.
+
+To check logic without a browser, read the value in Python. This works in a
+script, a test, and any host with a native wheel:
+
+```python
+assert notebook.data["rowCount"].to_python() == 2
+```
 
 In a marimo reactive cell, use:
 
@@ -115,7 +124,7 @@ including its code-mode scratchpad, use the task handoff in
 
 **Empty diagnostics or an empty initial state do not establish successful
 execution.** `ready()` requires `capture_state=True`, the default. With capture
-disabled, diagnostics, source inspection, and explicit data reads still work,
+disabled, diagnostics and explicit data reads still work,
 but readiness and result previews are unavailable. Create a captured diagnostic
 view when a complete evaluation checkpoint is required.
 
@@ -126,22 +135,27 @@ still produce an empty or misleading chart. Follow
 
 ## Choose the access path
 
-| Task                                              | API or reference                                                                    |
-| ------------------------------------------------- | ----------------------------------------------------------------------------------- |
-| Change Python inputs                              | `notebook.update_variables(patch)`                                                  |
-| Replace the Python-owned environment              | `notebook.replace_variables(mapping)`                                               |
-| Restore authored computation                      | `notebook.reset_variables(*names)`                                                  |
-| Check or raise browser failures                   | `view.diagnostics`, `view.raise_for_errors()`, `await view.ready()`                 |
-| Read a selected cell's preview                    | `state.result("chart").values`                                                      |
-| Find source, dependencies, and imports            | `view.inspection`, `notebook.cells`                                                 |
-| List notebook attachments                         | `tuple(notebook.files)` or `notebook.files.keys()`                                  |
-| List tables or read exact data                    | `view.datasets`, `await view.data[name].to_python()`, [data.md](references/data.md) |
-| Configure hosts or live code-mode editing         | [hosts.md](references/hosts.md)                                                     |
-| Compose views, use files, import or export source | [workflows.md](references/workflows.md)                                             |
+| Task                                       | API or reference                                                                 |
+| ------------------------------------------ | -------------------------------------------------------------------------------- |
+| Set Python inputs                          | `notebook.variables[name] = value`, `notebook.variables.update(a=1, b=2)`        |
+| Replace every Python input                 | `notebook.variables = mapping`                                                   |
+| Return a name to the cell that defines it  | `del notebook.variables[name]`                                                   |
+| Compute a value or dataframe in Python     | `notebook.data[name].to_python()`, `.to_polars()`, [data.md](references/data.md) |
+| Render cells as HTML or PNG                | `notebook.render_html("chart")`, `notebook.render_png("chart", scale=2)`         |
+| Check or raise browser failures            | `view.diagnostics`, `view.raise_for_errors()`, `await view.ready()`              |
+| Read evaluated previews of a view          | `view.state.values`, `view.state.result("chart")`                                |
+| Read exact data from a view                | `await view.data[name].to_python()`                                              |
+| Find source, dependencies, and imports     | `cell.source`, `cell.upstream()`, `cell.imports`, `notebook.graph`               |
+| List attachments                           | `list(notebook.files)`, `cell.files`                                             |
+| Load an HTML file with its local files     | `obs.Notebook.from_file(path)`                                                   |
+| Supply a notebook that a cell imports      | `obs.Notebook(..., imports={"@user/name": other})`                               |
+| Configure hosts or live code-mode editing  | [hosts.md](references/hosts.md)                                                  |
+| Compose views, files, imports, and exports | [workflows.md](references/workflows.md)                                          |
 
-Strings passed to `state.result()` and `notebook.view()` are cell keys.
-Strings passed to `view.data[name]` are JavaScript variable names. Keep that
-distinction explicit in code.
+Strings passed to `notebook.view()`, `render_html()`, `render_png()`, and
+`state.result()` are cell keys. Strings passed to `data[name]` are JavaScript
+variable names. A cell that defines no variable is read with
+`notebook.cells[key].data`.
 
 Let `obs.errors.ObservableError` subclasses propagate when the agent needs a
 failed execution result. They include diagnostic context. Use `error.diagnostics`

@@ -10,27 +10,21 @@ import anywidget
 import traitlets
 from anywidget_bundle import Bundle, BundledWidget
 
-from . import _notebook, errors
-from ._inspection import (
-    DatasetInfo,
-    NotebookInspection,
-    ReadFormat,
-    ReadResult,
-    decode_datasets,
-    decode_inspection,
-    decode_read,
-    read_parameters,
-)
+from . import errors
+from ._analysis import decode_analysis
+from ._data import Selection, ViewData
+from ._datasets import DatasetInfo, ReadFormat, decode_datasets, decode_read
+from ._file_access import AsyncFiles
+from ._notebook_cells import Cells
 from ._readback import state_from_readback, validate_readback_wire
 from ._requests import ViewRequests
-from ._view_options import ResolvedNotebookViewOptions
 from ._widget_session import _NotebookSession
+from ._wire import wire_bool, wire_object, wire_sequence
 from .types import ViewState
 
 if TYPE_CHECKING:
-    from ._async_data import ViewData
-    from ._file_access import AsyncFiles
-    from ._namespaces import Cells, ViewGraph
+    from ._graph import NotebookGraph
+    from ._notebook import Notebook
 
 _WIDGET_TRAIT = anywidget.WidgetTrait()
 _WIDGET_TO_JSON = _WIDGET_TRAIT.metadata["to_json"]
@@ -42,20 +36,19 @@ _OBSERVABLE_WIDGET_BUNDLE = Bundle(
 
 
 class NotebookView(BundledWidget):
-    """Renderable view with structured browser evaluation ``state``."""
+    """A displayed notebook, or some of its cells, running in the browser.
+
+    ``state``, ``datasets``, and ``diagnostics`` are read-only traits that follow
+    the browser. ``data`` and ``files`` read values from it on request.
+    """
 
     bundle = _OBSERVABLE_WIDGET_BUNDLE
 
-    _owner: _notebook.Notebook
+    _notebook: Notebook
     _data: ViewData
-    _graph: ViewGraph
     _files: AsyncFiles
-    _owns_notebook: bool
-    _view_closed: bool
     _requests: ViewRequests
-    _inspection_snapshot: tuple[dict[str, object], NotebookInspection | None] | None = (
-        None
-    )
+    _view_closed: bool = True
     _datasets_snapshot: tuple[Mapping[str, object], tuple[DatasetInfo, ...]] | None = (
         None
     )
@@ -77,15 +70,11 @@ class NotebookView(BundledWidget):
             "input_revision": None,
             "settled_revision": None,
             "pending": False,
-            "graph": {},
             "results": {},
             "errors": [],
         }
     ).tag(sync=True)
     state: ViewState = cast(Any, traitlets.Any(read_only=True))
-    inspection: NotebookInspection | None = cast(
-        Any, traitlets.Any(default_value=None, read_only=True)
-    )
     datasets: tuple[DatasetInfo, ...] = cast(
         Any, traitlets.Any(default_value=(), read_only=True)
     )
@@ -102,33 +91,24 @@ class NotebookView(BundledWidget):
     @classmethod
     def _create(
         cls,
-        notebook: _notebook.Notebook,
+        notebook: Notebook,
         cell_indexes: Sequence[int] | None,
         *,
-        options: ResolvedNotebookViewOptions,
+        capture_state: bool,
     ) -> NotebookView:
-        notebook._controller._require_open()
         view = cls.__new__(cls)
-        view._owner = notebook
-        view._owns_notebook = False
-        view._view_closed = False
-        indexes = None if cell_indexes is None else list(cell_indexes)
+        view._notebook = notebook
         BundledWidget.__init__(
             view,
             _session=notebook._widget_session(),
-            _cell_indexes=indexes,
-            _capture_state=options.capture_state,
+            _cell_indexes=None if cell_indexes is None else list(cell_indexes),
+            _capture_state=capture_state,
         )
         view._requests = ViewRequests(view)
-        from ._async_data import ViewData
-        from ._file_access import AsyncFiles
-
         view._data = ViewData(view)
         view._files = AsyncFiles(notebook, view)
-        from ._namespaces import ViewGraph
-
-        view._graph = ViewGraph(view)
         view._accepted_readback = view._readback
+        view._view_closed = False
         view.set_trait("state", view._state_from_readback(view._readback))
         notebook._controller._resources.add(view)
         return view
@@ -214,9 +194,9 @@ class NotebookView(BundledWidget):
     def _diagnostics_current(self) -> bool:
         current = self._accepted_diagnostics
         return current is not None and (
-            current["sequence"] >= self._owner._controller._variable_update_seq
+            current["sequence"] >= self._notebook._controller._variable_update_seq
             or (
-                self.inspection is None
+                not self._inspection
                 and self._requests.generation is None
                 and any(
                     item.cell is None and errors._is_fatal(item)
@@ -243,7 +223,7 @@ class NotebookView(BundledWidget):
 
         if not self._capture_state:
             raise ValueError("ready() requires capture_state=True")
-        sequence = self._owner._controller._variable_update_seq
+        sequence = self._notebook._controller._variable_update_seq
         try:
             reply = await self._requests.request(
                 {"operation": "ready", "sequence": sequence},
@@ -286,13 +266,13 @@ class NotebookView(BundledWidget):
             )
         state = self.state
         if (
-            sequence != self._owner._controller._variable_update_seq
+            sequence != self._notebook._controller._variable_update_seq
             and not self._diagnostics_current()
         ):
             raise errors.StaleViewError(
                 "Python updates superseded the readiness checkpoint"
             )
-        if state.pending or state.settled_revision != state.input_revision:
+        if not state.settled:
             raise errors.StaleViewError(
                 "Notebook changed after the readiness checkpoint"
             )
@@ -304,23 +284,15 @@ class NotebookView(BundledWidget):
     def _validate_inspection(self, proposal: Any) -> dict[str, object]:
         try:
             value = _metadata_wire(proposal["value"], "value")
-            inspection = (
-                decode_inspection(value["value"], self._owner)
-                if value and value["value"] is not None
-                else None
-            )
+            if value and value["value"] is not None:
+                analysis = decode_analysis(value["value"], self._notebook)
+                # Analysis depends on the definition alone, so the first valid
+                # report serves the notebook and its other views.
+                if self._notebook._analysis_cache is None:
+                    self._notebook._analysis_cache = analysis
             datasets = self._trait_values.get("_datasets", {})
             if value and datasets and value["generation"] == datasets.get("generation"):
-                self._datasets_snapshot = (
-                    datasets,
-                    decode_datasets(
-                        datasets["values"],
-                        self._owner,
-                        str(value["generation"]),
-                        self._requests.identity,
-                    ),
-                )
-            self._inspection_snapshot = value, inspection
+                self._datasets_snapshot = datasets, self._decode_datasets(datasets)
             return value
         except errors.ProtocolError:
             raise
@@ -338,40 +310,23 @@ class NotebookView(BundledWidget):
                 and inspection
                 and value["generation"] == inspection.get("generation")
             ):
-                self._datasets_snapshot = (
-                    value,
-                    decode_datasets(
-                        value["values"],
-                        self._owner,
-                        str(value["generation"]),
-                        self._requests.identity,
-                    ),
-                )
+                self._datasets_snapshot = value, self._decode_datasets(value)
             return value
         except errors.ProtocolError:
             raise
         except (TypeError, ValueError, traitlets.TraitError) as cause:
             raise self._protocol_failure(cause, "dataset metadata") from cause
 
-    @traitlets.observe("_inspection")
-    def _publish_inspection(self, change: Any) -> None:
-        value = self._inspection
-        inspection = None
-        if not self._view_closed and value and value["value"] is not None:
-            cached = self._inspection_snapshot
-            inspection = (
-                cached[1]
-                if cached is not None and cached[0] is value
-                else decode_inspection(value["value"], self._owner)
-            )
-        with self.hold_trait_notifications():
-            self.set_trait("inspection", inspection)
-            if inspection is not None:
-                self._owner._analysis_cache = inspection
-            self._publish_datasets()
+    def _decode_datasets(self, value: Mapping[str, object]) -> tuple[DatasetInfo, ...]:
+        return decode_datasets(
+            value["values"],
+            self._notebook,
+            str(value["generation"]),
+            self._requests.identity,
+        )
 
-    @traitlets.observe("_datasets")
-    def _publish_datasets(self, change: Any = None) -> None:
+    @traitlets.observe("_inspection", "_datasets")
+    def _publish_datasets(self, change: Any) -> None:
         inspection = self._trait_values.get("_inspection", {})
         value = self._trait_values.get("_datasets", {})
         datasets = ()
@@ -385,19 +340,14 @@ class NotebookView(BundledWidget):
             datasets = (
                 cached[1]
                 if cached is not None and cached[0] is value
-                else decode_datasets(
-                    value["values"],
-                    self._owner,
-                    value["generation"],
-                    self._requests.identity,
-                )
+                else self._decode_datasets(value)
             )
         self.set_trait("datasets", datasets)
 
     @traitlets.validate("_session")
     def _validate_session(self, proposal: Any) -> _NotebookSession:
         session = cast(_NotebookSession, proposal["value"])
-        owner = getattr(self, "_owner", None)
+        owner = getattr(self, "_notebook", None)
         if owner is not None and session is not owner._widget_session():
             raise traitlets.TraitError(
                 "_session must reference the NotebookView's owning Notebook"
@@ -449,7 +399,11 @@ class NotebookView(BundledWidget):
     @traitlets.observe("_readback")
     def _publish_readback_state(self, change: Any) -> None:
         self._accepted_readback = change["new"]
-        if not hasattr(self, "_owner") or not self._capture_state or self._view_closed:
+        if (
+            not hasattr(self, "_notebook")
+            or not self._capture_state
+            or self._view_closed
+        ):
             return
         self.set_trait("state", self._state_from_readback(change["new"]))
 
@@ -460,109 +414,126 @@ class NotebookView(BundledWidget):
         return tuple(cast(Sequence[int], indexes))
 
     def _state_from_readback(self, value: Mapping[str, Any]) -> ViewState:
-        return state_from_readback(self._owner, self._selected_indexes(), value)
+        return state_from_readback(self._notebook, self._selected_indexes(), value)
 
     @property
-    def notebook(self) -> _notebook.Notebook:
-        """Notebook definition and session rendered by this view."""
+    def notebook(self) -> Notebook:
+        """The notebook that this view displays."""
 
-        return self._owner
+        return self._notebook
 
     @property
     def cells(self) -> Cells:
-        from ._namespaces import Cells
+        """The displayed cells, in notebook order."""
 
-        return Cells(self._owner, self._selected_indexes())
+        return Cells(self._notebook.cells[index] for index in self._selected_indexes())
 
     @property
-    def graph(self) -> ViewGraph:
-        return self._graph
+    def graph(self) -> NotebookGraph | None:
+        """Dependencies between the cells that the view evaluates.
+
+        ``None`` until the notebook has been analyzed, by the browser or by
+        ``notebook.graph``.
+        """
+
+        analysis = self._notebook._analysis_cache
+        return (
+            None
+            if analysis is None
+            else analysis.graph._closure(self._selected_indexes())
+        )
 
     @property
     def data(self) -> ViewData:
+        """Values in this view, read from the browser on request."""
+
         return self._data
 
     @property
     def files(self) -> AsyncFiles:
+        """Attachments, read through the browser."""
+
         return self._files
 
     async def _read(
-        self,
-        selector: str | _notebook.NotebookCell | DatasetInfo,
-        *,
-        name: str | None = None,
-        path: Sequence[str | int] = (),
-        format: ReadFormat = "arrow",
-        columns: Sequence[str] | None = None,
-        offset: int = 0,
-        limit: int | None = None,
-        timeout: float | None = 30,
-    ) -> ReadResult:
-        """Read an evaluated value, using Arrow IPC for tabular data by default.
-
-        Strings select variable names. Cell handles select one cell's output,
-        with ``name`` resolving cells that expose several variables. Dataset
-        descriptors require the same view generation and value revision.
-        ``path`` traverses a nested value before projection and conversion.
-        """
-
-        params = read_parameters(
-            self._owner,
-            self._requests.identity,
-            self._requests.generation,
-            selector,
-            name=name,
-            path=path,
-            format=format,
-            columns=columns,
-            offset=offset,
-            limit=limit,
+        self, selection: Selection, format: ReadFormat, *, timeout: float | None = 30
+    ) -> Any:
+        return await self._request_value(
+            self._selection(selection, format), "read response", timeout
         )
-        reply = await self._requests.request(params, timeout)
-        try:
-            return decode_read(reply.result, self._owner, reply.buffers)
-        except (TypeError, ValueError) as cause:
-            raise self._protocol_failure(cause, "read response") from cause
 
-    async def _read_attachment(self, name: str, *, timeout: float | None = 30) -> bytes:
-        """Fetch one named attachment in the browser and return its exact bytes."""
-
-        if not isinstance(name, str) or not name:
-            raise ValueError("attachment name must be a non-empty string")
+    async def _describe(
+        self, selection: Selection, *, timeout: float | None = 30
+    ) -> object:
         reply = await self._requests.request(
-            {"selector": {"attachment": name}, "options": {"format": "bytes"}},
+            {"operation": "describe", **self._selection(selection, "python")}, timeout
+        )
+        return reply.result
+
+    async def _discover(
+        self, *, timeout: float | None = 30
+    ) -> tuple[tuple[DatasetInfo, ...], tuple[errors.Diagnostic, ...], bool]:
+        reply = await self._requests.request(
+            {
+                "operation": "discover",
+                "deadline": None if timeout is None else timeout * 900,
+            },
             timeout,
         )
         try:
-            result = decode_read(reply.result, self._owner, reply.buffers)
-            if result.format != "bytes" or not isinstance(result.data, bytes):
-                raise ValueError("Attachment response must contain bytes")
+            catalog = wire_object(reply.result, {"datasets", "errors", "pending"})
+            return (
+                decode_datasets(
+                    catalog["datasets"],
+                    self._notebook,
+                    reply.generation,
+                    self._requests.identity,
+                ),
+                tuple(
+                    errors._diagnostic_from_wire(item)
+                    for item in wire_sequence(catalog["errors"])
+                ),
+                wire_bool(catalog["pending"]),
+            )
         except (TypeError, ValueError) as cause:
-            raise self._protocol_failure(cause, "attachment response") from cause
-        return result.data
+            raise self._protocol_failure(cause, "data catalog") from cause
+
+    def _selection(self, selection: Selection, format: ReadFormat) -> dict[str, object]:
+        return selection.request(
+            self._notebook, self._requests.identity, self._requests.generation, format
+        )
+
+    async def _request_value(
+        self, params: Mapping[str, object], operation: str, timeout: float | None
+    ) -> Any:
+        reply = await self._requests.request(params, timeout)
+        try:
+            return decode_read(reply.result, self._notebook, reply.buffers)
+        except (TypeError, ValueError) as cause:
+            raise self._protocol_failure(cause, operation) from cause
+
+    async def _read_attachment(self, name: str, *, timeout: float | None = 30) -> bytes:
+        return await self._request_value(
+            {"selector": {"attachment": name}, "options": {"format": "bytes"}},
+            "attachment response",
+            timeout,
+        )
 
     def close(self) -> None:
-        """Close this display model."""
+        """Close this view. The notebook and its other views stay open."""
 
-        if getattr(self, "_view_closed", False):
+        if self._view_closed:
             return
         self._view_closed = True
-        requests = getattr(self, "_requests", None)
-        if requests is not None:
-            requests.close()
+        self._requests.close()
         self.set_trait("_inspection", {})
         self.set_trait("_datasets", {})
-        owner = (
-            getattr(self, "_owner", None)
-            if getattr(self, "_owns_notebook", False)
-            else None
-        )
-        session = getattr(self, "_trait_values", {}).get("_session")
-        if session is not None:
-            self._owner._controller._resources.discard(self)
+        self._notebook._controller._resources.discard(self)
         super().close()
-        if owner is not None:
-            owner.close()
+
+    def __repr__(self) -> str:
+        cells = [cell.key or cell.index for cell in self.cells]
+        return f"NotebookView({self._notebook.title!r}, cells={cells!r})"
 
 
 def _metadata_wire(value: object, payload: str) -> dict[str, object]:

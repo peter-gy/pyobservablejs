@@ -1,87 +1,99 @@
-# Inspect source and extract data
+# Read values, dependencies, and files
 
-Use `notebook.cells`, `notebook.files`, `notebook.data`, and `notebook.graph`.
-Cell keys identify authored cells. Data names identify JavaScript variables.
-Conversions return Python objects and dataframes directly.
+Data names are JavaScript variables. Cell keys identify cells. A reference selects
+a value, and a conversion evaluates and returns it.
 
 ```python
-notebook.cells["chart"].source
-tuple(notebook.files)
-notebook.files["sales.csv"].url
-notebook.data.names()
-notebook.graph.upstream("chart")
-frame = notebook.data["sales"].to_polars(columns=["category", "value"], limit=1000)
+list(notebook.data)  # variable names
+notebook.data["sales"].to_polars()
+notebook.data["sales"].select("category", "value")[:1000].to_polars()
+notebook.data["config"]["colors"][0].to_python()  # nested value
+notebook.cells["chart"].data.describe()  # value of a cell
 ```
 
-Notebook data and graph inspection run in the embedded V8 engine of the native
-wheels. The pure wheel, which Pyodide installs, raises `ImportError` for these
-calls. Use the widget route there. Network access is enabled by default. Use
-`notebook.data.using(network=False)` for offline execution. Install
-`pyobservablejs[chromium]` and use `notebook.data.using(engine="chromium")` for
-browser layout, canvas, DuckDB, and rendering. A notebook owns its lazy executions and closes
-them through `close()` or its context manager.
+Conversions are `to_python()`, `to_polars()`, `to_pandas()`, and `to_arrow()`.
+Install the target library, and PyArrow for pandas. The selection applies before
+data moves to Python, so bound large reads with `select()` and a row slice. A
+conversion returns the complete value or raises.
 
-## Widget route
+An unknown name raises `KeyError` and names the closest match, or tells where the
+value lives. A rendered element has no Python value. Use
+`notebook.render_html("chart")` for its markup.
 
-A displayed view reads values from its browser through anywidget with every wheel:
+## Choose where to evaluate
+
+| Need                                                | Use                                                     |
+| --------------------------------------------------- | ------------------------------------------------------- |
+| A script, test, or service                          | `notebook.data`                                         |
+| Canvas, layout, or DuckDB                           | `notebook.data.using(engine="chromium")`                |
+| No network, or selected hosts                       | `notebook.data.using(network=False)` or a list of hosts |
+| Current browser inputs, or a host with a pure wheel | `view.data`                                             |
+
+`notebook.data` runs in the V8 engine of the native wheels. The pure wheel, which
+Pyodide installs, raises `ImportError` for `notebook.data`, `notebook.graph`, and
+rendering until a displayed view reports its analysis to `notebook.graph`.
+Chromium needs `pyobservablejs[chromium]`. Close the notebook, or use it as a
+context manager, to stop its engines. `notebook.data.aio` and `notebook.files.aio`
+have awaitable conversions.
+
+## Read from a displayed view
 
 ```python
-names = await view.data.names()
+rows = await view.data["sales"][:10].to_python()
 frame = await view.data["sales"].to_polars()
-rows = await view.data["sales"].to_python(limit=10)
-graph = await view.graph.snapshot()
 ```
 
-Reads cover the view's evaluated cells and hidden dependencies. They work with
-`capture_state=False`. In Jupyter, await reads after display. In marimo, schedule
-an async task and let the executing cell finish, as described in [hosts.md](hosts.md).
+Reads cover the displayed cells and their dependencies and work with
+`capture_state=False`. In Jupyter, await them after display. In marimo, start an
+async task and let the executing cell finish, as described in [hosts.md](hosts.md).
 
-For passive reactive observation, `view.inspection`, `view.datasets`, and
-`view.diagnostics` publish readonly snapshots through traitlets. `view.state`
-contains bounded previews, not full dataframe exports.
+`view.state.values` holds bounded previews of the displayed cells, and
+`view.datasets` describes the evaluated datasets. Both follow the browser through
+traitlets.
 
-## Discovery and provenance
+## Discover datasets
 
 ```python
-catalog = await view.data.discover()
+catalog = notebook.data.discover()  # await view.data.discover() for a view
 for dataset in catalog.datasets:
-    print(dataset.name, await dataset.describe())
-frame = await catalog.datasets["sales"].to_polars()
+    print(dataset.name, dataset.describe().schema)
 ```
 
-Discovery retains datasets when independent cells fail. Inspect `catalog.errors`
-and `catalog.pending`. Discovered references pin value revisions and reject
-stale reads. Direct `view.data[name]` references request the current value.
+A failed cell adds to `catalog.errors` and leaves other datasets readable. Check
+`catalog.pending` for unfinished cells. Discovered references are pinned to the
+value that was found and reject stale reads. Use `notebook.data[name]` for the
+latest value.
 
-`describe()` reports kind, schema, row count, and native versus sampled schema
-metadata. A sampled schema may not include every type or column in later rows.
-`reference.sources` contains known static file and literal URL references, not
-proof of actual fetches or exhaustive lineage. It is `None` before analysis is
-available on an async reference.
+`describe()` reports kind, columns, row count, and whether the schema is native or
+sampled. A sampled schema can miss types of later rows. `reference.sources` lists
+the attachments and literal URLs in the source of the producing cells. It does not
+prove that they were fetched.
 
-## Conversions and files
-
-Use `to_python()`, `to_polars()`, `to_pandas()`, or `to_arrow()`. Install the target
-library. Evaluated pandas conversion also requires PyArrow. Polars consumes IPC
-directly. Use `columns`, `offset`, `limit`, and `path` to bound reads. A conversion
-returns one coherent detached value or raises, rather than silently truncating.
+## Follow dependencies
 
 ```python
-names = tuple(notebook.files)
-raw = notebook.files["sales.csv"].read_bytes()
-frame = notebook.files["sales.csv"].to_polars()
-legacy = notebook.files["legacy.csv"].to_polars(encoding="mac_roman")
-config = notebook.files["config.json"].to_python()
-raw_from_browser = await view.files["sales.csv"].read_bytes()
+chart = notebook.cells["chart"]
+chart.source, chart.references, chart.error
+chart.upstream(), chart.downstream(transitive=False)
+chart.imports, chart.files, chart.urls, chart.databases
+notebook.graph.external_references  # builtins and Python variables
+notebook.graph.to_mermaid()
 ```
 
-Notebook file operations use Python I/O with every wheel. View file operations use
-the originating browser. Pass `format=` when filename, content type, and content
-signatures cannot establish the parser. File namespaces are mappings, so iterate
-over them or call `.keys()` to list attachment names. Text attachment converters
-assume UTF-8 unless `encoding=` names another Python codec. Pass both options when
-a non-UTF-8 attachment also needs an explicit format. For advanced parsing, pass
-`read_bytes()` to the dataframe library's own reader.
+This analysis evaluates nothing. `view.graph` covers the cells that one view
+evaluates.
 
-Headless data and Python files are synchronous by default. Their explicit async
-accessors are `notebook.data.aio` and `notebook.files.aio`.
+## Read files
+
+```python
+notebook.files["sales.csv"].to_polars()
+notebook.files["legacy.csv"].to_polars(encoding="mac_roman")
+notebook.files["config.json"].to_python()
+raw = notebook.files["sales.csv"].read_bytes()
+raw = await view.files["sales.csv"].read_bytes()  # through the browser
+```
+
+`notebook.files` lists registered attachments and needs no engine. Pass `format=`
+when name, media type, and content leave the format open. Text files are UTF-8
+unless `encoding=` names another Python codec. For other parser options, pass
+`read_bytes()` to the dataframe library.

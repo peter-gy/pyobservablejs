@@ -18,6 +18,7 @@ import { runtimeDocument } from "./scope";
 import { selectedIndexes } from "./selection";
 import { EvaluationState, type NotebookState } from "./state";
 import { createCellStateSync } from "./cell-state";
+import { displayHtml } from "./displays";
 import { NotebookValues, type DatasetInfo } from "./notebook-values";
 import { readNotebook, type ReadSelector, type ReadOptions, type NotebookRead } from "./read";
 import { DiagnosticCollector, DiagnosticError, type Diagnostic } from "./diagnostics";
@@ -72,6 +73,7 @@ export function evaluateNotebook(source: string | NotebookSpec, options: Evaluat
 	const baseUrl = options.baseUrl || "https://observablehq.com/";
 	let variables = { ...options.variables };
 	let session: RuntimeSession | undefined;
+	let displays = new Map<number, () => Promise<string>>();
 	let generation = new AbortController();
 	let attempt = 0;
 	let disposed = false;
@@ -88,6 +90,7 @@ export function evaluateNotebook(source: string | NotebookSpec, options: Evaluat
 		generation = new AbortController();
 		const active = AbortSignal.any([signal, generation.signal]);
 		values.reset();
+		displays = new Map();
 		diagnostics.clear();
 		attempt = state.start();
 		state.syncGraph(attempt, analysis, indexes, keys);
@@ -117,6 +120,8 @@ export function evaluateNotebook(source: string | NotebookSpec, options: Evaluat
 				signal: active,
 				values,
 				diagnostics,
+				defines: graph.defines,
+				notebookNames: names,
 				sync: capture ? sync : undefined,
 			});
 			const report = <Cause>(cause: Cause, origin: "notebook" | "runtime" = "notebook") =>
@@ -144,16 +149,25 @@ export function evaluateNotebook(source: string | NotebookSpec, options: Evaluat
 			const runtimeNames = allOwned && definition.autoview ? [] : runtimeOutputNames(definition);
 			values.register(index, [...new Set([...exposed, ...runtimeNames])], exposed);
 			const anonymous = exposed.length === 0;
+			const output = root.ownerDocument.createElement("div");
+			let displayed: RuntimeValue[] = [];
+			displays.set(index, async () => {
+				if (definition.rootInput !== undefined) return output.innerHTML;
+				const shown = allOwned && definition.autodisplay ? owned.map((name) => variables[name]) : displayed;
+				return displayHtml(shown, cell.mode === "sql" ? "table" : "default");
+			});
 			if (capture) sync.configure(exposed, !allOwned);
 			const displayObserver = {
 				pending() {
 					if (active.aborted) return;
 					diagnostics.clearCell(index);
+					displayed = [];
 					if (anonymous) values.pending(index, null);
 					if (capture) sync.pending("display");
 				},
 				fulfilled(value: RuntimeValue) {
 					if (active.aborted) return;
+					if (definition.autodisplay) displayed = [value];
 					if (anonymous) values.fulfilled(index, null, value);
 					if (capture) sync.fulfilled("display", anonymous ? keys[index] || undefined : undefined, value);
 				},
@@ -168,11 +182,21 @@ export function evaluateNotebook(source: string | NotebookSpec, options: Evaluat
 				if (!allOwned) {
 					defineRuntimeCell(
 						runtime,
-						root.ownerDocument.createElement("div"),
+						output,
 						cell,
 						{ ...sourceRuntimeDefinition(definition, owned), display: false },
 						(display) => ({ ...displayObserver, _error: false, _node: display.root }),
-						{ document: runtimeDocument(runtime), notebookNames: names, runtimeProfile },
+						{
+							document: runtimeDocument(runtime),
+							notebookNames: names,
+							runtimeProfile,
+							// A run that newer inputs supersede keeps its own list, which nothing reads.
+							onRun: () => {
+								const run: RuntimeValue[] = [];
+								displayed = run;
+								return (value) => run.push(value);
+							},
+						},
 					);
 				}
 				evaluation.observeVariables(runtime, exposed, runtimeNames);
@@ -241,6 +265,7 @@ export function evaluateNotebook(source: string | NotebookSpec, options: Evaluat
 				attachments: core.attachments,
 				baseUrl,
 				signal: AbortSignal.any([signal, generation.signal]),
+				displayHtml: async (index) => displays.get(index)?.(),
 			});
 		},
 		updateVariables(patch) {

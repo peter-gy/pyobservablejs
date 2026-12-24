@@ -12,9 +12,11 @@ transport, and renderable view separate.
 
 - `Notebook` is the public traitlets controller. It owns the prepared notebook
   definition, canonical cell handles, Python variables, attachment records,
-  theme, lifecycle, and a detached `NotebookState` snapshot. Its `cells`, `files`,
-  `data`, and `graph` namespaces expose inspection and direct conversions.
-  `with_variables` creates an independent binding. Headless execution stays private.
+  theme, lifecycle, and a detached `NotebookState` snapshot. `cells` and `graph`
+  expose static analysis, `data` and `files` create references that convert to
+  Python values, and `variables` is a mutable mapping. `render_html` and
+  `render_png` evaluate headlessly. `with_variables` creates an independent
+  binding. Engines and evaluations stay private.
 - `_NotebookSession` is the lazily created private anywidget model. It carries the definition,
   attachments, theme, options, Python variables, shared browser inputs, and cell
   keys to each view. Source HTML carries its runtime profile and origin. Browser
@@ -22,8 +24,8 @@ transport, and renderable view separate.
 - `NotebookView` is the public renderable anywidget. Each call to
   `Notebook.view()` creates one view model, DOM lifecycle, Notebook Kit runtime,
   and detached `ViewState`. Views from one notebook share session inputs while
-  keeping evaluation and readback independent. Standalone `view_from_*`
-  factories return a view that owns and closes its temporary notebook session.
+  keeping evaluation and readback independent. Displaying a `Notebook` creates a
+  view for that output.
 - `packages/runtime/` owns the standalone `mountNotebook` TypeScript API,
   Notebook Kit source normalization, analysis, dependency selection, execution,
   attachments, native variables, input controls, DOM, styles, evaluation state,
@@ -70,10 +72,10 @@ browser checks.
   handles from the same notebook.
 - The `Notebook.state` and `NotebookView.state` traits publish detached,
   read-only snapshots and notify traitlets observers. Keep them as the public
-  state access paths. Controller writes go through `update_variables`,
-  `replace_variables`, `reset_variables`, or theme assignment.
+  state access paths. Controller writes go through the `variables` mapping or
+  theme assignment. One `update()` call is one patch.
 - `_readback` is one complete wire snapshot with `revision`, `input_revision`,
-  `settled_revision`, `pending`, `graph`, `results`, and `errors`. Browser
+  `settled_revision`, `pending`, `results`, and `errors`. Browser
   transport revisions increase monotonically. Attempt tokens, input revisions,
   and observer generations reject stale callbacks. Python validates the full
   shape, accepts a strictly newer transport revision, and replaces
@@ -84,10 +86,12 @@ browser checks.
   identities remain caller-owned. Preserve the prepared source and graph during
   variable replacement. Keep Python value tags and snake_case wire mapping in the protocol package.
   Each adapter owns its transport revisions.
-- `NotebookView.inspection` and `NotebookView.datasets` are readonly metadata
-  traits, independent of preview capture. TypeScript owns their analysis and
-  dataset recognition. `_inspection` carries static metadata and the render
-  generation, while `_datasets` carries the matching live catalog. Full reads
+- TypeScript owns static analysis and dataset recognition. The `_inspection`
+  trait carries the analysis and the render generation, and `_datasets` carries
+  the matching live catalog behind the read-only `NotebookView.datasets` trait.
+  Both are independent of preview capture. Python decodes one analysis per
+  notebook, from an engine or the first view that reports, and exposes it through
+  `NotebookCell`, `Notebook.graph`, and `NotebookView.graph`. Full reads
   use correlated custom messages and Arrow IPC buffers. Keep the request client
   separate from metadata types and decoding.
 - `_variables` carries Python-owned values. `_view_values` carries serializable
@@ -101,9 +105,9 @@ browser checks.
   Preserve these across import and serialization. Send `pinned` as an explicit
   boolean for authored cells because Notebook Kit treats an omitted value as pinned.
 - TypeScript owns notebook import compilation, resolution, native Runtime module
-  definition, library and attachment scope, caching, and disposal. Python fetches
-  and adapts source records and serves prepared Notebook Kit HTML over the private
-  widget request channel.
+  definition, library and attachment scope, caching, and disposal. Python
+  `load_import` answers every source request, from `NotebookModel.imports` or the
+  ObservableHQ document API, for widget sessions and engines alike.
 - `packages/runtime/src/styles/` owns notebook CSS. Runtime `themes.ts` scopes
   Notebook Kit theme variables to `.pyobservablejs-notebook` and installs styles
   in the owning document or shadow root. Keep selectors scoped to pyobservablejs

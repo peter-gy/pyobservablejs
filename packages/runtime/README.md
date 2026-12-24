@@ -218,6 +218,7 @@ data properties and array indexes. Accessor properties are rejected.
 | `rows`   | Projected row objects.                                                        |
 | `arrow`  | Apache Arrow IPC stream bytes as a `Uint8Array`.                              |
 | `bytes`  | Raw bytes from an ArrayBuffer, typed array, or `{attachment: name}` selector. |
+| `html`   | Static HTML of everything that a `{cell: index}` selector displays.           |
 
 Arrow tables and typed numeric arrays retain their native column types.
 Arrow encoding supports both Apache Arrow and Flechette tables produced by

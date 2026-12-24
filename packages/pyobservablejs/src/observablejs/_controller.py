@@ -4,11 +4,10 @@ from __future__ import annotations
 
 import weakref
 from collections.abc import Iterable, Mapping
-from typing import Any, Protocol
+from typing import Any, Literal, Protocol
 
 import traitlets
 
-from ._files import FileAttachment
 from ._model import NotebookModel
 from ._serialize import serialize
 from ._themes import normalize_theme
@@ -16,7 +15,6 @@ from ._variables import (
     OBSERVABLE_RESERVED_VARIABLE_NAMES,
     prepare_variables,
     same_wire_value,
-    validate_variable_name,
 )
 from .types import Theme
 
@@ -34,7 +32,6 @@ class NotebookController(traitlets.HasTraits):
     _spec = traitlets.Dict()
     theme = traitlets.Any(default_value="air")
     _attachments = traitlets.Dict()
-    _base_url = traitlets.Unicode("")
     _variables = traitlets.Dict(default_value={})
     _variable_update = traitlets.Dict(default_value={})
     _view_values = traitlets.Dict(default_value={})
@@ -54,7 +51,6 @@ class NotebookController(traitlets.HasTraits):
             else frozenset()
         )
         self._variable_values, variable_wire = self._prepare_variables(variables)
-        self._cell_ids = tuple(node.id for node in model.nodes)
         self._resources: weakref.WeakSet[Closable] = weakref.WeakSet()
         self._notebook_closed = False
         self._variable_update_seq = 0
@@ -104,131 +100,95 @@ class NotebookController(traitlets.HasTraits):
     def variables(self) -> dict[str, Any]:
         return dict(self._variable_values)
 
-    @property
-    def attachments(self) -> dict[str, FileAttachment]:
-        return dict(self._attachments)
+    def set_variables(self, updates: Mapping[str, object]) -> bool:
+        """Merge values as one patch and return whether anything changed."""
 
-    def update_variables(
-        self,
-        values: Mapping[str, object],
-        /,
-    ) -> bool:
         self._require_open()
-        if not isinstance(values, Mapping):
-            raise TypeError("update_variables expects one mapping")
-        return bool(values) and self._patch_variables(values)
-
-    def replace_variables(
-        self,
-        values: Mapping[str, object],
-        /,
-    ) -> bool:
-        self._require_open()
-        if not isinstance(values, Mapping):
-            raise TypeError("replace_variables expects one mapping")
-        prepared, serialized = self._prepare_variables(values)
-        return self._apply_variable_replacement(prepared, serialized)
-
-    def reset_variables(self, *names: str) -> bool:
-        self._require_open()
-        if not names:
-            return False
-        validated_names = tuple(self._validate_variable_name(name) for name in names)
-        values = dict(self._variable_values)
-        serialized = dict(self._variables)
-        changed = False
-        for name in validated_names:
-            if name in values:
-                del values[name]
-                serialized.pop(name, None)
-                changed = True
-        if changed:
-            return self._apply_variable_replacement(values, serialized)
-        return False
-
-    def _require_open(self) -> None:
-        if self._notebook_closed:
-            raise RuntimeError("Cannot mutate a closed Notebook")
-
-    def _patch_variables(self, updates: Mapping[str, Any]) -> bool:
-        prepared_updates, serialized_updates = self._prepare_variables(updates)
-        cleared_view_names = set(serialized_updates).intersection(self._view_values)
+        prepared, serialized = self._prepare_variables(updates)
+        cleared_view_names = set(serialized).intersection(self._view_values)
         changed = {
             name: value
-            for name, value in prepared_updates.items()
+            for name, value in prepared.items()
             if name in cleared_view_names
             or not same_wire_value(
-                self._variables.get(name, _MISSING_VARIABLE), serialized_updates[name]
+                self._variables.get(name, _MISSING_VARIABLE), serialized[name]
             )
         }
         if not changed:
             return False
-        changed_wire = {name: serialized_updates[name] for name in changed}
+        changed_wire = {name: serialized[name] for name in changed}
         self._variable_values = {**self._variable_values, **changed}
-        self._variable_update_seq += 1
-        with self.hold_trait_notifications():
-            self._clear_view_values(serialized_updates)
-            self.set_trait("_variables", {**self._variables, **changed_wire})
-            self.set_trait(
-                "_variable_update",
-                {
-                    "seq": self._variable_update_seq,
-                    "kind": "set",
-                    "values": changed_wire,
-                },
-            )
+        self._publish_variables(
+            "set", {**self._variables, **changed_wire}, changed_wire, serialized
+        )
         return True
+
+    def replace_variables(self, values: Mapping[str, object]) -> bool:
+        """Replace every value and return whether anything changed."""
+
+        self._require_open()
+        return self._replace_variables(*self._prepare_variables(values))
+
+    def release_variable(self, name: str) -> bool:
+        """Drop one value and return whether it was set."""
+
+        self._require_open()
+        return self._replace_variables(
+            {key: value for key, value in self._variable_values.items() if key != name},
+            {key: value for key, value in self._variables.items() if key != name},
+        )
+
+    def _require_open(self) -> None:
+        if self._notebook_closed:
+            raise RuntimeError("The Notebook is closed")
 
     def _prepare_variables(
         self, values: Mapping[str, Any] | None
     ) -> tuple[dict[str, Any], dict[str, Any]]:
         return prepare_variables(values, reserved_names=self._reserved_variable_names)
 
-    def _validate_variable_name(self, name: object) -> str:
-        return validate_variable_name(
-            name,
-            reserved_names=self._reserved_variable_names,
-        )
-
-    def _apply_variable_replacement(
-        self,
-        values: Mapping[str, Any],
-        serialized: Mapping[str, Any],
+    def _replace_variables(
+        self, values: Mapping[str, Any], wire: Mapping[str, Any]
     ) -> bool:
-        python_names = set(self._variable_values).union(serialized)
-        cleared_view_names = python_names.intersection(self._view_values)
-        if same_wire_value(self._variables, serialized) and not cleared_view_names:
+        python_names = set(self._variable_values).union(wire)
+        if same_wire_value(self._variables, wire) and not (
+            python_names.intersection(self._view_values)
+        ):
             return False
         self._variable_values = dict(values)
-        wire = dict(serialized)
+        wire = dict(wire)
+        self._publish_variables("replace", wire, wire, python_names)
+        return True
+
+    def _publish_variables(
+        self,
+        kind: Literal["set", "replace"],
+        variables: Mapping[str, Any],
+        update: Mapping[str, Any],
+        python_names: Iterable[str],
+    ) -> None:
         self._variable_update_seq += 1
         with self.hold_trait_notifications():
             self._clear_view_values(python_names)
-            self.set_trait("_variables", wire)
+            self.set_trait("_variables", variables)
             self.set_trait(
                 "_variable_update",
-                {
-                    "seq": self._variable_update_seq,
-                    "kind": "replace",
-                    "values": wire,
-                },
+                {"seq": self._variable_update_seq, "kind": kind, "values": update},
             )
-        return True
 
-    def _clear_view_values(self, names: Iterable[str]) -> set[str]:
-        cleared_names = set(names).intersection(self._view_values)
-        if cleared_names:
+    def _clear_view_values(self, names: Iterable[str]) -> None:
+        cleared = set(names).intersection(self._view_values)
+        if cleared:
             self.set_trait(
                 "_view_values",
                 {
                     name: value
                     for name, value in self._view_values.items()
-                    if name not in cleared_names
+                    if name not in cleared
                 },
             )
-        return cleared_names
 
-    def to_notebook_html(self) -> str:
+    def to_html(self) -> str:
         return self._source or serialize(self._spec)
 
     def close(self) -> None:

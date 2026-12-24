@@ -27,17 +27,16 @@ def test_notebook_view_is_a_marimo_ui_element_in_marimo(
     notebook.close()
 
 
-def test_standalone_marimo_view_keeps_notebook_ownership(
+def test_marimo_displays_a_notebook_as_its_own_ui_element(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setattr(marimo, "running_in_notebook", lambda: True)
-    view = obs.view_from_code("answer = 42")
-    notebook = view.notebook
-
-    view.close()
-
-    with pytest.raises(RuntimeError, match="closed"):
-        notebook.view()
+    with obs.Notebook(obs.ojs("answer = 42", key="answer")) as notebook:
+        first, second = notebook._display_(), notebook._display_()
+        for view in (first, second):
+            assert isinstance(view, marimo.ui.anywidget)
+            assert view.notebook is notebook
+        assert first is not second
 
 
 def test_notebook_view_stays_an_anywidget_outside_marimo(

@@ -7,17 +7,13 @@ from collections.abc import Mapping
 from importlib.metadata import version as package_version
 from typing import (
     Any,
-    Unpack,
     assert_type,
     cast,
-    get_args,
-    get_origin,
-    get_type_hints,
-    is_typeddict,
 )
 
 import observablejs as obs
 import pytest
+import traitlets
 from helpers import (
     DocumentTitle,
     ScriptTags,
@@ -31,12 +27,9 @@ def test_public_namespace_is_small() -> None:
     expected_public = {
         "NOTEBOOK_THEMES",
         "Cell",
-        "CellInfo",
-        "DependencyEdge",
         "Notebook",
         "NotebookCell",
         "NotebookView",
-        "NotebookGraph",
         "html",
         "js",
         "md",
@@ -45,10 +38,6 @@ def test_public_namespace_is_small() -> None:
         "tsx",
         "types",
         "errors",
-        "view_from_code",
-        "view_from_html",
-        "view_from_observablehq",
-        "view_from_observablehq_document",
     }
     assert set(obs.__all__) == expected_public
     assert {name for name in dir(obs) if not name.startswith("_")} == expected_public
@@ -57,101 +46,117 @@ def test_public_namespace_is_small() -> None:
 def test_public_object_discovery_matches_ownership_model() -> None:
     notebook = obs.Notebook(obs.ojs("answer = 42", key="answer"))
     view = notebook.view()
+    inherited = set(dir(traitlets.HasTraits))
 
     try:
         assert {
-            "files",
-            "data",
-            "graph",
-            "render",
-            "with_variables",
+            name
+            for name in dir(notebook)
+            if not name.startswith("_") and name not in inherited
+        } == {
             "cells",
             "close",
+            "data",
+            "files",
+            "from_file",
             "from_html",
             "from_observablehq",
             "from_observablehq_document",
-            "replace_variables",
-            "reset_variables",
+            "graph",
+            "render_html",
+            "render_png",
             "runtime_profile",
             "source_document",
             "state",
             "theme",
-            "to_notebook_html",
-            "update_variables",
+            "title",
+            "to_html",
             "variables",
             "view",
-        } <= {name for name in dir(notebook) if not name.startswith("_")}
+            "with_variables",
+        }
         assert {
             name for name in dir(notebook.cells["answer"]) if not name.startswith("_")
         } == {
             "data",
             "database",
-            "hidden",
+            "databases",
+            "defines",
+            "display",
+            "downstream",
+            "error",
+            "files",
+            "format",
             "id",
+            "imports",
             "index",
             "key",
             "mode",
             "output",
             "pinned",
+            "references",
+            "secrets",
+            "since",
             "source",
+            "upstream",
+            "urls",
         }
-        assert all(
-            not hasattr(view, name)
-            for name in (
-                "replace_variables",
-                "reset_variables",
-                "update_variables",
-                "variables",
-            )
-        )
+        assert not hasattr(view, "variables")
     finally:
         notebook.close()
 
 
-def test_notebook_view_signature_uses_typed_options() -> None:
-    view_parameters = tuple(inspect.signature(obs.Notebook.view).parameters.values())
-    assert [parameter.name for parameter in view_parameters] == [
-        "self",
-        "selectors",
-        "options",
-    ]
-    assert view_parameters[1].kind is inspect.Parameter.VAR_POSITIONAL
-    assert view_parameters[2].kind is inspect.Parameter.VAR_KEYWORD
+def test_objects_have_short_representations() -> None:
+    with obs.Notebook(
+        obs.ojs("answer = 42", key="answer"),
+        obs.md("Text"),
+        title="Demo",
+        variables={"rate": 2},
+        files={"rows.csv": "https://example.test/rows.csv"},
+    ) as notebook:
+        view = notebook.view("answer")
+        assert [
+            repr(item)
+            for item in (
+                notebook,
+                notebook.cells,
+                notebook.cells["answer"],
+                notebook.cells[1],
+                notebook.variables,
+                notebook.files,
+                notebook.files["rows.csv"],
+                view,
+                view.data["answer"]["items"][0].select("a", "b")[10:20],
+            )
+        ] == [
+            "Notebook('Demo', cells=2)",
+            "Cells(['answer', 1])",
+            "NotebookCell('answer', mode='ojs')",
+            "NotebookCell(1, mode='md')",
+            "Variables(['rate'])",
+            "Files(['rows.csv'])",
+            "FileReference('rows.csv')",
+            "NotebookView('Demo', cells=['answer'])",
+            "AsyncDataReference('answer')['items'][0].select('a', 'b')[10:20]",
+        ]
 
-    options_annotation = get_type_hints(obs.Notebook.view)["options"]
-    assert get_origin(options_annotation) is Unpack
-    view_options = get_args(options_annotation)[0]
-    assert view_options is obs.types.NotebookViewOptions
-    assert is_typeddict(view_options)
-    assert view_options.__required_keys__ == frozenset()
-    assert view_options.__optional_keys__ == frozenset({"capture_state"})
-    assert get_type_hints(view_options) == {"capture_state": bool}
 
-
-def test_cell_and_variable_mutation_signatures_have_one_argument_shape() -> None:
-    for method in (obs.Notebook.update_variables, obs.Notebook.replace_variables):
-        parameters = tuple(inspect.signature(method).parameters.values())
-        assert [parameter.name for parameter in parameters] == ["self", "values"]
-        assert parameters[1].kind is inspect.Parameter.POSITIONAL_ONLY
+def test_displaying_a_notebook_shows_a_view() -> None:
+    with obs.Notebook(obs.ojs("answer = 42", key="answer")) as notebook:
+        data, _metadata = notebook._repr_mimebundle_()
+        model = data["application/vnd.jupyter.widget-view+json"]["model_id"]
+        views = [
+            resource
+            for resource in notebook._controller._resources
+            if isinstance(resource, obs.NotebookView)
+        ]
+        assert [view.model_id for view in views] == [model]
+        assert tuple(views[0].cells) == tuple(notebook.cells)
 
 
 def test_advanced_types_are_namespaced_and_complete() -> None:
     assert set(obs.types.__all__) == {
-        "AttachmentInspection",
-        "CellInspection",
-        "ColumnInfo",
-        "DatasetDescription",
-        "DatasetInfo",
-        "DatasetKind",
-        "ImportBinding",
-        "ImportInfo",
-        "NotebookInspection",
-        "DataReference",
         "AsyncDataReference",
-        "DataCatalog",
-        "DataDescription",
-        "DataSource",
-        "FileReference",
         "AsyncFileReference",
         "BrowserErrorValue",
         "CellError",
@@ -160,23 +165,33 @@ def test_advanced_types_are_namespaced_and_complete() -> None:
         "CellResult",
         "CellSelector",
         "CellStatus",
+        "ColumnInfo",
+        "DataCatalog",
+        "DataDescription",
+        "DataReference",
+        "DataSource",
+        "DatasetInfo",
+        "DependencyEdge",
         "ErrorPhase",
         "FileInput",
+        "FileReference",
         "FileSnapshot",
         "FileSpec",
+        "ImportBinding",
+        "ImportInfo",
+        "NotebookGraph",
         "NotebookState",
         "NotebookTheme",
-        "NotebookViewOptions",
-        "ObservableData",
-        "ObservableDisplay",
         "ObservableAttachment",
         "ObservableBody",
         "ObservableCell",
         "ObservableClassicDocument",
+        "ObservableData",
+        "ObservableDisplay",
         "ObservableDocument",
         "ObservableFile",
-        "ObservableNotebookModel",
         "ObservableNode",
+        "ObservableNotebookModel",
         "ObservablePageDocument",
         "ObservableResolution",
         "ObservableSource",
@@ -186,6 +201,7 @@ def test_advanced_types_are_namespaced_and_complete() -> None:
         "ViewError",
         "ViewState",
     }
+    assert all(hasattr(obs.types, name) for name in obs.types.__all__)
 
 
 def test_state_traits_have_public_static_types() -> None:
@@ -197,10 +213,13 @@ def test_state_traits_have_public_static_types() -> None:
 
     assert_type(notebook.state, obs.types.NotebookState)
     assert_type(view.state, obs.types.ViewState)
-    assert_type(view.inspection, obs.types.NotebookInspection | None)
+    assert_type(view.graph, obs.types.NotebookGraph | None)
+    assert_type(notebook.graph, obs.types.NotebookGraph)
+    assert_type(notebook.data["answer"], obs.types.DataReference)
+    assert_type(view.data["answer"][0], obs.types.AsyncDataReference)
     assert_type(view.datasets, tuple[obs.types.DatasetInfo, ...])
     assert_type(view.diagnostics, tuple[obs.errors.Diagnostic, ...])
-    attachment = notebook.state.attachments["data.csv"]
+    attachment = notebook.state.files["data.csv"]
     assert_type(attachment, obs.types.FileSnapshot)
     assert_type(attachment.get("url"), str | None)
     mapping: Mapping[str, str | int] = attachment
@@ -246,7 +265,7 @@ def test_file_mapping_keeps_browser_attachment_fields() -> None:
     expected = {
         "rows.csv": {"mimeType": "text/csv", "url": "https://example.test/rows.csv"}
     }
-    assert notebook.state.attachments == expected
+    assert notebook.state.files == expected
     assert notebook_session(notebook).get_state(["_attachments"]) == {
         "_attachments": expected
     }
@@ -267,7 +286,7 @@ def test_windows_drive_path_strings_are_local_files(tmp_path: pathlib.Path) -> N
         base_path=tmp_path,
     )
 
-    assert decode_data_url(notebook.state.attachments["rows.csv"]["url"])[1] == (
+    assert decode_data_url(notebook.state.files["rows.csv"]["url"])[1] == (
         b"value\n42\n"
     )
     notebook.close()
@@ -304,9 +323,10 @@ def test_notebook_themes_match_notebook_kit_theme_names() -> None:
                 "cells",
                 "title",
                 "theme",
-                "files",
-                "base_path",
                 "variables",
+                "files",
+                "imports",
+                "base_path",
                 "show_pinned_source",
             ),
             inspect.Parameter.VAR_POSITIONAL,
@@ -316,25 +336,44 @@ def test_notebook_themes_match_notebook_kit_theme_names() -> None:
             (obs.Notebook.from_html,),
             (
                 "source",
-                "files",
                 "base_path",
-                "embed_file_attachments",
-                "rewrite_imports",
                 "variables",
+                "files",
+                "imports",
                 "show_pinned_source",
             ),
             inspect.Parameter.POSITIONAL_OR_KEYWORD,
             id="from_html",
         ),
         pytest.param(
+            (obs.Notebook.from_file,),
+            ("path", "variables", "files", "imports", "show_pinned_source"),
+            inspect.Parameter.POSITIONAL_OR_KEYWORD,
+            id="from_file",
+        ),
+        pytest.param(
             (obs.Notebook.from_observablehq,),
-            ("specifier", "variables", "files", "show_pinned_source", "timeout"),
+            (
+                "specifier",
+                "variables",
+                "files",
+                "imports",
+                "show_pinned_source",
+                "timeout",
+            ),
             inspect.Parameter.POSITIONAL_OR_KEYWORD,
             id="from_observablehq",
         ),
         pytest.param(
             (obs.Notebook.from_observablehq_document,),
-            ("document", "title", "variables", "files", "show_pinned_source"),
+            (
+                "document",
+                "title",
+                "variables",
+                "files",
+                "imports",
+                "show_pinned_source",
+            ),
             inspect.Parameter.POSITIONAL_OR_KEYWORD,
             id="from_observablehq_document",
         ),
@@ -377,61 +416,6 @@ def test_public_api_signatures_keep_keyword_only_options(
         )
 
 
-@pytest.mark.parametrize(
-    ("api", "parameter_names"),
-    [
-        pytest.param(
-            obs.view_from_code,
-            ("code", "mode", "title", "theme", "files", "base_path", "variables"),
-            id="view_from_code",
-        ),
-        pytest.param(
-            obs.view_from_html,
-            (
-                "source",
-                "files",
-                "base_path",
-                "embed_file_attachments",
-                "rewrite_imports",
-                "variables",
-                "show_pinned_source",
-            ),
-            id="view_from_html",
-        ),
-        pytest.param(
-            obs.view_from_observablehq,
-            ("specifier", "variables", "files", "show_pinned_source", "timeout"),
-            id="view_from_observablehq",
-        ),
-        pytest.param(
-            obs.view_from_observablehq_document,
-            ("document", "title", "variables", "files", "show_pinned_source"),
-            id="view_from_observablehq_document",
-        ),
-    ],
-)
-def test_view_factory_signatures_accept_notebook_view_options(
-    api: Any,
-    parameter_names: tuple[str, ...],
-) -> None:
-    parameters = tuple(inspect.signature(api).parameters.values())
-
-    assert tuple(parameter.name for parameter in parameters) == (
-        *parameter_names,
-        "view_options",
-    )
-    assert parameters[0].kind is inspect.Parameter.POSITIONAL_OR_KEYWORD
-    assert all(
-        parameter.kind is inspect.Parameter.KEYWORD_ONLY
-        for parameter in parameters[1:-1]
-    )
-    assert parameters[-1].kind is inspect.Parameter.VAR_KEYWORD
-    assert (
-        get_type_hints(api)["view_options"]
-        == get_type_hints(obs.Notebook.view)["options"]
-    )
-
-
 def test_cell_options_serialize_to_notebook_html(
     script_tags: ScriptTags,
 ) -> None:
@@ -449,7 +433,7 @@ def test_cell_options_serialize_to_notebook_html(
         obs.Cell("print(1)", mode="python", format="json"),
     )
 
-    query, loader = script_tags(notebook.to_notebook_html())
+    query, loader = script_tags(notebook.to_html())
     assert query["text"].strip() == "SELECT * FROM tracks"
     assert query["attrs"] == {
         "id": "7",
@@ -472,7 +456,7 @@ def test_implicit_cell_ids_skip_explicit_ids(script_tags: ScriptTags) -> None:
         obs.ojs("fourth = 4"),
     )
 
-    scripts = script_tags(notebook.to_notebook_html())
+    scripts = script_tags(notebook.to_html())
 
     assert [script["attrs"].get("id") for script in scripts] == ["2", "3", "5", "6"]
 
@@ -492,7 +476,7 @@ def test_implicit_cell_ids_wrap_after_the_largest_safe_id(
         obs.ojs("second = 3"),
     )
 
-    scripts = script_tags(notebook.to_notebook_html())
+    scripts = script_tags(notebook.to_html())
 
     assert [script["attrs"].get("id") for script in scripts] == [
         "9007199254740991",
@@ -571,7 +555,7 @@ def test_notebook_accepts_shipped_notebook_kit_themes(
 ) -> None:
     notebook = obs.Notebook(obs.ojs("answer = 42"), title="Demo", theme=theme)
 
-    source = notebook.to_notebook_html()
+    source = notebook.to_html()
 
     assert document_title(source) == "Demo"
     assert notebook.theme == theme
@@ -586,7 +570,7 @@ def test_notebook_theme_mapping_normalizes_and_serializes() -> None:
 
     assert notebook.theme == {"light": "cotton", "dark": "near-midnight"}
     assert '<notebook theme="light-dark(cotton, near-midnight)">' in (
-        notebook.to_notebook_html()
+        notebook.to_html()
     )
 
 
@@ -608,11 +592,11 @@ def test_closed_notebook_rejects_theme_mutation() -> None:
     notebook = obs.Notebook(obs.ojs("answer = 42"), theme="air")
     notebook.close()
 
-    with pytest.raises(RuntimeError, match="closed Notebook"):
+    with pytest.raises(RuntimeError, match="Notebook is closed"):
         cast(Any, notebook).theme = "slate"
 
     assert notebook.theme == "air"
-    assert '<notebook theme="air">' in notebook.to_notebook_html()
+    assert '<notebook theme="air">' in notebook.to_html()
 
 
 def test_source_backed_notebook_theme_trait_is_source_owned() -> None:
@@ -627,7 +611,7 @@ def test_source_backed_notebook_theme_trait_is_source_owned() -> None:
         cast(Any, notebook).theme = {"light": "cotton", "dark": "slate"}
 
     assert notebook.theme == "coffee"
-    assert notebook.to_notebook_html() == source
+    assert notebook.to_html() == source
 
 
 def test_notebook_from_html_rejects_unsupported_theme() -> None:
@@ -639,11 +623,11 @@ def test_cell_raw_controls_serialized_source_dedenting(
     script_tags: ScriptTags,
 ) -> None:
     raw_script = script_tags(
-        obs.Notebook(obs.ojs("  answer = 42", raw=True)).to_notebook_html()
+        obs.Notebook(obs.ojs("  answer = 42", raw=True)).to_html()
     )[0]["text"]
-    dedented_script = script_tags(
-        obs.Notebook(obs.ojs("  answer = 42")).to_notebook_html()
-    )[0]["text"]
+    dedented_script = script_tags(obs.Notebook(obs.ojs("  answer = 42")).to_html())[0][
+        "text"
+    ]
 
     assert (
         line_indent(raw_script, "answer = 42")

@@ -21,7 +21,7 @@ from helpers import DocumentTitle, ObservableHQResponseInstaller, ScriptTags
 )
 def test_html_roundtrip_preserves_literal_script_text(source: str) -> None:
     notebook = obs.Notebook(obs.ojs(source, key="content", raw=True))
-    restored = obs.Notebook.from_html(notebook.to_notebook_html())
+    restored = obs.Notebook.from_html(notebook.to_html())
     assert restored.cells["content"].source == source
     restored.close()
     notebook.close()
@@ -32,7 +32,7 @@ def test_observable_document_html_roundtrip_preserves_template_whitespace() -> N
     notebook = obs.Notebook.from_observablehq_document(
         {"nodes": [{"id": 1, "mode": "js", "value": source}]}
     )
-    restored = obs.Notebook.from_html(notebook.to_notebook_html())
+    restored = obs.Notebook.from_html(notebook.to_html())
 
     assert restored.cells[0].source == source
     restored.close()
@@ -81,7 +81,7 @@ def test_observable_document_serializes_to_notebook_kit_html(
             ],
         },
     )
-    source = notebook.to_notebook_html()
+    source = notebook.to_html()
 
     assert document_title(source) == "Remote Plot"
     scripts = script_tags(source)
@@ -93,7 +93,7 @@ def test_observable_document_serializes_to_notebook_kit_html(
     assert ["pinned" in script["attrs"] for script in scripts] == [False, True]
     assert scripts[0]["text"].strip() == "# Remote Plot"
     assert scripts[1]["text"].strip() == 'data = FileAttachment("data.csv").csv()'
-    assert notebook.state.attachments == {
+    assert notebook.state.files == {
         "data.csv": {
             "url": "https://static.example/data.csv",
             "mimeType": "text/csv",
@@ -123,7 +123,7 @@ def test_observable_document_preserves_notebook_kit_cell_modes(
         },
     )
 
-    scripts = script_tags(notebook.to_notebook_html())
+    scripts = script_tags(notebook.to_html())
 
     assert [item["attrs"]["type"] for item in scripts] == [
         "application/x-tex",
@@ -156,7 +156,7 @@ def test_notebook_serializes_source_cells(
         title="Demo",
     )
 
-    source = widget.to_notebook_html()
+    source = widget.to_html()
     assert document_title(source) == "Demo"
     scripts = script_tags(source)
     assert [item["attrs"]["type"] for item in scripts] == [
@@ -182,9 +182,9 @@ def test_sql_view_cells_round_trip_through_notebook_html(
             database="var:db",
         )
     )
-    source = notebook.to_notebook_html()
+    source = notebook.to_html()
     restored = obs.Notebook.from_html(source)
-    script = script_tags(restored.to_notebook_html())[0]
+    script = script_tags(restored.to_html())[0]
 
     assert script["attrs"]["type"] == "application/sql+view"
     assert script["attrs"]["database"] == "var:db"

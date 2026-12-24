@@ -1,115 +1,102 @@
 ---
 title: View state and graph
-description: Browser progress, structured cell results, errors, and dependencies.
+description: Evaluated values, structured failures, and dependencies between cells.
 ---
 
 # View state and graph
 
-`NotebookView.state` is one consistent, read-only snapshot of browser work.
+`view.state` is a read-only snapshot of what the browser has evaluated.
+`notebook.graph` describes how the cells depend on each other. The examples use this
+notebook:
 
 ```python
-state = view.state
+import observablejs as obs
 
-if (
-    not state.pending
-    and state.input_revision is not None
-    and state.settled_revision == state.input_revision
-):
-    result = state.result("chart")
+notebook = obs.Notebook(
+    obs.js("const total = d3.sum(rows, (d) => d.amount);", key="total"),
+    obs.md("The total is ${total}.", key="summary"),
+    variables={"rows": [{"amount": 40}, {"amount": 2}]},
+)
+view = notebook.view()
+view
 ```
 
 ## `ViewState`
 
-| Field              | Type                     | Contract                                          |
-| ------------------ | ------------------------ | ------------------------------------------------- |
-| `input_revision`   | optional `int`           | Latest browser update number.                     |
-| `settled_revision` | optional `int`           | Latest update where every selected cell finished. |
-| `pending`          | `bool`                   | Whether the latest update is still running.       |
-| `results`          | `tuple[CellResult, ...]` | Selected-cell results in notebook order.          |
-| `errors`           | `tuple[ViewError, ...]`  | Setup or view-level failures.                     |
-| `graph`            | optional `NotebookGraph` | Current read-only dependency graph snapshot.      |
+```python
+view.state.values.get("total")          # 42
+view.state.settled                      # True
+view.state.result("summary").status     # "success"
+```
 
-Before display, both revisions are `None`. The first browser run uses revision
-`0`. Python updates, browser inputs, and later generator values advance
-`input_revision`. While work runs, `settled_revision` stays at the previous
-finished revision. Results from older revisions are ignored.
+| Member             | Type                     | Contract                                                        |
+| ------------------ | ------------------------ | --------------------------------------------------------------- |
+| `values`           | `Mapping[str, object]`   | Values of the displayed cells by variable name                  |
+| `settled`          | `bool`                   | Whether every displayed cell has finished for the latest inputs |
+| `pending`          | `bool`                   | Whether a displayed cell is still running                       |
+| `results`          | `tuple[CellResult, ...]` | One record for each displayed cell, in notebook order           |
+| `errors`           | `tuple[ViewError, ...]`  | Failures that kept the view from starting                       |
+| `input_revision`   | optional `int`           | Number of the latest update                                     |
+| `settled_revision` | optional `int`           | Latest update that every displayed cell finished                |
 
-### `ViewState.result(selector)`
+Before the view is displayed, `values` is empty, both revisions are `None`, and
+`settled` is false. The first run is revision `0`. Python variables, browser
+inputs, and generators advance it, and results of older revisions are dropped.
 
-Returns the result for a key string, keyed authored `Cell`, or `NotebookCell`
-from the same notebook. Missing results raise `KeyError`, including requests
-made before the browser starts. Invalid selector types raise `TypeError`. Once
-the state contains results, a handle from another notebook raises `ValueError`.
+`values` contains finished values, so a name can be missing while its cell runs
+or after it fails. A keyed cell that displays a value without defining a variable
+appears under its key. Rendered elements appear as short summaries.
+[Variables and serialization](variables-and-serialization.mdx#browser-result-conversion)
+describes the conversion and its size limits. `view.data` reads complete values,
+including those of cells that the view evaluates and does not show.
+
+`state.result(selector)` returns the record of one cell for a key, `Cell`, or
+handle. It raises `KeyError` when the view does not show the cell or has not
+started.
 
 ## `CellResult`
 
-| Field      | Type                    | Contract                                   |
-| ---------- | ----------------------- | ------------------------------------------ |
-| `cell`     | `NotebookCell`          | Stable selected-cell handle.               |
-| `revision` | `int`                   | Input revision represented by this result. |
-| `status`   | `CellStatus`            | `"pending"`, `"success"`, or `"error"`.    |
-| `values`   | `Mapping[str, object]`  | Separate, read-only output values.         |
-| `errors`   | `tuple[CellError, ...]` | Structured failures for this cell.         |
+| Field      | Type                    | Contract                               |
+| ---------- | ----------------------- | -------------------------------------- |
+| `cell`     | `NotebookCell`          | The displayed cell                     |
+| `revision` | `int`                   | Update that produced the result        |
+| `status`   | `CellStatus`            | `"pending"`, `"success"`, or `"error"` |
+| `values`   | `Mapping[str, object]`  | Values by variable name                |
+| `errors`   | `tuple[CellError, ...]` | Failures of this cell                  |
 
-`success` means every expected output finished. An `error` result may still
-contain values from outputs that succeeded. Read results after the current
-revision finishes.
+`"success"` means that every output finished. An `"error"` result can still
+contain the values of outputs that succeeded.
 
-`values` uses JavaScript output names, such as `total` from
-`const total = rows.length;`. Keyed expression cells capture their displayed
-value under the cell key. Rendered elements become summaries. Results cover
-selected cells. Dependencies outside the selection appear in the graph but have
-no `CellResult` in the view.
+`CellError` has `name`, `message`, `phase`, and, for a failed output, `variable`.
+`ViewError` has `name`, `message`, and `phase`. The phase is `analysis`,
+`evaluation`, `rendering`, or `serialization`. [Diagnostics](errors.mdx) add the
+source, stack, and cause.
 
-## Structured errors
-
-`CellError` contains `name`, `message`, `phase`, and an optional output
-`variable`. `ViewError` contains `name`, `message`, and `phase`. The phase is
-`analysis`, `evaluation`, `rendering`, or `serialization`. Browser stack text
-is not part of the contract.
-
-A named output such as `const problem = new Error("invalid value");` has
-succeeded. `values["problem"]` becomes `BrowserErrorValue(name, message)`.
-Throwing that error rejects evaluation and produces `CellError` and an error
-result.
+An error that a cell returns is a value. After
+`const problem = new Error("invalid value");`, `values["problem"]` is a
+`BrowserErrorValue` with `name` and `message`. Throwing it produces a
+`CellError`.
 
 ## `NotebookGraph`
 
-| Member                | Contract                                             |
-| --------------------- | ---------------------------------------------------- |
-| `cells`               | Immutable `CellInfo` records.                        |
-| `edges`               | Immutable `DependencyEdge` records.                  |
-| `defines`             | Unique defined names in cell order.                  |
-| `references`          | Unique referenced names in cell order.               |
-| `external_references` | Referenced names absent from evaluated cell outputs. |
+```python
+graph = notebook.graph
+graph.defines                 # ("total",)
+graph.external_references     # ("d3", "rows", "md")
+[(edge.source.key, edge.variable, edge.target.key) for edge in graph.edges]
+```
 
-### `NotebookGraph.cell(key)`
+| Member                    | Contract                                                                           |
+| ------------------------- | ---------------------------------------------------------------------------------- |
+| `cells`                   | [`NotebookCell`](notebook-view-and-cell.mdx#notebookcell) handles in order         |
+| `edges`                   | `DependencyEdge` records with `source`, `target`, and `variable`                   |
+| `defines`, `references`   | Names that the cells define and read                                               |
+| `external_references`     | Read names that no cell defines, such as Python variables and builtins             |
+| `to_mermaid()`, `to_d2()` | Diagram source for [Mermaid](https://mermaid.js.org/) or [D2](https://d2lang.com/) |
 
-Returns the unique keyed `CellInfo`. Anonymous cells remain available through
-`graph.cells`. Unknown or ambiguous keys raise `KeyError`.
+`notebook.graph` covers every cell. It comes from the engine in the native
+wheels, or from the first view that the browser analyzes. `view.graph` covers the
+cells that the view evaluates, and is `None` until an analysis exists.
 
-### `NotebookGraph.cell_for_variable(variable)`
-
-Returns the unique cell that defines a variable. Missing or ambiguous
-definitions raise `KeyError`.
-
-### Diagram export
-
-`graph.to_mermaid()` returns a [Mermaid](https://mermaid.js.org/) `flowchart LR`
-string. `graph.to_d2()` returns a [D2](https://d2lang.com/) diagram with
-rightward layout. Both formats describe diagrams as text. Diagram labels use
-the public key and fall back to notebook position for anonymous cells.
-
-## `CellInfo`
-
-`CellInfo` exposes `id`, `index`, `mode`, `key`, `defines`, `references`,
-`output`, `outputs`, `runtime_outputs`, `autodisplay`, `autoview`,
-`automutable`, and optional `error` fields. The id and index are metadata.
-
-## `DependencyEdge`
-
-Each edge contains `source` and `target` `CellInfo` objects plus the linking
-`variable` name.
-
-See [Inspect the dependency graph](../guide/connect/dependencies.mdx) for a live
-workflow.
+For one cell, `cell.upstream()` and `cell.downstream()` follow the edges. See
+[Inspect the dependency graph](../guide/connect/dependencies.mdx).

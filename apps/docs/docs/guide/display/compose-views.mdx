@@ -67,7 +67,7 @@ values. Each view keeps its own selected cells, rendered output, state, and
 lifecycle.
 
 ```python
-notebook.update_variables({"threshold": 0.8})
+notebook.variables["threshold"] = 0.8
 
 control_state = control_view.state
 readout_state = readout_view.state

@@ -1,5 +1,4 @@
-import { reactCommitted } from "./react";
-import { isReactElement } from "./react-element";
+import { PendingDisplays } from "./displays";
 import { readyState } from "./ready";
 import { selectedIndexes } from "./selection";
 import type { NotebookOrigin, ResolveNotebook } from "./source";
@@ -134,7 +133,7 @@ export function mountNotebook(
 	let current: AbortController | undefined;
 	let session: RenderSession | undefined;
 	let disposed = false;
-	let displaysReact = false;
+	let displays = new PendingDisplays();
 	let beginCurrentInput: (names: ReadonlySet<string>) => void = () => {};
 
 	const dispose = () => {
@@ -160,7 +159,7 @@ export function mountNotebook(
 		const attemptSignal = AbortSignal.any([signal, current.signal]);
 		const attempt = state.start();
 		session = undefined;
-		displaysReact = false;
+		displays = new PendingDisplays();
 		try {
 			if (!prepared) {
 				const normalized = normalizeNotebook(source, options);
@@ -282,9 +281,7 @@ export function mountNotebook(
 				values,
 				attachments: core.attachments,
 				diagnostics,
-				onDisplay(value) {
-					displaysReact ||= isReactElement(value);
-				},
+				displays,
 			};
 			renderNotebookView({
 				notebook,
@@ -308,6 +305,20 @@ export function mountNotebook(
 			el.replaceChildren(createTopLevelError(error, el.ownerDocument));
 			state.fail(attempt, error, "rendering");
 			current.abort();
+		}
+	};
+	const commitDisplays = async (active: AbortSignal) => {
+		try {
+			await displays.committed(active);
+		} catch (cause) {
+			if (active.aborted) throw new DOMException("Notebook ready cancelled", "AbortError");
+			const diagnostic = createDiagnostic(cause, {
+				origin: "runtime",
+				phase: "rendering",
+				component: "packages/runtime/src/displays.ts",
+				operation: "render displayed values",
+			});
+			throw new DiagnosticError(diagnostics.report(diagnostic));
 		}
 	};
 	const clearInputs = (names: ReadonlySet<string>) => {
@@ -338,19 +349,7 @@ export function mountNotebook(
 			if (!state.captureState) throw new TypeError("Notebook ready requires captureState: true");
 			const active = readyOptions.signal ? AbortSignal.any([signal, readyOptions.signal]) : signal;
 			const settled = await readyState(state, diagnostics, active);
-			if (!displaysReact) return settled;
-			try {
-				await reactCommitted(active);
-			} catch (cause) {
-				if (active.aborted) throw new DOMException("Notebook ready cancelled", "AbortError");
-				const diagnostic = createDiagnostic(cause, {
-					origin: "runtime",
-					phase: "rendering",
-					component: "packages/runtime/src/react.ts",
-					operation: "render React elements",
-				});
-				throw new DiagnosticError(diagnostics.report(diagnostic));
-			}
+			await commitDisplays(active);
 			return settled;
 		},
 		async discover(discoveryOptions = {}) {
@@ -369,6 +368,12 @@ export function mountNotebook(
 					attachments: active.attachments,
 					baseUrl: active.options.baseUrl,
 					signal: active.signal,
+					async displayHtml(index) {
+						await commitDisplays(active.signal);
+						const id = `cell-${prepared?.notebook.cells[index]?.id}`;
+						return Array.from(active.root.querySelectorAll(".observablehq--cell")).find((cell) => cell.id === id)
+							?.innerHTML;
+					},
 				});
 			} catch (cause) {
 				return Promise.reject(cause);

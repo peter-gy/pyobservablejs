@@ -79,20 +79,20 @@ def _(focused, full, mo, uncaptured):
 @app.cell
 def _(mo, notebook):
     def disjoint(_):
-        notebook.update_variables({"left": 7})
-        notebook.update_variables({"right": 8})
+        notebook.variables.update({"left": 7})
+        notebook.variables.update({"right": 8})
 
     def adopt(_):
-        notebook.update_variables({"left": 9})
+        notebook.variables.update({"left": 9})
 
     def unwritable(_):
-        notebook.update_variables({"left": {"density": 21}})
+        notebook.variables.update({"left": {"density": 21}})
 
     def restore(_):
-        notebook.update_variables({"left": 7})
+        notebook.variables.update({"left": 7})
 
     def prototype(_):
-        notebook.update_variables({"__proto__": 17})
+        notebook.variables.update({"__proto__": 17})
 
     actions = [
         mo.ui.button(label="Apply disjoint updates", on_click=disjoint),
@@ -406,7 +406,7 @@ def _(mo, obs):
 def _(mo, table_notebook):
     table_scale = mo.ui.button(
         label="Change table scale",
-        on_click=lambda _: table_notebook.update_variables({"scale": 2}),
+        on_click=lambda _: table_notebook.variables.update({"scale": 2}),
     )
     mo.output.replace(table_scale)
     return (table_scale,)
@@ -538,7 +538,7 @@ def _(mo, obs):
 def _(large_notebook, mo):
     large_update = mo.ui.button(
         label="Scale large table",
-        on_click=lambda _: large_notebook.update_variables({"scale": 3}),
+        on_click=lambda _: large_notebook.variables.update({"scale": 3}),
     )
     mo.output.replace(large_update)
 
@@ -632,7 +632,7 @@ def _(mo, obs):
 def _(mo, sql_notebook):
     sql_update = mo.ui.button(
         label="Change SQL parameter",
-        on_click=lambda _: sql_notebook.update_variables({"offset": 4}),
+        on_click=lambda _: sql_notebook.variables.update({"offset": 4}),
     )
     mo.output.replace(sql_update)
 
@@ -685,16 +685,13 @@ def _(mo, obs):
     async def _read_initial():
         try:
             _rows = await data_view.data["rows"].to_python()
-            _inspection = data_view.inspection
-            if _inspection is None:
-                raise ValueError("Notebook inspection is unavailable")
             _row_data = _rows
             if not isinstance(_row_data, list):
                 raise TypeError("Rows read must return detached rows")
             _catalog = await data_view.data.discover(timeout=2)
             _dataset = _catalog.datasets["rows"]
             _description = await _dataset.describe()
-            _arrow = await _dataset.to_arrow(columns=["value"], offset=1, limit=2)
+            _arrow = await _dataset.select("value")[1:3].to_arrow()
             _sum = sum(_arrow.column("value").to_pylist())
             _bytes = await data_view.files["payload.bin"].read_bytes()
             _timed_out = False
@@ -704,7 +701,8 @@ def _(mo, obs):
                 _timed_out = True
             _scalar = await data_view.data["total"].to_python()
             _text = (
-                f"cells={len(_inspection.cells)} hidden={_inspection.cells[0].hidden} "
+                f"values={','.join(data_view.data)} "
+                f"display={data_notebook.cells['rows'].display} "
                 f"rows={len(_row_data)} source={_description.schema_source} "
                 f"arrow={_arrow.num_rows} sum={_sum:g} "
                 f"total={_scalar} bytes={_bytes.hex()} timeout={_timed_out} "
@@ -730,9 +728,9 @@ def _(mo, obs):
             _stale = False
             try:
                 await _dataset.to_python()
-            except obs.errors.ReadError as _error:
+            except obs.errors.StaleViewError as _error:
                 _stale = "stale" in str(_error).lower()
-            _result = await data_view.data["rows"].to_arrow(columns=["value"], limit=2)
+            _result = await data_view.data["rows"].select("value")[:2].to_arrow()
             _sum = sum(_result.column("value").to_pylist())
             _set_updated_data(f"stale={_stale} sum={_sum:g}")
         except (
@@ -767,7 +765,7 @@ def _(get_data_result, mo):
 def _(mo, data_notebook):
     data_update = mo.ui.button(
         label="Update data",
-        on_click=lambda _: data_notebook.update_variables({"scale": 3}),
+        on_click=lambda _: data_notebook.variables.update({"scale": 3}),
     )
     data_read_again = mo.ui.run_button(label="Read updated data")
     mo.hstack([data_update, data_read_again])
@@ -790,13 +788,45 @@ def _(get_updated_data, mo):
 @app.cell
 def _(data_view, mo):
     _ = data_view.value
-    _inspection = data_view.inspection
+    _graph = data_view.graph
     _text = (
         "pending"
-        if _inspection is None
-        else f"cells={len(_inspection.cells)} datasets={len(data_view.datasets)} capture={data_view.state.input_revision}"
+        if _graph is None
+        else f"cells={len(_graph.cells)} datasets={len(data_view.datasets)} capture={data_view.state.input_revision}"
     )
     mo.Html(f'<output aria-label="Data metadata">{_text}</output>')
+
+
+@app.cell
+def _(mo, obs):
+    mo.stop(mo.query_params().get("display") != "1")
+    displayed = obs.Notebook(
+        obs.ojs(
+            """viewof level = {
+      const input = document.createElement("input");
+      input.type = "range";
+      input.max = "10";
+      input.value = "4";
+      input.setAttribute("aria-label", "Level");
+      return input;
+    }""",
+            key="level",
+        ),
+        obs.md("Level ${level} of ${limit}", key="text"),
+        variables={"limit": 10},
+    )
+    mo.output.replace(displayed)
+    return (displayed,)
+
+
+@app.cell
+def _(displayed, mo):
+    raise_limit = mo.ui.button(
+        label="Raise limit",
+        on_click=lambda _: displayed.variables.update(limit=20),
+    )
+    mo.output.replace(raise_limit)
+    return (raise_limit,)
 
 
 if __name__ == "__main__":

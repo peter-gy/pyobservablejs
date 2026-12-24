@@ -15,6 +15,7 @@ import { runtimeDocument } from "./scope";
 import type { NotebookAnalysis } from "./graph";
 import type { NotebookOptions } from "./environment";
 import type { RuntimeValue } from "./values";
+import type { PendingDisplays } from "./displays";
 import { createCellOutput, createTopLevelError, renderSource } from "./dom";
 import type { CellVariableSync } from "./cell-state";
 import type { RuntimeViewSync } from "./view-inputs";
@@ -46,7 +47,7 @@ export type CellRenderContext = {
 	viewSync: RuntimeViewSync;
 	values: NotebookValues;
 	diagnostics: DiagnosticCollector;
-	onDisplay(value: RuntimeValue): void;
+	displays: PendingDisplays;
 };
 
 type EvaluatedCellContext = CellRenderContext & { evaluation: CellEvaluation };
@@ -61,6 +62,7 @@ export function renderCellTarget(target: CellRenderTarget, context: CellRenderCo
 			source: target.cell.value,
 		},
 		...context,
+		defines: context.analysis.graph.cells[target.index]?.defines ?? [],
 		sync: target.sync,
 	});
 	const evaluated = { ...context, evaluation };
@@ -132,7 +134,7 @@ function defineCell(target: CellRenderTarget, context: EvaluatedCellContext, roo
 					document: runtimeDocument(runtime),
 					notebookNames,
 					runtimeProfile,
-					onDisplay: context.onDisplay,
+					onRun: () => (value) => context.displays.add(value),
 				},
 			),
 			context.signal,
@@ -366,7 +368,7 @@ function observeDiagnostics(
 				if (context.signal.aborted) return;
 				if (definition.autodisplay) {
 					// SAFETY: RuntimeValue includes every native Observable value.
-					context.onDisplay(value as RuntimeValue);
+					context.displays.add(value as RuntimeValue, definition.displayMode);
 				}
 				try {
 					observer.fulfilled(value);

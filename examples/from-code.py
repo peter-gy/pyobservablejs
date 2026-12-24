@@ -21,7 +21,7 @@ def _():
 
 @app.cell(hide_code=True)
 def _(obs):
-    notebook = obs.Notebook(
+    obs.Notebook(
         obs.md(
             """
             <h2>Palmer penguins</h2>
@@ -57,8 +57,6 @@ def _(obs):
             """,
         ),
     )
-
-    notebook.view()
 
 
 if __name__ == "__main__":

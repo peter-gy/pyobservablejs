@@ -28,8 +28,11 @@ export type RuntimeDefinitionOptions = {
 	notebookNames?: ReadonlySet<string>;
 	runtimeProfile?: RuntimeProfile;
 	root?: HTMLDivElement;
-	/** Receives each value that the cell passes to the `display` builtin. */
-	onDisplay?(value: RuntimeValue): void;
+	/**
+	 * Called when the cell body starts. The returned function receives each value
+	 * that this run passes to the `display` or `view` builtin.
+	 */
+	onRun?(): (value: RuntimeValue) => void;
 };
 
 export function createRuntimeDefinition(
@@ -37,15 +40,14 @@ export function createRuntimeDefinition(
 	definition: RuntimeCellDefinition,
 	options: RuntimeDefinitionOptions = {},
 ): RuntimeDefinition {
-	const { notebookNames, runtimeProfile, root, onDisplay, ...globals } = options;
-	const { display } = { ...definition, ...observableDisplayOverride(definition, notebookNames, runtimeProfile) };
+	const { notebookNames, runtimeProfile, root, onRun, ...globals } = options;
+	const override = observableDisplayOverride(definition, notebookNames, runtimeProfile);
 	let body = compileRuntimeBody(definition.body, globals);
 	if (definition.rootInput !== undefined) {
 		if (!root) throw new Error("A compiled cell renderer requires its output root");
 		body = bindOutputRoot(body, definition.rootInput, root);
 	}
-	const displayInput = definition.inputs?.indexOf("display") ?? -1;
-	if (onDisplay && display !== false && displayInput >= 0) body = observeDisplay(body, displayInput, onDisplay);
+	if (onRun && override.display !== false) body = observeDisplays(body, definition.inputs ?? [], onRun);
 	return {
 		id: cell.id,
 		body,
@@ -55,8 +57,9 @@ export function createRuntimeDefinition(
 		autodisplay: definition.autodisplay,
 		autoview: definition.autoview,
 		automutable: definition.automutable,
-		display,
+		display: definition.display,
 		displayMode: cell.mode === "sql" ? "table" : "default",
+		...override,
 	};
 }
 
@@ -68,13 +71,22 @@ function bindOutputRoot(body: RuntimeBody, index: number, root: HTMLDivElement):
 	};
 }
 
-function observeDisplay(body: RuntimeBody, index: number, onDisplay: (value: RuntimeValue) => void): RuntimeBody {
+function observeDisplays(
+	body: RuntimeBody,
+	inputs: readonly string[],
+	onRun: () => (value: RuntimeValue) => void,
+): RuntimeBody {
+	const indexes = ["display", "view"].map((name) => inputs.indexOf(name)).filter((index) => index >= 0);
+	if (!indexes.length) return body;
 	return function (this: RuntimeReceiver, ...values: RuntimeArguments) {
-		const display = values[index];
-		values[index] = (value: RuntimeValue): RuntimeValue => {
-			onDisplay(value);
-			return display(value);
-		};
+		const record = onRun();
+		for (const index of indexes) {
+			const builtin = values[index];
+			values[index] = (value: RuntimeValue): RuntimeValue => {
+				record(value);
+				return builtin(value);
+			};
+		}
 		return body.call(this, ...values);
 	};
 }

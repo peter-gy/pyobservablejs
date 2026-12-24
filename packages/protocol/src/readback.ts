@@ -1,4 +1,4 @@
-import type { NotebookState, CellGraph, GraphEdge } from "@pyobservablejs/runtime";
+import type { NotebookState } from "@pyobservablejs/runtime";
 import {
 	createDiagnostic,
 	errorDetails,
@@ -9,10 +9,6 @@ import {
 } from "@pyobservablejs/runtime/diagnostics";
 import { toWireValue, type WireBudget, type WireValues } from "./values";
 
-export type WireGraph = {
-	cells: Array<Omit<CellGraph, "runtimeOutputs"> & { runtime_outputs: readonly string[] }>;
-	edges: readonly GraphEdge[];
-};
 export type WireCell = {
 	revision: number;
 	status: "pending" | "success" | "error";
@@ -24,19 +20,9 @@ export type WireReadback = {
 	input_revision: number | null;
 	settled_revision: number | null;
 	pending: boolean;
-	graph: WireGraph | Record<string, never>;
 	results: Record<string, WireCell>;
 	errors: Array<ErrorDetail & { phase: WireCell["errors"][number]["phase"] }>;
 };
-
-export function toWireGraph(graph: NotebookState["graph"]): WireReadback["graph"] {
-	return graph
-		? {
-				cells: graph.cells.map(({ runtimeOutputs, ...cell }) => ({ ...cell, runtime_outputs: runtimeOutputs })),
-				edges: graph.edges,
-			}
-		: {};
-}
 
 export function encodeCellResult(
 	result: NotebookState["results"][number],

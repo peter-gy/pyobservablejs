@@ -11,7 +11,8 @@ Paths are relative to their package's `src/` directory.
 
 | Package and component                                        | Ownership                                                                        |
 | ------------------------------------------------------------ | -------------------------------------------------------------------------------- |
-| `pyobservablejs/observablejs/_notebook.py`                   | Owns the controller, canonical cell handles, and public selection.               |
+| `pyobservablejs/observablejs/_notebook.py`                   | Owns the public notebook, its variables, and cell selection.                     |
+| `pyobservablejs/observablejs/_notebook_cells.py`             | Owns canonical cell handles and their static analysis.                           |
 | `pyobservablejs/observablejs/_view.py`                       | Owns the renderable widget, browser read requests, and detached view state.      |
 | `pyobservablejs/observablejs/_observable_model.py`           | Adapts loaded classic or native Observable records to Notebook Kit HTML.         |
 | `pyobservablejs/observablejs/_readback.py`                   | Validates wire snapshots and builds detached Python state.                       |
@@ -65,7 +66,8 @@ widget validates the trait and forwards it as the mount's `selection` option.
 The runtime validates indexes against the parsed notebook and computes each
 selected cell's transitive dependencies. `selectedIndexes` controls visible
 output and result capture. `renderIndexes` includes the selected cells and
-hidden dependencies. The published graph covers `renderIndexes`.
+hidden dependencies. Python `view.graph` derives the same closure from the static
+analysis.
 
 Cells are defined in notebook order. Dependency wrappers receive `hidden` and
 `aria-hidden="true"`. Their observers omit Notebook Kit's visibility node so
@@ -85,8 +87,8 @@ the hidden dependency can evaluate while a selected cell waits for its value.
 7. Runtime observers publish native results. The widget serializes snapshots
    and sends them to Python.
 
-Changes to selection, source, spec, theme, attachments, base URL, render
-options, or cell keys replace the mount. Python `set` patches call
+Changes to selection, source, spec, theme, attachments, render options, or cell
+keys replace the mount. Python `set` patches call
 `updateVariables`. Replacement calls `replaceVariables`, rebuilding evaluation
 with the new injected environment while retaining the mount's prepared source,
 selection, and read-only graph in pending and settled snapshots.
@@ -117,7 +119,8 @@ or delayed `_variable_update` patches.
 
 The runtime's `EvaluationState` owns render attempts, input revisions, pending
 results, and observer channel generations. The settled revision advances after
-every pending selected result terminates. A disjoint input change preserves
+every pending selected result terminates. Listeners hear about settlement in a
+microtask, while a snapshot reports it as soon as no result is pending. A disjoint input change preserves
 already-running work. A new attempt or superseding change rejects stale tokens.
 
 Native snapshots expose `inputRevision`, `settledRevision`, `pending`, `graph`,
@@ -129,11 +132,11 @@ are shared across snapshots. Captured values keep their
 native identities and remain owned by their caller.
 
 `ReadbackPublisher` converts each native snapshot into one `_readback` mapping:
-`revision`, `input_revision`, `settled_revision`, `pending`, `graph`, `results`,
-and `errors`. It translates `runtimeOutputs` to `runtime_outputs`, serializes
-values, records serialization errors, and keeps revisions monotonic across
-mount replacements. Capture runs synchronously so later mutations cannot alter
-a queued wire value. The publisher reuses the converted graph and empty cell encodings. Cached
+`revision`, `input_revision`, `settled_revision`, `pending`, `results`, and
+`errors`. It serializes values, records serialization errors, and keeps revisions
+monotonic across mount replacements. The graph stays out of this mapping, because
+the `_inspection` trait already carries the analysis. Capture runs synchronously so later mutations cannot alter
+a queued wire value. The publisher reuses empty cell encodings. Cached
 encodings that consume budget still require the same available capacity, so
 preceding cells can change whether later values are summarized. It sends the
 latest complete snapshot from a microtask. This batches cell settlements before
@@ -157,5 +160,4 @@ Late callbacks cannot publish after the abort boundary. Styles installed for
 the owning document or shadow root remain available to sibling mounts.
 
 Python `NotebookView.close()` closes one display model. `Notebook.close()`
-closes every tracked view and then its private session. A standalone Python
-factory view also closes its temporary controller.
+closes every tracked view and then its private session.

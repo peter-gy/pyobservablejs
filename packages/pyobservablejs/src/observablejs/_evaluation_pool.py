@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import asyncio
 import threading
-from collections.abc import Callable, Sequence
 from contextlib import suppress
 from typing import TYPE_CHECKING
 
@@ -12,7 +11,7 @@ from . import errors
 
 if TYPE_CHECKING:
     from ._execution import Evaluation
-    from ._host import EngineName
+    from ._host import EngineName, Network
     from ._notebook import Notebook
 
 
@@ -38,20 +37,15 @@ class _Acquisition:
             return self._session
 
 
-class _EvaluationPool:
-    """One execution configuration shared by a notebook's scoped namespaces."""
+class EvaluationPool:
+    """Evaluations of one notebook under one engine and network policy."""
 
     def __init__(
-        self,
-        notebook: Notebook,
-        engine: EngineName,
-        network: bool | Sequence[str],
-        resolve_notebook: Callable[[str], Notebook] | None,
+        self, notebook: Notebook, engine: EngineName, network: Network
     ) -> None:
         self._notebook = notebook
         self._engine = engine
         self._network = network
-        self._resolve_notebook = resolve_notebook
         self._lock = threading.RLock()
         self._sessions: dict[tuple[int, ...], Evaluation] = {}
 
@@ -66,7 +60,6 @@ class _EvaluationPool:
         with self._lock:
             notebook = self._notebook
             notebook._controller._require_open()
-            indexes = indexes or tuple(range(len(notebook.cells)))
             for selection, session in tuple(self._sessions.items()):
                 if session._closed or session._spec is not notebook._controller._spec:
                     session.close()
@@ -88,10 +81,9 @@ class _EvaluationPool:
 
             session = Evaluation(
                 notebook,
-                [notebook._cell_at(index) for index in indexes],
+                indexes,
                 engine=self._engine,
                 network=self._network,
-                resolve_notebook=self._resolve_notebook,
                 timeout=timeout,
             )
             if _acquisition is not None:

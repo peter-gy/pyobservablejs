@@ -12,6 +12,7 @@ import {
 	type NativeField,
 } from "./arrow";
 import { isBigInt, isBoolean, isCallable, isNumber, isObjectValue, isString, javaScriptKind } from "./value-kind";
+import { isReactElement } from "./react-element";
 import type { RuntimeValue } from "./values";
 
 export type ColumnInfo = Readonly<{ name: string; type: string; nullable: boolean | null }>;
@@ -95,7 +96,9 @@ function describeValue(value: RuntimeValue): DatasetDescription | null {
 	const sample = dataArray(value, SAMPLE_ROWS);
 	if (!sample) return null;
 	const schema = arraySchema(value, sample);
-	if (schema || (sample.length > 0 && sample.every(isRow))) {
+	// An empty array has no rows to infer columns from.
+	if (length === 0 && !schema) return description("rows", 0, [], "sampled", 0);
+	if (schema || sample.every(isRow)) {
 		const added = schema
 			? inferColumns(
 					sample,
@@ -119,7 +122,10 @@ export async function readDataset(value: RuntimeValue, options: DatasetReadOptio
 	if (!["native", "rows", "arrow"].includes(options.format))
 		throw new TypeError(`Unsupported dataset format: ${options.format}`);
 	const initial = describeDataset(value);
-	if (!initial) throw new TypeError("Value is not a supported dataset");
+	if (!initial)
+		throw new TypeError(
+			`${notDataset(value)}. Datasets are Arrow or Arquero tables, typed arrays, and arrays of objects or scalars`,
+		);
 	const offset = nonnegativeIndex(options.offset ?? 0, "offset");
 	const limit = options.limit === undefined ? undefined : nonnegativeIndex(options.limit, "limit");
 	const end = limit === undefined ? initial.rowCount : Math.min(initial.rowCount, offset + limit);
@@ -132,7 +138,12 @@ export async function readDataset(value: RuntimeValue, options: DatasetReadOptio
 	if (initial.kind === "rows" && (options.format !== "native" || options.columns)) {
 		validateRowProperties(selectedRows, options.columns);
 	}
-	const available = initial.kind === "rows" ? rowColumns(selectedRows, initial, options.columns) : initial.columns;
+	const available =
+		initial.rowCount === 0 && !initial.columns.length && options.columns
+			? options.columns.map((name) => ({ name, type: "unknown", nullable: null }))
+			: initial.kind === "rows"
+				? rowColumns(selectedRows, initial, options.columns)
+				: initial.columns;
 	const columns = options.columns ? [...options.columns] : available.map((column) => column.name);
 	if (options.columns && columns.length === 0) throw new TypeError("columns must contain at least one column name");
 	if (
@@ -200,12 +211,16 @@ export async function readDataset(value: RuntimeValue, options: DatasetReadOptio
 		}
 		return { data: table.objects().map((row) => selectRow(row, columns)), description: projected, format: "rows" };
 	}
-	if (!Array.isArray(value)) throw new TypeError("Value is not a supported dataset");
+	if (!Array.isArray(value)) throw new TypeError(notDataset(value));
 	const sliced = selectedRows;
 	if (options.format === "arrow") {
 		// Capture projected values before yielding to the lazy Arrow import, without rebuilding rows.
-		const columnValues = projected.columns.map((column) =>
-			sliced.map((row) => (initial.kind === "array" ? row : ownValue(row, column.name)) ?? null),
+		const read = (row: RuntimeValue, column: ColumnInfo) =>
+			initial.kind === "array" ? row : ownValue(row, column.name);
+		const columnValues = projected.columns.map((column) => sliced.map((row) => read(row, column) ?? null));
+		// A range of rows keeps the number type of the whole column.
+		const fractional = projected.columns.map(
+			(column) => sliced.length < value.length && value.some((row) => isFractional(read(row, column))),
 		);
 		validateNestedValues(columnValues);
 		const arrow = await import("apache-arrow");
@@ -217,11 +232,14 @@ export async function readDataset(value: RuntimeValue, options: DatasetReadOptio
 				const type =
 					nativeSchema?.fields.find((field) => field.name === column.name)?.type ??
 					(values.some((entry) => entry !== null && entry !== undefined)
-						? columnType(values, arrow)
+						? fractional[index]
+							? new arrow.Float64()
+							: columnType(values, arrow)
 						: emptyColumnType(column.type, arrow));
 				// Missing nested properties are nulls, including list and struct children.
 				const builder = arrow.makeBuilder({ type, nullValues: [null, undefined] });
-				for (const value of values) builder.append(value);
+				const convert = nativeSchema ? undefined : integerConverter(type, arrow);
+				for (const value of values) builder.append(convert ? convert(value) : value);
 				return [column.name, builder.finish().toVector()];
 			}),
 		);
@@ -494,8 +512,8 @@ function columnType(values: readonly RuntimeValue[], arrow: typeof import("apach
 	if (depth > 30) throw new TypeError("Dataset nesting exceeds the Arrow conversion limit");
 	const valid = values.filter((value) => value !== null && value !== undefined);
 	if (!valid.length) return new arrow.Null();
-	if (valid.every(isNumber)) return new arrow.Float64();
-	if (valid.every(isString)) return new arrow.Dictionary(new arrow.Utf8(), new arrow.Int32());
+	if (valid.every(isNumber)) return valid.some(isFractional) ? new arrow.Float64() : new arrow.Int64();
+	if (valid.every(isString)) return new arrow.Utf8();
 	if (valid.every(isBoolean)) return new arrow.Bool();
 	if (valid.every(isBigInt)) return integerType(valid, arrow)!;
 	if (valid.every((value) => value instanceof Date)) return new arrow.TimestampMillisecond();
@@ -525,6 +543,42 @@ function columnType(values: readonly RuntimeValue[], arrow: typeof import("apach
 		);
 	}
 	throw new TypeError("Dataset columns contain mixed or unsupported JavaScript types");
+}
+
+/** A number that a 64-bit integer cannot hold exactly. */
+function isFractional(value: RuntimeValue): boolean {
+	return isNumber(value) && (!Number.isSafeInteger(value) || Object.is(value, -0));
+}
+
+/** Arrow writes 64-bit integers from BigInt values, at any depth of a column. */
+function integerConverter(
+	type: DataType,
+	arrow: typeof import("apache-arrow"),
+): ((value: RuntimeValue) => RuntimeValue) | undefined {
+	if (arrow.DataType.isInt(type) && type.bitWidth === 64) return (value) => (isNumber(value) ? BigInt(value) : value);
+	if (arrow.DataType.isList(type)) {
+		const convert = integerConverter(type.children[0].type, arrow);
+		return convert && ((value) => (Array.isArray(value) ? value.map(convert) : value));
+	}
+	if (!arrow.DataType.isStruct(type)) return undefined;
+	const converters = type.children.map((field) => [field.name, integerConverter(field.type, arrow)] as const);
+	if (!converters.some(([, convert]) => convert)) return undefined;
+	return (value) =>
+		isObjectValue(value)
+			? Object.fromEntries(
+					converters.map(([name, convert]) => {
+						const child = ownValue(value, name);
+						return [name, convert ? convert(child) : child];
+					}),
+				)
+			: value;
+}
+
+function notDataset(value: RuntimeValue): string {
+	if (isReactElement(value) || value instanceof Element) return "This value is a rendered element";
+	return Array.isArray(value)
+		? "The items of this array have no common shape"
+		: `This ${javaScriptKind(value)} is not a dataset`;
 }
 
 function integerType(values: readonly RuntimeValue[], arrow: typeof import("apache-arrow")) {

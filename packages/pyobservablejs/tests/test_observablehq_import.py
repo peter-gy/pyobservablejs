@@ -136,18 +136,14 @@ def test_notebook_from_observablehq_fetches_source_and_remote_attachments(
         files={"local.csv": "https://example.test/local.csv"},
     )
 
-    source = widget.to_notebook_html()
+    source = widget.to_html()
     scripts = script_tags(source)
     assert document_title(source) == "Remote"
     assert scripts[0]["attrs"].get("type") == "application/vnd.observable.javascript"
     assert scripts[0]["text"].strip() == "answer = 42"
-    assert set(widget.state.attachments) == {"data.csv", "local.csv"}
-    assert (
-        widget.state.attachments["data.csv"]["url"] == "https://static.example/data.csv"
-    )
-    assert (
-        widget.state.attachments["local.csv"]["url"] == "https://example.test/local.csv"
-    )
+    assert set(widget.state.files) == {"data.csv", "local.csv"}
+    assert widget.state.files["data.csv"]["url"] == "https://static.example/data.csv"
+    assert widget.state.files["local.csv"]["url"] == "https://example.test/local.csv"
     assert notebook_session(widget).get_state(["_options"]) == {
         "_options": {"show_source": False}
     }
@@ -171,7 +167,7 @@ def test_imported_keys_cover_unnamed_cells_and_survive_binding_and_html() -> Non
         assert notebook.cells.keys() == ("cell-8", "cell-3", "cell-1", "caption")
         with (
             notebook.with_variables(rows=[{"x": 2}]) as bound,
-            obs.Notebook.from_html(notebook.to_notebook_html()) as restored,
+            obs.Notebook.from_html(notebook.to_html()) as restored,
         ):
             for candidate in (notebook, bound, restored):
                 assert candidate.cells.keys() == notebook.cells.keys()
@@ -210,13 +206,13 @@ def test_observablehq_preserves_source_profile_and_resolutions_across_html():
             ],
         }
     )
-    restored = obs.Notebook.from_html(notebook.to_notebook_html())
+    restored = obs.Notebook.from_html(notebook.to_html())
     try:
         for current in (notebook, restored):
             assert current.cells[0].source == source
             assert current.runtime_profile == "observable"
             metadata = Metadata()
-            metadata.feed(current.to_notebook_html())
+            metadata.feed(current.to_html())
             assert metadata.origin == {
                 "format": "classic",
                 "id": "0123456789abcdef",
@@ -226,7 +222,7 @@ def test_observablehq_preserves_source_profile_and_resolutions_across_html():
         with pytest.raises(
             ValueError, match="Reserved Observable runtime name: 'require'"
         ):
-            restored.update_variables({"require": "shadowed"})
+            restored.variables.update({"require": "shadowed"})
     finally:
         restored.close()
         notebook.close()
@@ -253,7 +249,7 @@ def test_notebook_from_observablehq_converts_table_nodes(
 
     widget = obs.Notebook.from_observablehq("@d3/table-view", timeout=1)
 
-    scripts = script_tags(widget.to_notebook_html())
+    scripts = script_tags(widget.to_html())
     assert scripts[2]["attrs"].get("type") == "application/vnd.observable.javascript"
     assert "pinned" in scripts[2]["attrs"]
     assert "hidden" in scripts[1]["attrs"]
@@ -287,7 +283,7 @@ def test_notebook_from_observablehq_converts_named_file_table_nodes(
 
     widget = obs.Notebook.from_observablehq("@d3/table-view", timeout=1)
 
-    scripts = script_tags(widget.to_notebook_html())
+    scripts = script_tags(widget.to_html())
     assert scripts[1]["attrs"].get("type") == "application/vnd.observable.javascript"
     assert scripts[1]["attrs"].get("data-pyobservablejs-key") == "worldbank"
     assert "hidden" in scripts[1]["attrs"]
@@ -317,7 +313,7 @@ def test_notebook_from_observablehq_converts_empty_table_nodes(
 
     widget = obs.Notebook.from_observablehq("@d3/table-view", timeout=1)
 
-    scripts = script_tags(widget.to_notebook_html())
+    scripts = script_tags(widget.to_html())
     assert [cell.id for cell in widget.cells] == [2, 1]
     assert "hidden" in scripts[0]["attrs"]
     assert "hidden" not in scripts[1]["attrs"]
@@ -356,7 +352,7 @@ def test_notebook_from_observablehq_converts_chart_nodes_to_plot_auto(
 
     widget = obs.Notebook.from_observablehq("@d3/chart-view", timeout=1)
 
-    scripts = script_tags(widget.to_notebook_html())
+    scripts = script_tags(widget.to_html())
     assert scripts[0]["attrs"].get("type") == "application/vnd.observable.javascript"
     assert scripts[0]["attrs"].get("data-pyobservablejs-key") == "revenueChart"
     assert scripts[0]["attrs"].get("name") is None
@@ -407,7 +403,7 @@ def test_notebook_from_observablehq_preserves_chart_channel_options(
 
     widget = obs.Notebook.from_observablehq("@d3/chart-view", timeout=1)
 
-    scripts = script_tags(widget.to_notebook_html())
+    scripts = script_tags(widget.to_html())
     assert scripts[0]["text"].strip() == (
         'Plot.auto(await rows, {"x": {"grid": true, "label": "Year", "value": "year"}, '
         '"y": {"value": "life", "reduce": "mean"}, "color": {"legend": true, '
@@ -446,7 +442,7 @@ def test_notebook_from_observablehq_converts_empty_chart_nodes(
 
     widget = obs.Notebook.from_observablehq("@d3/chart-view", timeout=1)
 
-    scripts = script_tags(widget.to_notebook_html())
+    scripts = script_tags(widget.to_html())
     assert scripts[0]["text"].strip() == "undefined"
     assert len(widget.cells) == 1
 
@@ -478,7 +474,7 @@ def test_notebook_from_observablehq_converts_named_template_cells_to_outputs(
 
     widget = obs.Notebook.from_observablehq("@d3/template-view", timeout=1)
 
-    scripts = script_tags(widget.to_notebook_html())
+    scripts = script_tags(widget.to_html())
     assert scripts[0]["attrs"].get("output") == "templateCell"
     assert scripts[1]["text"].strip() == "templateCell"
 
@@ -516,7 +512,7 @@ def test_notebook_from_observablehq_converts_duckdb_sql_nodes(
 
     widget = obs.Notebook.from_observablehq("@d3/sql-view", timeout=1)
 
-    scripts = script_tags(widget.to_notebook_html())
+    scripts = script_tags(widget.to_html())
     assert scripts[1]["attrs"].get("type") == "application/sql"
     assert scripts[1]["attrs"].get("database") == "var:starDB"
     assert scripts[1]["attrs"].get("output") == "stars"
@@ -557,7 +553,7 @@ def test_notebook_from_observablehq_converts_sql_database_nodes(
 
     widget = obs.Notebook.from_observablehq("@d3/sql-view", timeout=1)
 
-    scripts = script_tags(widget.to_notebook_html())
+    scripts = script_tags(widget.to_html())
     assert scripts[1]["attrs"].get("type") == "application/sql"
     assert scripts[1]["attrs"].get("database") == "var:db"
     assert scripts[1]["attrs"].get("output") == "clothing"
@@ -590,7 +586,7 @@ def test_notebook_from_observablehq_uses_runtime_duckdb_client_for_of_calls(
 
     widget = obs.Notebook.from_observablehq("@d3/duckdb-view", timeout=1)
 
-    scripts = script_tags(widget.to_notebook_html())
+    scripts = script_tags(widget.to_html())
     assert scripts[0]["attrs"].get("type") == "application/vnd.observable.javascript"
     assert "hidden" in scripts[0]["attrs"]
     assert scripts[0]["text"].strip() == "undefined"
@@ -628,7 +624,7 @@ def test_notebook_from_observablehq_preserves_duckdb_import_for_constructor_call
 
     widget = obs.Notebook.from_observablehq("@d3/duckdb-view", timeout=1)
 
-    scripts = script_tags(widget.to_notebook_html())
+    scripts = script_tags(widget.to_html())
     assert scripts[0]["text"].strip() == ('import {DuckDBClient} from "@cmudig/duckdb"')
 
 
@@ -661,7 +657,7 @@ def test_notebook_from_observablehq_converts_array_sql_nodes(
 
     widget = obs.Notebook.from_observablehq("@d3/sql-view", timeout=1)
 
-    scripts = script_tags(widget.to_notebook_html())
+    scripts = script_tags(widget.to_html())
     assert scripts[1]["attrs"].get("type") == "application/vnd.observable.javascript"
     assert "hidden" in scripts[1]["attrs"]
     assert scripts[1]["attrs"].get("output") == "rowsDB"
@@ -702,7 +698,7 @@ def test_observablehq_sql_client_id_wraps_after_the_largest_safe_id(
         }
     )
 
-    scripts = script_tags(notebook.to_notebook_html())
+    scripts = script_tags(notebook.to_html())
 
     assert [script["attrs"].get("id") for script in scripts] == [
         "9007199254740991",
@@ -744,7 +740,7 @@ def test_notebook_from_observablehq_suffixes_colliding_sql_client_output(
 
     widget = obs.Notebook.from_observablehq("@d3/sql-view", timeout=1)
 
-    scripts = script_tags(widget.to_notebook_html())
+    scripts = script_tags(widget.to_html())
     assert scripts[2]["attrs"].get("output") == "rowsDB2"
     assert scripts[2]["text"].strip() == ('rowsDB2 = DuckDBClient.of({["rows"]: rows})')
     assert scripts[3]["attrs"].get("database") == "var:rowsDB2"
@@ -779,7 +775,7 @@ def test_notebook_from_observablehq_converts_file_attachment_sql_nodes(
 
     widget = obs.Notebook.from_observablehq("@d3/sql-view", timeout=1)
 
-    scripts = script_tags(widget.to_notebook_html())
+    scripts = script_tags(widget.to_html())
     assert scripts[0]["attrs"].get("type") == "application/vnd.observable.javascript"
     assert "hidden" in scripts[0]["attrs"]
     assert scripts[0]["attrs"].get("output") == "Power_PlantsDB"
@@ -821,7 +817,7 @@ def test_notebook_from_observablehq_converts_sqlite_file_sql_nodes(
 
     widget = obs.Notebook.from_observablehq("@d3/sql-view", timeout=1)
 
-    scripts = script_tags(widget.to_notebook_html())
+    scripts = script_tags(widget.to_html())
     assert scripts[0]["attrs"].get("type") == "application/vnd.observable.javascript"
     assert "hidden" in scripts[0]["attrs"]
     assert scripts[0]["attrs"].get("output") == "chinookDB"
@@ -865,7 +861,7 @@ def test_notebook_from_observablehq_uses_cell_backed_sqlite_databases(
 
     widget = obs.Notebook.from_observablehq("@d3/sql-view", timeout=1)
 
-    scripts = script_tags(widget.to_notebook_html())
+    scripts = script_tags(widget.to_html())
     assert scripts[0]["text"].strip() == (
         'sampleDB = FileAttachment("chinook.db").sqlite()'
     )

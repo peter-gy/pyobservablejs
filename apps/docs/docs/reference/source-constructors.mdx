@@ -1,14 +1,46 @@
 ---
 title: Source constructors
-description: Contracts for Notebook Kit HTML and ObservableHQ notebook sources.
+description: Load notebooks from HTML files, HTML text, and ObservableHQ.
 ---
 
 # Source constructors
 
 Source constructors return a `Notebook` with the same view, variable, state,
-and close APIs as a Python-authored notebook. Imported cells and remote modules
+and data APIs as a notebook written in Python. Imported cells and remote modules
 run with the host page's browser privileges. Read the trust boundary in
 [Browser execution](../guide/customize/browser-execution.mdx).
+
+Every constructor accepts these keyword arguments:
+
+| Argument             | Contract                                                                  |
+| -------------------- | ------------------------------------------------------------------------- |
+| `variables`          | Python values by JavaScript name                                          |
+| `files`              | Attachments by name, which replace files of the source with the same name |
+| `imports`            | [Notebooks by import specifier](notebook.mdx#supply-imported-notebooks)   |
+| `show_pinned_source` | Shows the source of pinned cells                                          |
+
+## `Notebook.from_file`
+
+```python
+Notebook.from_file(
+    path, *, variables=None, files=None, imports=None, show_pinned_source=False
+) -> Notebook
+```
+
+Loads a Notebook Kit HTML file together with the local files it refers to:
+
+```python
+import observablejs as obs
+
+notebook = obs.Notebook.from_file("notebooks/report.html")
+notebook
+```
+
+Paths are relative to the HTML file. Relative JavaScript imports are embedded in
+the source. Files named by a literal `FileAttachment("...")` call or by a
+`database="file:..."` attribute become
+[attachments](file-attachments.mdx#files-of-an-html-notebook). References to
+missing files stay as they are and load through the browser.
 
 ## `Notebook.from_html`
 
@@ -16,48 +48,28 @@ run with the host page's browser privileges. Read the trust boundary in
 Notebook.from_html(
     source,
     *,
-    files=None,
     base_path=None,
-    embed_file_attachments=False,
-    rewrite_imports=False,
     variables=None,
+    files=None,
+    imports=None,
     show_pinned_source=False,
 ) -> Notebook
 ```
 
-Creates a source-backed notebook from Notebook Kit HTML text. The notebook
-theme comes from the HTML. Each `data-pyobservablejs-key` becomes the public
-cell key.
+Creates a notebook from Notebook Kit HTML text, such as the result of
+[`Notebook.to_html()`](notebook.mdx#notebookto_html). The title and theme come
+from the HTML, and each `data-pyobservablejs-key` attribute becomes a cell key.
 
-```python
-from pathlib import Path
-
-import observablejs as obs
-
-path = Path("notebooks/report.html")
-notebook = obs.Notebook.from_html(
-    path.read_text(encoding="utf-8"),
-    base_path=path.parent,
-    embed_file_attachments=True,
-    rewrite_imports=True,
-)
-```
-
-- `source` is a string containing Notebook Kit HTML.
-- `files` registers explicit attachment URLs, paths, or typed file records.
-- `base_path` resolves relative attachment and module paths.
-- `embed_file_attachments` embeds referenced local files as data URLs.
-- `rewrite_imports` embeds quoted relative JavaScript modules.
-- `variables` sets the initial Python-owned variable mapping.
-- `show_pinned_source` displays source for cells marked as pinned.
+`base_path` is the directory of the source. Setting it embeds local files as
+`from_file` does. Without it, relative references stay as they are.
 
 A cell without an `id` attribute receives the id that Notebook Kit derives from
 its source, so editing one cell keeps the ids of the others.
 
 The constructor raises `TypeError` for an invalid source type or file mapping.
-It raises `ValueError` for malformed notebook metadata, duplicate cell ids or
-keys, unsupported themes, and invalid local import graphs. File reads may raise
-`OSError` or `UnicodeError`.
+It raises `ValueError` for text without a `<notebook>` element, malformed notebook
+metadata, duplicate cell ids or keys, unsupported themes, and circular local
+imports. File reads may raise `OSError` or `UnicodeError`.
 
 ## `Notebook.from_observablehq`
 
@@ -67,6 +79,7 @@ Notebook.from_observablehq(
     *,
     variables=None,
     files=None,
+    imports=None,
     show_pinned_source=False,
     timeout=30,
 ) -> Notebook
@@ -81,7 +94,7 @@ exact revision.
 import observablejs as obs
 
 notebook = obs.Notebook.from_observablehq("@d3/bar-chart", timeout=10)
-notebook.view()
+notebook
 ```
 
 Every imported cell has a public key. Classic node names become keys when
@@ -90,16 +103,14 @@ cells defining several variables. Keys survive HTML export and reimport.
 Use `notebook.cells.keys()` to list them and `notebook.view(key)` to render a
 selection.
 
-`notebook.variables` contains Python overrides and starts empty by default.
-Use `notebook.data.names()` to list notebook-defined variables and
-`notebook.data[name].to_python()` to evaluate and read one through the
-[headless engine](data-access.mdx). `notebook.data[name].cell` returns
-the defining cell, which you can pass directly to `notebook.view()`.
+`list(notebook.data)` lists the variables that the notebook defines, and
+`notebook.data[name].to_python()` reads one through the [headless
+engine](data-access.mdx). Set `notebook.variables[name]` to replace a
+definition with a Python value.
 
-Remote uploaded files become URL-backed attachments. Explicit `files` replace
-records with the same file name. Notebook dependencies are fetched through
-Python when the browser requests them and evaluated in the same Observable
-Runtime. Each dependency retains its own library and attachment scope.
+Uploaded files become attachments with a remote URL. Python fetches imported
+notebooks when a cell needs them, unless `imports` supplies them. Each one keeps
+its own standard library and attachments.
 `timeout=None` disables the constructor fetch timeout.
 
 Invalid specifiers, responses, and document shapes raise `ValueError`,
@@ -115,6 +126,7 @@ Notebook.from_observablehq_document(
     title=None,
     variables=None,
     files=None,
+    imports=None,
     show_pinned_source=False,
 ) -> Notebook
 ```

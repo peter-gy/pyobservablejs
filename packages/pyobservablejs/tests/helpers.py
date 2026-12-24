@@ -9,21 +9,10 @@ import subprocess
 import textwrap
 import urllib.parse
 from collections.abc import Callable, Sequence
-from typing import Any, Protocol
+from typing import Any
 
 import observablejs as obs
 import pytest
-
-
-@dataclasses.dataclass(frozen=True)
-class BrowserGraphCell:
-    key: str
-    id: int | None = None
-    index: int | None = None
-    defines: tuple[str, ...] = ()
-    references: tuple[str, ...] = ()
-    output: str | None = None
-    runtime_outputs: tuple[str, ...] = ()
 
 
 @dataclasses.dataclass(frozen=True)
@@ -40,7 +29,6 @@ ObservableHQResponseInstaller = Callable[
 ]
 ScriptTags = Callable[[str], list[dict[str, Any]]]
 DocumentTitle = Callable[[str], str]
-BrowserGraphSync = Callable[..., None]
 BrowserValueSync = Callable[..., None]
 CommentNodes = Callable[[str], list[str]]
 
@@ -51,28 +39,8 @@ def notebook_session(notebook: obs.Notebook) -> Any:
     return notebook._session or notebook._widget_session()
 
 
-class BrowserGraphCellBuilder(Protocol):
-    def __call__(
-        self,
-        key: str,
-        *,
-        id: int | None = None,
-        index: int | None = None,
-        defines: Sequence[str] = (),
-        references: Sequence[str] = (),
-        output: str | None = None,
-        runtime_outputs: Sequence[str] = (),
-    ) -> BrowserGraphCell: ...
-
-
 def notebook_from_html_path(path: pathlib.Path, **kwargs: Any) -> obs.Notebook:
-    kwargs.setdefault("embed_file_attachments", True)
-    kwargs.setdefault("rewrite_imports", True)
-    return obs.Notebook.from_html(
-        path.read_text(encoding="utf-8"),
-        base_path=path.parent,
-        **kwargs,
-    )
+    return obs.Notebook.from_file(path, **kwargs)
 
 
 def script_by_id(scripts: list[dict[str, Any]], script_id: str) -> dict[str, Any]:

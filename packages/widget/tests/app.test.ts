@@ -216,7 +216,6 @@ describe("widget graph and notebook readback", () => {
 			).toBe(true);
 			expect(snapshots.at(-1)).toMatchObject({
 				pending: false,
-				graph: { cells: [{ index: 0 }, { index: 1 }] },
 				results: { "0": { status: "success" }, "1": { status: "success" } },
 			});
 		} finally {
@@ -276,7 +275,7 @@ describe("widget graph and notebook readback", () => {
 		}
 	});
 
-	test("invalidates stale readback and graph before publishing a changed notebook", async () => {
+	test("invalidates stale readback and inspection before publishing a changed notebook", async () => {
 		let resolveAnswer!: (value: number) => void;
 		let markStaleEvaluationComplete!: () => void;
 		let staleEvaluationStarted = false;

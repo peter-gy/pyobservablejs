@@ -14,8 +14,7 @@ For Jupyter, after display:
 state = await view.ready(timeout=30)
 {
     "input_revision": state.input_revision,
-    "settled_revision": state.settled_revision,
-    "pending": state.pending,
+    "settled": state.settled,
     "results": [
         {
             "key": result.cell.key,
@@ -36,7 +35,7 @@ its dependency failures. It does not execute unrelated, unselected cells.
 | Observation                                    | Interpretation and next action                                                                                                                             |
 | ---------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `input_revision is None`                       | No captured browser evaluation has arrived. Confirm display, correct view, and browser connection.                                                         |
-| `pending` or unequal revisions                 | Work is still evaluating. Inspect current diagnostics, imports, and requests before increasing a timeout.                                                  |
+| `state.settled` is false                       | Work is still evaluating. Inspect current diagnostics, imports, and requests before increasing a timeout.                                                  |
 | `view.diagnostics == ()`                       | No current reported failures. This alone does not prove mounting or completion.                                                                            |
 | `capture_state=False`                          | Preview state remains initial and `ready()` is unavailable. Use diagnostics and explicit reads, or display a separate captured view for a full checkpoint. |
 | A completed checkpoint with successful results | Evaluation passed for this view. Check the data and visual output next.                                                                                    |
@@ -72,7 +71,7 @@ that operation's exception:
 
 ```python
 try:
-    result = await view.data["visible"].to_python(limit=10)
+    result = await view.data["visible"][:10].to_python()
 except obs.errors.ObservableError as error:
     operation_diagnostics = [asdict(diagnostic) for diagnostic in error.diagnostics]
     raise
@@ -104,41 +103,34 @@ the failed check.
 For the starter's `chart` key:
 
 ```python
-print(notebook.cells["chart"].source)
-inspection = view.inspection
-if inspection is not None:
-    chart = inspection.graph.cell("chart")
-    print(chart.defines, chart.references)
-    inputs = [
-        {"from": edge.source.key or edge.source.index, "variable": edge.variable}
-        for edge in inspection.graph.edges
-        if edge.target.index == chart.index
-    ]
-    print(inputs)
+chart = notebook.cells["chart"]
+print(chart.source)
+print(chart.error, chart.defines, chart.references)
+print(chart.upstream())
+print(notebook.graph.external_references)
 ```
 
-`view.inspection` covers the full prepared definition. `view.state.graph` covers
-the evaluated selection and dependency closure. A static analysis error in an
-unselected cell is a separate finding from the displayed chart's execution.
-`graph.external_references` also contains runtime builtins and Python inputs,
-so its entries are not automatically missing variables.
+This is static analysis, so an `error` of a cell outside the view is a separate
+finding from the displayed chart's execution. `external_references` also contains
+builtins and Python inputs. Its entries are not automatically missing variables.
+Without a native wheel, these members are available once a view is displayed.
 
 For imported cells, inspect `[(cell.key, cell.index, cell.mode) for cell in
 notebook.cells]` and use the actual canonical handle. Avoid inventing keys from
 a notebook's serialized id or JavaScript variable name. Prepared cells can
 include helpers, so their indexes need not match original document node indexes.
 
-Inspect relevant `inspection.imports` and `inspection.attachments` when the
-failure concerns loading. Their records identify the referencing cells,
-resolved import targets, file names, URLs, and metadata. A computed dynamic
-import can have `source=None` and `resolved=None`.
+Inspect `cell.imports`, `cell.files`, and `cell.urls` when the failure concerns
+loading. An import record has the specifier and the URL that loads. A computed
+dynamic import has `source=None` and `resolved=None`. A name in `cell.files` that
+is absent from `notebook.files` resolves against the page.
 
 ## 4. Check data before changing chart options
 
 For the starter, `visible` is the transformed table consumed by the chart:
 
 ```python
-sample = await view.data["visible"].to_python(limit=10)
+sample = await view.data["visible"][:10].to_python()
 count = await view.data["rowCount"].to_python()
 print(sample, count)
 ```

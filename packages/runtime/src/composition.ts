@@ -11,7 +11,7 @@ import { createCellStateSync } from "./cell-state";
 import type { NotebookValues } from "./notebook-values";
 import type { AttachmentRegistry } from "./attachments";
 import type { DiagnosticCollector } from "./diagnostics";
-import type { RuntimeValue } from "./values";
+import type { PendingDisplays } from "./displays";
 
 export type RenderSession = {
 	root: HTMLElement;
@@ -23,7 +23,7 @@ export type RenderSession = {
 	values: NotebookValues;
 	attachments: AttachmentRegistry;
 	diagnostics: DiagnosticCollector;
-	onDisplay(value: RuntimeValue): void;
+	displays: PendingDisplays;
 };
 
 type RenderNotebookViewOptions = {
@@ -62,7 +62,7 @@ export function renderNotebookView({
 		viewSync: session.viewSync,
 		values: session.values,
 		diagnostics: session.diagnostics,
-		onDisplay: session.onDisplay,
+		displays: session.displays,
 	};
 	const targets: CellRenderTarget[] = [];
 	for (let index = 0; index < cells.length; index += 1) {

@@ -1,6 +1,6 @@
 ---
 title: Variables and serialization
-description: Mapping-only variable updates, read-only snapshots, and browser value conversion.
+description: Set, replace, and release Python variables, and see how values convert.
 ---
 
 # Variables and serialization
@@ -25,29 +25,40 @@ Invalid or reserved names raise `ValueError`.
 
 ## Write variables
 
+`notebook.variables` is a mutable mapping. Each statement below sends one change:
+
 ```python
-notebook.update_variables({"threshold": 0.8})
-notebook.replace_variables({"rows": rows})
-notebook.reset_variables("threshold")
+notebook.variables["threshold"] = 0.8
+notebook.variables.update(threshold=0.9, rows=rows)
+notebook.variables.update({"threshold": 0.9})
+del notebook.variables["threshold"]
+notebook.variables = {"rows": rows}
 ```
 
-`update_variables(values, /)` merges exactly one mapping.
-`replace_variables(values, /)` replaces the complete mapping sent from Python.
-`reset_variables(*names)` removes selected Python values so the notebook can
-define them again. Keyword updates, pair iterables, and `None` are invalid for
-update and replacement.
+| Operation                      | Effect in the browser and in headless reads                            |
+| ------------------------------ | ---------------------------------------------------------------------- |
+| Item assignment, `update()`    | Sets the names and reruns the cells that read them                     |
+| `del`, `pop()`                 | Returns the name to the cell that defines it and restarts the notebook |
+| Assigning a mapping, `clear()` | Replaces every Python value and restarts the notebook                  |
 
-Sending the same serialized value does not emit a controller `state` event. It
-is also a browser no-op unless the browser has changed a shared input with that
-name. In that case, the update clears the browser-owned value and reapplies the
-Python value. A real change reaches every active view.
+Use one `update()` call for values that belong together, so no cell runs with a
+mixture of old and new values.
 
-## Read controller variables
+Setting an equal value has no effect, except when a browser input has changed a
+shared name. The Python value then replaces the browser value.
 
-`Notebook.variables` is the variable mapping from the latest
-`NotebookState`. It is detached from construction inputs and recursively
-read-only. After serialization, sequences are tuples, nested mappings are
-read-only, byte-like values are bytes, and DataFrame-like inputs are row records.
+## Read variables
+
+Lookup returns a detached, read-only copy in converted form. Sequences become
+tuples, mappings become read-only mappings, bytes-like values become `bytes`, and
+dataframes become row records:
+
+```python
+notebook.variables["rows"]     # (mappingproxy({'x': 1}),)
+```
+
+`notebook.state.variables` is the same content as an immutable snapshot, and the
+`state` trait announces changes:
 
 ```python
 def on_state(change):
@@ -55,9 +66,6 @@ def on_state(change):
 
 notebook.observe(on_state, names="state")
 ```
-
-Mutating the snapshot cannot update the notebook. Use the mutation methods for
-writes.
 
 ## Python to browser conversion
 

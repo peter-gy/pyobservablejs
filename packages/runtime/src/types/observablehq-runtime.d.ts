@@ -35,6 +35,11 @@ declare module "@observablehq/runtime" {
 		rejected?(cause: RuntimeValue, name?: string): void;
 	}
 
+	export class RuntimeError extends Error {
+		constructor(message: string, input?: string);
+		readonly input?: string;
+	}
+
 	export class Runtime {
 		constructor(library?: RuntimeLibrary);
 		_builtin: Module;

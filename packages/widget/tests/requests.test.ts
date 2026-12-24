@@ -194,11 +194,16 @@ test.each(["json", "rows"] as const)("routes and returns exact %s reads", async 
 	controller.abort();
 });
 
-test("returns serialization diagnostics with a lossless read alternative", async () => {
+test("returns serialization diagnostics that name the unreadable part", async () => {
 	const { model, controller } = connect(fixture({ read: async () => result(() => 42) }));
 	request(model, "lossy", { selector: "value", options: { format: "json" } });
 	expect((await waitFor(() => findResponse(model, "lossy"))).content).toMatchObject({
-		error: { name: "TypeError", origin: "widget", phase: "serialization", message: expect.stringContaining("Arrow") },
+		error: {
+			name: "TypeError",
+			origin: "widget",
+			phase: "serialization",
+			message: expect.stringContaining("a function"),
+		},
 	});
 	controller.abort();
 });

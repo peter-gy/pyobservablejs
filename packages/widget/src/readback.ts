@@ -1,13 +1,7 @@
 import { isNumber } from "@pyobservablejs/runtime/values";
 import { errorDetails, type Diagnostic, type NotebookState } from "@pyobservablejs/runtime";
 import { readCaptureState, type AnyWidgetModel, type WidgetModel } from "./model";
-import {
-	createWireBudget,
-	sameWireValue,
-	encodeCellResult,
-	toWireGraph,
-	type WireBudget,
-} from "@pyobservablejs/protocol";
+import { createWireBudget, sameWireValue, encodeCellResult, type WireBudget } from "@pyobservablejs/protocol";
 
 type ReadbackState = NonNullable<WidgetModel["_readback"]>;
 type CellReadback = ReadbackState["results"][string];
@@ -29,8 +23,6 @@ export class ReadbackPublisher {
 	#generation = 0;
 	#closed = false;
 	#cells = new Map<string, CachedCell>();
-	#graph: NotebookState["graph"] = null;
-	#wireGraph: ReadbackState["graph"] = {};
 	#pending: ReadbackState | undefined;
 	#scheduled = false;
 
@@ -62,8 +54,6 @@ export class ReadbackPublisher {
 	start(): (state: NotebookState) => void {
 		const previous = this.#pending ?? this.#model.get("_readback");
 		this.#pending = undefined;
-		this.#graph = null;
-		this.#wireGraph = {};
 		this.#cells.clear();
 		const generation = ++this.#generation;
 		const offset = (this.#inputRevision ?? -1) + 1;
@@ -85,7 +75,6 @@ export class ReadbackPublisher {
 				input_revision: offset,
 				settled_revision: pending ? previous.settled_revision : offset,
 				pending,
-				graph: {},
 				results,
 				errors: [],
 			});
@@ -108,7 +97,6 @@ export class ReadbackPublisher {
 				input_revision: state.inputRevision + offset,
 				settled_revision: state.settledRevision === null ? null : state.settledRevision + offset,
 				pending: state.pending,
-				graph: this.#serializeGraph(state.graph),
 				results,
 				errors: [...state.errors],
 			});
@@ -125,7 +113,6 @@ export class ReadbackPublisher {
 			input_revision: revision,
 			settled_revision: revision,
 			pending: false,
-			graph: {},
 			results: {},
 			errors: [structuredError(cause, "rendering")],
 		});
@@ -148,14 +135,6 @@ export class ReadbackPublisher {
 				this.diagnostics?.fail(cause);
 			}
 		}
-	}
-
-	#serializeGraph(graph: NotebookState["graph"]): ReadbackState["graph"] {
-		if (graph !== this.#graph) {
-			this.#graph = graph;
-			this.#wireGraph = toWireGraph(graph);
-		}
-		return this.#wireGraph;
 	}
 
 	#enqueue(state: ReadbackState): void {

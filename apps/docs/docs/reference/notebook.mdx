@@ -1,12 +1,44 @@
 ---
 title: Notebook
-description: Notebook construction, keyed views, controller state, and mutation methods.
+description: Construction, cells, variables, views, rendering, and lifetime of a notebook.
 ---
 
 # `Notebook`
 
-`Notebook` is a traitlets controller for one notebook definition and the values
-set from Python. It creates renderable views backed by `NotebookView` objects.
+A `Notebook` holds one notebook definition and the values that Python supplies
+to it. It displays itself in marimo and Jupyter, and its members read the parts
+of the notebook and the values that it computes.
+
+```python
+import observablejs as obs
+
+notebook = obs.Notebook(
+    obs.js("const total = d3.sum(rows, (d) => d.amount);", key="total"),
+    obs.md("The total is ${total}.", key="summary"),
+    variables={"rows": [{"amount": 40}, {"amount": 2}]},
+)
+
+notebook                                 # displays every cell
+notebook.data["total"].to_python()       # 42
+notebook.variables["rows"] = [{"amount": 7}]
+```
+
+| Member                                        | Purpose                                                                  |
+| --------------------------------------------- | ------------------------------------------------------------------------ |
+| [`cells`](#notebookcells)                     | Cell handles, selected by key or position                                |
+| [`graph`](values-and-graph.mdx#notebookgraph) | Dependencies between cells                                               |
+| [`data`](data-access.mdx)                     | Values that the notebook computes                                        |
+| [`files`](data-access.mdx#files)              | Registered attachments                                                   |
+| [`variables`](#notebookvariables)             | Python values that the notebook reads, as a mutable mapping              |
+| [`theme`](themes.mdx), `title`                | Theme, which can be assigned, and document title                         |
+| [`state`](#notebookstate)                     | Read-only snapshot trait for reactive frameworks                         |
+| [`view()`](#notebookview)                     | View of the whole notebook or of selected cells                          |
+| [`render_html()`](#notebookrender_html)       | HTML of the evaluated cells                                              |
+| [`render_png()`](#notebookrender_png)         | Image of the evaluated cells                                             |
+| [`with_variables()`](#notebookwith_variables) | Independent copy with other variables                                    |
+| [`to_html()`](#notebookto_html)               | Notebook Kit HTML of the definition                                      |
+| [`close()`](#notebookclose)                   | Ends views and engines                                                   |
+| `runtime_profile`, `source_document`          | Standard library in use and the ObservableHQ document, when there is one |
 
 ## Constructor
 
@@ -15,110 +47,171 @@ Notebook(
     *cells,
     title="Untitled",
     theme="air",
-    files=None,
-    base_path=None,
     variables=None,
+    files=None,
+    imports=None,
+    base_path=None,
     show_pinned_source=False,
 )
 ```
 
-```python
-import observablejs as obs
+| Argument             | Contract                                                                                                    |
+| -------------------- | ----------------------------------------------------------------------------------------------------------- |
+| `*cells`             | `Cell` objects from the [cell helpers](cell-helpers.mdx) or direct `Cell` construction                      |
+| `title`              | Notebook Kit document title                                                                                 |
+| `theme`              | Theme name, or a light and dark pair                                                                        |
+| `variables`          | Python values by JavaScript name                                                                            |
+| `files`              | Attachment names mapped to URLs, paths, or [file records](file-attachments.mdx#accepted-files-values)       |
+| `imports`            | Notebooks by the specifier that a cell imports. See [Supply imported notebooks](#supply-imported-notebooks) |
+| `base_path`          | Directory that resolves relative paths in `files`                                                           |
+| `show_pinned_source` | Shows the source of pinned cells                                                                            |
 
-notebook = obs.Notebook(
-    obs.md("# Summary", key="title"),
-    obs.ojs("answer = 40 + 2", key="answer"),
-    variables={"precision": 2},
+Invalid cell types, mappings, and values that cannot be serialized raise
+`TypeError`. Duplicate cell ids or keys, invalid variable names, and unknown
+themes raise `ValueError`. Reading a local file can raise `OSError`.
+
+[Source constructors](source-constructors.mdx) cover `from_file`, `from_html`,
+`from_observablehq`, and `from_observablehq_document`.
+
+### Supply imported notebooks
+
+A cell can import definitions from another notebook. `imports` provides that
+notebook from Python, for views, headless reads, and rendering:
+
+```python
+rates = obs.Notebook(obs.js("const vat = 0.2;", key="vat"))
+prices = obs.Notebook(
+    obs.js(
+        """
+        import {vat} from "observable:@shop/rates";
+        const gross = 100 * (1 + vat);
+        """,
+        key="gross",
+    ),
+    imports={"@shop/rates": rates},
 )
+prices.data["gross"].to_python()  # 120
 ```
 
-| Argument             | Contract                                                              |
-| -------------------- | --------------------------------------------------------------------- |
-| `*cells`             | `Cell` objects from the public helpers or direct `Cell` construction. |
-| `title`              | Notebook Kit document title.                                          |
-| `theme`              | Theme name or typed light and dark theme pair.                        |
-| `files`              | Mapping of attachment names to URLs, paths, or typed file records.    |
-| `base_path`          | Base directory for relative paths in `files`.                         |
-| `variables`          | Initial mapping of Python-owned Observable variables.                 |
-| `show_pinned_source` | Shows source for selected cells marked as pinned.                     |
-
-Invalid cell types, mappings, or serializable values raise `TypeError`.
-Duplicate cell ids or keys, invalid variable names, and unsupported themes
-raise `ValueError`. Local attachment access may raise `OSError`.
-
-## `Notebook.view(*selectors, **options)`
-
-Returns a new renderable view. With no selectors, it renders every cell. In a
-running marimo notebook, the return value is a marimo UI element that proxies
-its `NotebookView`.
-
-```python
-import observablejs as obs
-
-answer = obs.ojs("answer = 40 + 2", key="answer")
-double = obs.ojs("double = answer * 2", key="double")
-notebook = obs.Notebook(answer, double)
-
-full_view = notebook.view()
-answer_view = notebook.view("answer")
-mixed_view = notebook.view(double, notebook.cells["answer"])
-preview = notebook.view(capture_state=False)
-```
-
-Each positional selector is one of:
-
-- a string public cell key
-- an authored `Cell` with a key
-- a `NotebookCell` owned by this notebook
-
-Each selector resolves to one cell, then cells render in notebook order.
-Unknown keys raise `KeyError`. Authored `Cell` selectors need a key, and
-`NotebookCell` selectors must belong to the notebook. Duplicate selections and
-foreign handles raise `ValueError`. Invalid selector types raise `TypeError`.
-
-Every view has its own browser run and `state` snapshot. Views from the same
-notebook receive the same Python variables and supported browser input values.
-
-`options` is typed as `NotebookViewOptions`. `capture_state` controls whether
-browser evaluation updates `NotebookView.state` and defaults to `True`. Set it
-to `False` when the rendered output is all you need and Python will not read
-its state. The view remains interactive and `state` stays at its initial value.
-
-Unknown options and non-boolean `capture_state` values raise `TypeError`. See
-[Skip Python state
-capture](../guide/display/notebooks.mdx#skip-python-state-capture) for performance
-guidance.
+The key is the specifier in the `import` statement, with or without
+`observable:`. A key without a version also serves versioned imports of the same
+notebook. A supplied notebook contributes its cells, attachments, and its own
+`imports`. Its Python variables stay behind, so define shared values in a cell.
+Other specifiers load from ObservableHQ.
 
 ## `Notebook.cells`
 
-An ordered collection of canonical cell handles. String indexing selects public
-keys and integer indexing selects notebook positions. Iteration follows notebook
-order, including anonymous cells.
+An ordered collection of [`NotebookCell`](notebook-view-and-cell.mdx#notebookcell)
+handles. Strings select a public key, integers a position, and slices a tuple of
+handles.
 
 ```python
-answer = notebook.cells["answer"]
-first = notebook.cells[0]
-keys = notebook.cells.keys()
+notebook.cells["total"]
+notebook.cells[0]
+notebook.cells.keys()     # ("total", "summary")
 ```
 
-Unknown or ambiguous keys raise `KeyError`. Notebook Kit `id` is serialization
-metadata. Pass a cell handle or key to `view()` when selecting cells.
+An unknown key raises `KeyError` and names the closest match.
 
-## Data and files
+## `Notebook.variables`
 
-`notebook.files[name]` exposes attachment metadata and synchronous file loading.
-`notebook.data[name]` reads computed values through the headless engine.
-`notebook.graph` provides static dependencies and imports. See the
-[data namespace reference](data-access.mdx).
+A mutable mapping of the Python values that the notebook reads.
 
-`notebook.with_variables(**variables)` returns an independent notebook with merged
-Python bindings. It preserves source, attachments, theme, and original source
-records. Use a context manager or `close()` for its execution lifetime.
+```python
+notebook.variables["threshold"] = 0.8
+notebook.variables.update(threshold=0.9, rows=rows)
+del notebook.variables["threshold"]
+notebook.variables = {"rows": rows}
+```
 
-## Controller state
+Each statement sends one change to every open view and to later headless reads.
+Deleting a name returns it to the cell that defines it. Assigning a mapping
+replaces every value. See [Variables and
+serialization](variables-and-serialization.mdx) for names, conversion, and the
+interaction with browser inputs.
 
-`Notebook.state` is a separate, deeply read-only `NotebookState` snapshot. It
-contains `variables`, `attachments`, and `theme`.
+## `Notebook.view`
+
+```python
+Notebook.view(*selectors, capture_state=True) -> NotebookView
+```
+
+Returns a new [view](notebook-view-and-cell.mdx#notebookview) of the selected
+cells, or of every cell. Cells that the selection depends on are evaluated
+without being shown.
+
+```python
+notebook.view("summary")
+notebook.view(notebook.cells[0], "summary")
+notebook.view("summary", capture_state=False)
+```
+
+A selector is a cell key, a keyed `Cell` object that the notebook was built
+from, or a handle from `notebook.cells`. Cells render in notebook order. In a
+running marimo notebook the result is a marimo UI element that wraps the view.
+
+`capture_state=False` skips sending evaluated values to Python, so `view.state`
+stays empty. The view remains interactive, and `view.data` still reads values.
+See [Skip Python state
+capture](../guide/display/notebooks.mdx#skip-python-state-capture).
+
+Unknown keys raise `KeyError`. Repeated cells and handles from another notebook
+raise `ValueError`. Other selector types raise `TypeError`.
+
+Displaying `notebook` itself creates `notebook.view()` for that output. Keep a
+view in a variable to read its state.
+
+## `Notebook.render_html`
+
+```python
+Notebook.render_html(
+    *selectors, engine="embedded", network=True, timeout=30
+) -> str
+```
+
+Evaluates the selected cells, or every cell, and returns what they display as
+static markup. Selectors match `view()`.
+
+```python
+page = notebook.render_html("summary")
+```
+
+The result holds the displayed elements in notebook order. It excludes the
+notebook's stylesheet and scripts, so inputs in it have no effect.
+`engine="chromium"` evaluates in headless Chromium, for cells that measure layout,
+draw on a canvas, or query DuckDB. Failed cells raise
+[`obs.errors.NotebookError`](errors.mdx). See [Run notebooks from
+Python](../guide/server.mdx#render-html-and-images).
+
+## `Notebook.render_png`
+
+```python
+Notebook.render_png(*selectors, scale=1.0, network=True, timeout=30) -> bytes
+```
+
+Evaluates the selected cells, or every cell, in headless Chromium and returns a
+PNG image. `scale` is the number of image pixels for each CSS pixel. It needs the
+[`chromium` extra](../guide/server.mdx#chromium).
+
+## `Notebook.with_variables`
+
+```python
+Notebook.with_variables(values=None, /, **variables) -> Notebook
+```
+
+Returns an independent notebook with these variables added to the current ones.
+Source, attachments, imports, and theme carry over.
+
+```python
+with notebook.with_variables(rows=[{"amount": 1}]) as scenario:
+    scenario.data["total"].to_python()
+```
+
+## `Notebook.state`
+
+A read-only `NotebookState` snapshot with `variables`, `files`, and `theme`.
+It is a [traitlets](https://traitlets.readthedocs.io/) trait, so frameworks can
+observe it:
 
 ```python
 def on_state(change):
@@ -127,56 +220,19 @@ def on_state(change):
 notebook.observe(on_state, names="state")
 ```
 
-`Notebook.variables` and `Notebook.theme` read from the
-latest snapshot. Changing an object passed during construction does not change
-the notebook. Snapshot values cannot be edited. Use the variable methods or
-assign `notebook.theme` for changes. Each real change publishes one `state`
-event. Sending the same serialized value publishes none.
+Each effective change publishes one event. Setting an equal value publishes none.
+`notebook.theme` is assignable for notebooks written in Python. A notebook loaded
+from HTML or ObservableHQ takes its theme from the source, and assigning another
+one raises `traitlets.TraitError`.
 
-An unchanged variable update can still clear a browser-owned input with the
-same name and reapply the Python value. The controller snapshot stays the same.
+## `Notebook.to_html`
 
-Source-backed notebooks read their theme from source HTML. Assigning a theme
-to one raises `traitlets.TraitError`.
+Returns the definition as Notebook Kit HTML, which `Notebook.from_html` reads
+back. Cell keys use the `data-pyobservablejs-key` attribute. Variables,
+attachments, and supplied imports stay in Python.
 
-## Variable mutation
+## `Notebook.close`
 
-### `Notebook.update_variables(values, /)`
-
-Merges exactly one `Mapping[str, object]` into the Python-owned environment.
-
-```python
-notebook.update_variables({"threshold": 0.8})
-```
-
-### `Notebook.replace_variables(values, /)`
-
-Replaces the environment with exactly one mapping. Omitted names return to
-their notebook-defined values.
-
-```python
-notebook.replace_variables({"rows": [{"x": 1}, {"x": 2}]})
-```
-
-### `Notebook.reset_variables(*names)`
-
-Releases the listed Python-owned names. Unknown names and an empty call are
-no-ops.
-
-All three methods return `None`. Invalid or reserved variable names raise
-`ValueError`. Non-mapping update and replacement arguments or unsupported
-values raise `TypeError`.
-
-## `Notebook.to_notebook_html()`
-
-Returns the definition as Notebook Kit HTML. Public cell keys use the
-`data-pyobservablejs-key` script attribute. Controller variables remain
-session state.
-
-## `Notebook.close()`
-
-Closes the shared session and every live view. Repeated calls are no-ops.
-Creating a view or mutating a closed notebook raises `RuntimeError`.
-
-See [Source constructors](source-constructors.mdx) for `from_html`,
-`from_observablehq`, and `from_observablehq_document`.
+Closes every view and stops the engines. A notebook is also a context manager
+that closes on exit. Later views, reads, and variable changes raise
+`RuntimeError`. Repeated calls have no effect.

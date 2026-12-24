@@ -1,6 +1,6 @@
 ---
 title: Quickstart
-description: Render a keyed notebook, update a variable, and read structured results.
+description: Display a notebook, change a variable from Python, and read a value back.
 ---
 
 # Quickstart
@@ -106,44 +106,39 @@ the JavaScript value defined by that cell.
 
 ## Update the browser from Python
 
-`Notebook.update_variables` accepts one mapping. Every mounted view from this
-notebook receives the update.
+Assign a name in `notebook.variables` to change its value in every open view:
 
 ```python
-notebook.update_variables({"threshold": 0.8})
+notebook.variables["threshold"] = 0.8
 ```
 
 Run the update in another cell. The slider moves to `0.8`, and the readout
 shows `1.6`.
 
-## Read a settled result
+## Read a value back
 
-`NotebookView.state` is one consistent, read-only snapshot. Read a result after
-the current input revision finishes. In marimo, run this in another cell.
-The `view.value` reference makes that cell rerun when the view synchronizes.
-In Jupyter, omit that line and run the reading cell after the view renders.
+`view.state.values` holds the values that the browser has evaluated. In marimo,
+run this in another cell. The `view.value` line makes that cell rerun when the
+view changes. In Jupyter, omit that line and run the cell after the view renders.
 
 ```python
 view.value  # marimo subscription
-state = view.state
-
-if state.errors:
-    print(state.errors)
-elif (
-    not state.pending
-    and state.input_revision is not None
-    and state.settled_revision == state.input_revision
-):
-    result_state = state.result("result")
-    if result_state.status == "success":
-        print(result_state.values["doubled"])
-    else:
-        print(result_state.errors)
+view.state.values.get("doubled")
 ```
 
 The value is `1.6` after the Python update. Browser interaction changes it
-again. [Read browser results](connect/browser-results.mdx) covers observing
-updates and handling errors.
+again.
+
+## Evaluate without a browser
+
+`notebook.data` evaluates cells inside Python, so scripts and tests can read the
+same value:
+
+```python
+notebook.data["doubled"].to_python()  # 1.6
+```
+
+See [Headless Python](server.mdx) for dataframes, HTML, and images.
 
 Continue with [How pyobservablejs works](how-it-works.mdx), [Author notebook
 cells](create/cells.mdx), [Select cells](display/cells.mdx), or [Read browser

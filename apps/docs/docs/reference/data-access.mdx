@@ -1,209 +1,211 @@
 ---
-title: Data namespaces
-description: Inspect cells and sources, discover datasets, and load Python values or dataframes.
+title: Data and files
+description: Read computed values and attachments as Python objects or dataframes.
 ---
 
-# Data namespaces
+# Data and files
 
-`cells`, `files`, `data`, and `graph` group the notebook's inspection and data operations.
-Conversions return Python objects directly.
-
-```python
-notebook.cells["result"].source
-notebook.files["sales.csv"].url
-notebook.data["sales"].to_polars()
-notebook.graph.upstream("result")
-```
-
-`notebook.data` and `notebook.graph` use the [headless engine](../guide/server.mdx)
-of the native wheels. Files, cell handles, and live widget reads work with every
-wheel. A widget read uses the specific view's browser:
+`notebook.data` maps variable names to references. A reference evaluates the
+cells that it needs when a conversion reads it.
 
 ```python
-frame = await view.data["sales"].to_polars()
-raw = await view.files["sales.csv"].read_bytes()
-graph = await view.graph.snapshot()
-```
+import observablejs as obs
 
-## Cells and variables
-
-`notebook.cells[key]` selects a canonical cell by public key. Integer indexing
-and iteration follow notebook order. `cells.keys()` lists authored keys.
-`cell.source`, `mode`, `id`, `index`, `hidden`, and `pinned` describe its definition.
-
-Data names identify JavaScript variables, independently of cell keys:
-
-```python
-cell = notebook.cells["calculation"]
-total = notebook.data["total"].to_python()
-local_total = cell.data["total"].to_python()
-```
-
-`notebook.data.names()` analyzes declarations without evaluating cells or fetching
-imports. `await view.data.names()` obtains the displayed view's static analysis.
-Looking up a notebook data reference validates its name through static analysis.
-Printing references does not evaluate values or download files.
-
-## Data references
-
-| Operation               | Result                                                                    |
-| ----------------------- | ------------------------------------------------------------------------- |
-| `reference.to_python()` | Detached Python scalar, list, dictionary, bytes, or other supported value |
-| `reference.to_polars()` | `polars.DataFrame`                                                        |
-| `reference.to_pandas()` | `pandas.DataFrame`                                                        |
-| `reference.to_arrow()`  | `pyarrow.Table`                                                           |
-| `reference.describe()`  | `DataDescription` with kind, schema, row count, and inference metadata    |
-
-Headless methods are synchronous. The same methods on `view.data[name]` are
-awaitable. Each conversion waits for its requested value. It does not require a
-separate readiness call.
-
-Install the target library to use its converter. Polars reads Arrow IPC directly
-and does not require pandas or PyArrow. Pandas conversion uses PyArrow-backed nullable columns, preserving missing
-values and large integers. Install both pandas and PyArrow for `to_pandas()`.
-
-```python
-frame = notebook.data["sales"].to_polars(
-    columns=["year", "amount"], offset=0, limit=1000
+notebook = obs.Notebook(
+    obs.js(
+        """
+        const sales = [
+          {year: 2025, region: "North", amount: 40},
+          {year: 2026, region: "North", amount: 58}
+        ];
+        const report = {rows: sales, limits: {year: [2025, 2026]}};
+        """,
+        key="sales",
+    ),
+    obs.js("d3.max(sales, (d) => d.amount)", key="peak"),
 )
+
+notebook.data["sales"].to_polars()
+notebook.data["sales"].select("year", "amount")[:1000].to_pandas()
+notebook.data["report"]["limits"]["year"][0].to_python()   # 2025
+notebook.cells["peak"].data.to_python()                    # 58
+list(notebook.data)                                        # ["sales", "report"]
 ```
 
-Converters accept `columns`, `offset`, `limit`, `path`, and `timeout=30`.
-Projection and row ranges apply before transfer. `path` selects stored nested
-properties before conversion. Methods fail when the requested representation
-cannot preserve the value. JavaScript functions and DOM objects require an
-appropriate computed value or a [rendered artifact](../guide/server.mdx#chromium).
+Evaluation runs in the [headless engine](../guide/server.mdx) of the native
+wheels. [Views](#read-from-a-view) and [files](#files) work with every wheel.
 
-`to_python()` keeps primitive arrays as lists and table values as records. Python
-results are detached from the runtime and can be mutated locally. Dates, large
-integers, and non-finite numbers follow the
-[value conversion contract](variables-and-serialization.mdx).
+## Select a value
 
-## Descriptions and sources
+| Expression                   | Selects                                                   |
+| ---------------------------- | --------------------------------------------------------- |
+| `notebook.data["name"]`      | A variable that one cell defines                          |
+| `notebook.data[cell]`        | The value of a cell handle, also available as `cell.data` |
+| `reference["key"]`           | A property of an object, or a column of one row           |
+| `reference[0]`               | An array item or a row                                    |
+| `reference[10:20]`           | A range of rows or items                                  |
+| `reference.select("a", "b")` | Columns of a dataset, in this order                       |
+
+References are immutable, and each step returns another one. The browser or
+engine applies the selection before any data moves to Python. Rows and columns
+come last, so index into nested values first. Row ranges take non-negative
+bounds and no step.
+
+`notebook.data` is a mapping, so `in`, iteration, and `keys()` list the variables
+from static analysis without evaluating a cell. An unknown name raises
+`KeyError`. A Python-owned name points to `notebook.variables`, and a cell key
+points to `notebook.cells`.
+
+## Convert a value
+
+| Method        | Result                                                                       |
+| ------------- | ---------------------------------------------------------------------------- |
+| `to_python()` | Scalar, list, dictionary, or bytes                                           |
+| `to_polars()` | [`polars.DataFrame`](https://docs.pola.rs/)                                  |
+| `to_pandas()` | [`pandas.DataFrame`](https://pandas.pydata.org/) with PyArrow-backed columns |
+| `to_arrow()`  | [`pyarrow.Table`](https://arrow.apache.org/docs/python/)                     |
+| `describe()`  | [`DataDescription`](#describe-a-value), without transferring the value       |
+
+Every method takes `timeout=30`, in seconds, and `None` waits without a limit. A
+timeout stops the engine, which the next read starts again. Install the library
+that a conversion returns. `to_pandas()` needs both pandas and PyArrow.
+
+Results are detached, so changing them has no effect on the notebook. Dates,
+large integers, and non-finite numbers follow the [conversion
+table](variables-and-serialization.mdx#browser-result-conversion). Dataframe
+conversions keep missing values, 64-bit integers, and nested fields. Columns that
+mix incompatible types raise an error, and `to_python()` reads them.
+
+Functions and rendered elements have no Python value. Read an element with
+[`notebook.render_html()`](notebook.mdx#notebookrender_html).
+
+### Describe a value
+
+```python
+description = notebook.data["sales"].describe()
+description.row_count             # 2
+dict(description.schema)          # {"year": "number", ...}
+description.columns[0].nullable   # False
+```
+
+`schema_source` is `"native"` for declared column types, such as those of an
+Arrow table, and `"sampled"` for types inferred from `sampled_rows` rows. Values
+that are not datasets report their JavaScript `kind` and no columns.
+
+### Trace a value
+
+`cell` is the cell that defines the value. `sources` lists the attachments and
+literal URLs that this cell and its dependencies name:
 
 ```python
 reference = notebook.data["sales"]
-print(reference.cell)
-print(reference.sources)
-description = reference.describe()
-print(description.schema, description.row_count)
+reference.cell      # NotebookCell('sales', mode='js')
+reference.sources   # DataSource records with kind, name, and url
 ```
 
-`DataDescription` includes `kind`, `schema`, `row_count`, `schema_source`, and
-`sampled_rows`. Schemas map column names to native or inferred type descriptions.
-`schema_source="native"` identifies declared schema metadata. `"sampled"`
-identifies inference from a bounded sample. Scalar values have no table schema
-or row count.
+Sources come from the source text. URLs built at run time and requests made by
+imported notebooks are absent.
 
-`sources` reports known attachment references and literal `fetch()` or D3 loader
-URLs from the producing cell and its dependencies. Each source records `kind`,
-`name`, `url`, and `provenance="static"`. These are source references, not proof
-of observed network traffic. Dynamic URLs and imported notebooks can have
-additional sources. Async references have `cell=None` and `sources=None` until
-analysis is available.
+## Discover datasets
 
-A derived dataset can combine several sources. Its data reference has no singular
-URL. A file reference's `url` describes the original attachment.
-
-## Discovery
+`discover()` evaluates the selected cells, or every cell, and lists the datasets
+among their values:
 
 ```python
 catalog = notebook.data.discover()
-for dataset in catalog.datasets:
-    print(dataset.name, dataset.describe())
-frame = catalog.datasets["sales"].to_polars()
+catalog.datasets.keys()                    # ("sales",)
+catalog.datasets["sales"].to_polars()
+catalog.errors                             # diagnostics of failed cells
 ```
 
-Discovery evaluates the requested cells and dependencies, or the full notebook
-when no selectors are supplied. It returns recognized datasets and diagnostics.
-An unrelated cell failure does not discard available datasets. `catalog.pending`
-marks incomplete evaluation. A synchronous infinite loop still raises a timeout
-and closes its execution.
+A failed cell adds to `errors` and leaves the other datasets readable.
+`catalog.pending` reports cells that were unfinished at the timeout.
+`catalog.datasets` takes names and positions, and a position reaches datasets
+without a name.
 
-`catalog.datasets` supports names, integer positions, and iteration. Duplicate
-names require positional selection. References pin the discovered runtime and
-value revision. A changed value or replaced runtime raises a stale-read error.
-Look up a new reference when the latest value is intended.
+These references are pinned to the value that was discovered. When it has changed,
+a read raises an error that calls the reference stale. Use `notebook.data[name]`
+for the latest value.
 
-For a widget, discovery uses the view's evaluated selection:
+## Choose an engine
 
 ```python
-catalog = await view.data.discover()
-frame = await catalog.datasets["sales"].to_polars()
+offline = notebook.data.using(network=False)
+browser = notebook.data.using(engine="chromium")
 ```
 
-Discovery and full reads work with `capture_state=False`.
+`using()` returns the same mapping under another [engine or network
+policy](../guide/server.mdx#network-access). Each configuration keeps one engine,
+and repeated calls reuse it.
+
+## Read without blocking
+
+`aio` provides the same references with awaitable conversions:
+
+```python
+frame = await notebook.data.aio["sales"].to_polars()
+catalog = await notebook.data.aio.discover()
+raw = await notebook.files.aio["sales.csv"].read_bytes()
+```
+
+Cancelling an engine read stops the engine.
+
+## Read from a view
+
+`view.data` and `view.files` have awaitable conversions that read from the
+browser output, including the current values of its inputs:
+
+```python
+view = notebook.view("peak")
+view                                                       # display it first
+frame = await view.data["sales"].select("amount").to_polars()
+raw = await view.files["sales.csv"].read_bytes()
+```
+
+Reads cover the displayed cells and the cells that they depend on. They work with
+`capture_state=False` and wait for a displayed view to start. `list(view.data)`
+is empty until then.
+
+Await these reads in a later Jupyter cell than the one that displays the view.
+In marimo, run them in a background task as described in [Inspect
+notebooks](../guide/connect/inspect-notebooks.mdx).
 
 ## Files
 
+`notebook.files` maps the names of [registered
+attachments](file-attachments.mdx) to file references. They need no engine.
+
 ```python
-names = tuple(notebook.files)
+notebook = obs.Notebook(
+    files={"sales.csv": "data/sales.csv", "config.json": "data/config.json"}
+)
 file = notebook.files["sales.csv"]
-print(file.url, file.mime_type, file.size)
-raw = file.read_bytes()
-frame = file.to_polars()
-legacy = notebook.files["legacy.csv"].to_polars(encoding="mac_roman")
-config = notebook.files["config.json"].to_python()
+file.url, file.mime_type, file.size
+file.read_bytes()
+file.to_polars()
+notebook.files["config.json"].to_python()
 ```
 
-`notebook.files` and `view.files` are mappings. Iterate over them or call
-`.keys()` to list attachment names. Their representations include the available
-names.
+`to_python()`, `to_polars()`, `to_pandas()`, and `to_arrow()` detect the format
+from the name, media type, and content. For an ambiguous file pass
+`format="csv"`, `"tsv"`, `"json"`, `"ndjson"`, `"arrow"`, `"parquet"`, or
+`"text"`. Text formats are read as UTF-8. Pass `encoding="mac_roman"`, or another
+Python codec name, for other files.
 
-Files expose `read_bytes()`, `to_python()`, `to_polars()`, `to_pandas()`, and
-`to_arrow()`. Format inference uses filename, declared content type, and content
-signatures. For an ambiguous file, pass `format="csv"`, `"tsv"`, `"json"`,
-`"ndjson"`, `"arrow"`, `"parquet"`, or `"text"`. Text is not tabular.
-Converters assume UTF-8 for text formats. Pass a Python codec name through
-`encoding=`, such as `encoding="mac_roman"`, when the attachment uses another
-encoding. If format inference is also ambiguous, pass both `format=` and
-`encoding=`. Binary Arrow and Parquet formats do not accept `encoding=`.
+A JSON object becomes one row, an array of objects becomes rows, and an array of
+scalars becomes a `value` column. CSV types are inferred from every row, and text
+such as `NA` stays text. `to_python()` keeps CSV fields as strings. Duplicate CSV
+headers and JSON columns that mix types raise an error instead of losing data.
 
-JSON objects become one dataframe row with nested fields preserved. Arrays of
-objects become rows, and scalar arrays become a `value` column. `to_python()`
-retains the original JSON structure. CSV dataframe readers inspect all rows for
-type inference. Text such as `NA` remains text rather than becoming a missing
-value. `to_python()` preserves CSV fields as strings.
-
-Computed fields added to query rows remain accessible even if the notebook
-retains older schema metadata. Table columns are enumerable string properties.
-Symbol properties used by visualization libraries for bookkeeping are not
-columns. Callables and incompatible mixed column types still require an explicit
-projection or access as a Python structure when representable.
-Duplicate CSV headers are rejected before a column can be lost. Mixed JSON
-column types fail explicitly rather than coercing numbers to strings. The
-original structure remains available through `to_python()` for JSON, and
-`read_bytes()` always provides the file contents.
-
-Advanced parser options belong to the target library:
+For other parser options, pass `file.read_bytes()` to the library:
 
 ```python
 from io import BytesIO
 import polars as pl
 
-frame = pl.read_csv(BytesIO(file.read_bytes()), schema_overrides={"id": pl.String})
+pl.read_csv(BytesIO(file.read_bytes()), schema_overrides={"id": pl.String})
 ```
 
-Notebook file reads use Python I/O. `await view.files[name].read_bytes()` uses
-the originating browser, including its URL resolution and credentials. A
-statically referenced file with an unresolved URL must be read through that view.
-
-## Async access and live snapshots
-
-Headless and Python file reads have explicit async accessors:
-
-```python
-frame = await notebook.data.aio["sales"].to_polars()
-raw = await notebook.files.aio["sales.csv"].read_bytes()
-```
-
-Headless requests support cancellation. File I/O runs on a worker thread, bounded
-by its socket timeout. The synchronous methods remain the default.
-
-For reactive applications, the readonly `view.inspection`, `view.datasets`, and
-`view.diagnostics` traits publish browser metadata independently of preview
-capture. Observe them with traitlets. Use the namespaces for materialization.
-
-Jupyter supports awaited view reads in a cell after display. In marimo, schedule
-the read in a background task so the executing cell can finish and process the
-browser response. See the [inspection guide](../guide/connect/inspect-notebooks.mdx).
+`cell.files` lists the names that a cell opens, including names that are not
+registered. `view.files[name]` reads any of them through the browser, with the
+page's URL resolution and credentials.

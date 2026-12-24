@@ -43,7 +43,8 @@ Start with the public notebook API:
         obs.ojs("answer = 40 + 2", key="answer"),
         obs.js('md`The answer is **${{answer}}**.`', key="summary"),
     )
-    view = notebook.view()
+    notebook                               # displays the cells
+    notebook.data["answer"].to_python()    # 42
 
 The installed Agent Plugin carries the complete workflow and resources that
 match this package version:

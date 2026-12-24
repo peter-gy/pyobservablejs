@@ -34,7 +34,7 @@ view.
 | Notebook Kit HTML                                                                | Notebook Kit             |
 | Observable model with `stdlib: "1"` or classic nodes with no library declaration | Observable               |
 | Observable model with `stdlib: "2"` or native cells with no library declaration  | Notebook Kit             |
-| HTML serialized by `to_notebook_html()`                                          | Preserved source profile |
+| HTML serialized by `to_html()`                                                   | Preserved source profile |
 
 The Notebook Kit profile uses the builtins exported by Notebook Kit. The
 Observable profile uses the [classic Observable standard
@@ -92,9 +92,8 @@ datasets, and `npm:` specifiers from [esm.sh](https://esm.sh/), a package delive
 network, at render time. The Observable profile loads its libraries and
 `require()` packages from [jsDelivr](https://www.jsdelivr.com/). The page's [content security policy](https://developer.mozilla.org/en-US/docs/Web/HTTP/Guides/CSP),
 which limits browser scripts and network requests, must permit
-every package, data, and module origin used by its cells. To carry local source
-and data with a widget, embed modules with `rewrite_imports=True` and
-data with `embed_file_attachments=True`. Library and dataset builtins can still
+every package, data, and module origin used by its cells. `Notebook.from_file`
+embeds the local modules and data of an HTML notebook. Library and dataset builtins can still
 fetch remote resources. See [Add files and local
 modules](../create/files-and-modules.mdx).
 

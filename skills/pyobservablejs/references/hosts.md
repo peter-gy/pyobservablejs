@@ -27,9 +27,9 @@ and repeat discovery. Restart a kernel that has already imported an older
 version. Use installed `help()` and skill resources before assuming the website
 matches a development checkout or an older environment.
 
-A browser-backed host is required for evaluation. Plain Python can construct
-and serialize notebooks and inspect their prepared cell handles. Browser
-results, imports, plots, and requests require a mounted view. Remote modules and
+Plain Python can construct notebooks, analyze them, read their values, and render
+HTML with a native wheel. `view.state`, `view.data`, and interactive output need a
+displayed view. Remote modules and
 attachments are subject to browser networking and the host's
 [Content Security Policy](https://developer.mozilla.org/en-US/docs/Web/HTTP/Guides/CSP),
 which controls allowed resource origins and JavaScript execution.
@@ -145,7 +145,7 @@ get_data, set_data = mo.state(None)
 
 async def load_rows():
     try:
-        set_data(await view.data["visible"].to_python(limit=10))
+        set_data(await view.data["visible"][:10].to_python())
     except Exception as error:
         set_data(error)
 

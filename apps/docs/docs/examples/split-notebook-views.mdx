@@ -132,7 +132,7 @@ summary_view = notebook.view("summary")
 ```
 
 ```python
-notebook.update_variables({"minMass": mass_slider.value})
+notebook.variables["minMass"] = mass_slider.value
 mo.vstack(
     [
         mass_slider,
@@ -142,7 +142,7 @@ mo.vstack(
 ```
 
 ```python marimo echo=false server-output=false
-notebook.update_variables({"minMass": mass_slider.value})
+notebook.variables["minMass"] = mass_slider.value
 mo.vstack(
     [
         mass_slider,
@@ -156,8 +156,8 @@ mo.vstack(
 - **Focused views carry their dependencies.** Each view selects one cell.
   The hidden `heavy_penguins` cell evaluates inside both runtimes because
   the selected cells depend on it.
-- **One session update reaches every view.** The final cell calls
-  `update_variables` once. Both views receive the new `minMass` and run their
+- **One assignment reaches every view.** The final cell sets
+  `notebook.variables["minMass"]` once. Both views receive the new `minMass` and run their
   cells again.
 - **Each view has its own state.** `chart_view.state` and `summary_view.state`
   update independently.

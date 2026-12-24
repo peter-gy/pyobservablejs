@@ -128,8 +128,8 @@ full_view
 
 ## Update or scale the data path
 
-- Update the records after render with
-  `notebook.update_variables({"speciesStats": ...})`. The chart recomputes while
+- Assign `notebook.variables["speciesStats"]` to update the records after
+  render. The chart recomputes while
   the input keeps its selection. See [Python to
   Observable](../guide/connect/python-values.mdx).
 - For large tables, register a file with

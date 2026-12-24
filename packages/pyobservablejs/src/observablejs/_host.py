@@ -254,8 +254,9 @@ class EmbeddedEngine(EngineHost):
             from ._engine import Engine
         except ImportError as cause:
             raise ImportError(
-                "Headless evaluation needs the native pyobservablejs wheel for this "
-                "platform. Notebook views and NotebookView.data work with every wheel."
+                "Static analysis and headless evaluation need the native pyobservablejs "
+                "wheel for this platform. Notebook views, view.graph, and view.data "
+                "work with every wheel."
             ) from cause
         try:
             self._engine = Engine(network=network, cache_dir=str(module_cache_dir()))

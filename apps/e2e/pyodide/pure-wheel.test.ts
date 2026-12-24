@@ -30,7 +30,7 @@ except ImportError as error:
 	assert.deepEqual(result.toJs(), [
 		"NotebookView",
 		"answer",
-		"Headless evaluation needs the native pyobservablejs wheel for this platform. " +
-			"Notebook views and NotebookView.data work with every wheel.",
+		"Static analysis and headless evaluation need the native pyobservablejs wheel for this platform. " +
+			"Notebook views, view.graph, and view.data work with every wheel.",
 	]);
 });

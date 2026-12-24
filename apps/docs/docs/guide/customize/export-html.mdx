@@ -5,9 +5,9 @@ description: Serialize notebooks to Notebook Kit documents and round-trip them.
 
 # Export Notebook Kit HTML
 
-`to_notebook_html()` returns the current notebook definition as a Notebook
-Kit document. Loaded documents preserve import rewrites requested during
-construction.
+`to_html()` returns the notebook definition as a Notebook Kit document. To export
+what the cells display instead, use
+[`render_html()`](../server.mdx#render-html-and-images).
 
 ```python
 import observablejs as obs
@@ -25,7 +25,7 @@ notebook = obs.Notebook(
     variables={"rows": [{"value": 12}, {"value": 30}]},
 )
 
-print(notebook.to_notebook_html())
+print(notebook.to_html())
 ```
 
 ```text
@@ -71,7 +71,7 @@ serialization metadata.
 Exported HTML loads back with full fidelity of the definition:
 
 ```python
-html_text = notebook.to_notebook_html()
+html_text = notebook.to_html()
 restored = obs.Notebook.from_html(html_text, variables={"rows": []})
 ```
 
@@ -87,11 +87,11 @@ notebook authored in Python can graduate to a standalone Observable project:
 ```python
 from pathlib import Path
 
-Path("report.html").write_text(notebook.to_notebook_html(), encoding="utf-8")
+Path("report.html").write_text(notebook.to_html(), encoding="utf-8")
 ```
 
 See
-[`Notebook.to_notebook_html`](../../reference/notebook.mdx#notebookto_notebook_html)
+[`Notebook.to_html`](../../reference/notebook.mdx#notebookto_html)
 for the serialization contract and [File
-attachments](../../reference/file-attachments.mdx#serialized-html-boundary) for
+attachments](../../reference/file-attachments.mdx#exported-html) for
 the attachment boundary.

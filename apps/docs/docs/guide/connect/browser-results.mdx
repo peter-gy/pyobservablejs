@@ -1,11 +1,12 @@
 ---
 title: Read browser results
-description: Read pending, successful, and failed cell results from one view state.
+description: Read evaluated values and failures from the state of a view.
 ---
 
 # Read browser results
 
-`NotebookView.state` reports browser work as one consistent, read-only snapshot.
+`view.state` holds the values that the browser has evaluated, as one read-only
+snapshot.
 
 ```marimo-config
 requires-python = ">=3.11"
@@ -50,33 +51,34 @@ view = notebook.view()
 view
 ```
 
-Read a result after the latest input revision settles. In marimo, run this in
-a separate cell. `view.value` subscribes that cell to widget updates. In
-Jupyter, omit that line and run the reading cell after the view renders:
+Read the values that the browser has evaluated. In marimo, run this in a separate
+cell, where the first line makes the cell rerun after every update. In Jupyter,
+omit that line and run the cell after the view renders:
 
 ```python
 view.value  # marimo subscription
-state = view.state
-
-if state.errors:
-    print(state.errors)
-elif (
-    not state.pending
-    and state.input_revision is not None
-    and state.settled_revision == state.input_revision
-):
-    doubled = state.result("doubled")
-    if doubled.status == "success":
-        print(doubled.values["doubled"])
-    else:
-        print(doubled.errors)
+view.state.values.get("doubled")
 ```
 
-The initial result is `10`. Values use the names defined in JavaScript source.
-The `"doubled"` cell is included in `notebook.view()` even though
-`display=False` hides its output. A keyed expression cell captures its value
-under the cell key. Rendered elements become summaries in Python. Define a named
-variable for data that Python needs to consume.
+The initial value is `10`. `values` uses the names that the JavaScript source
+defines. A name is missing while its cell runs or after it fails, so `get()` with a
+default covers both. `view.state.settled` tells whether every cell has finished
+for the latest inputs.
+
+`display=False` hides the output of the `"doubled"` cell, and its value is still
+read. A keyed cell that displays a value without defining a variable appears under
+its key. Rendered elements appear as summaries, so define a variable for data that
+Python needs.
+
+## Handle failures
+
+Look at the record of one cell for its status and errors:
+
+```python
+result = view.state.result("doubled")
+if result.status == "error":
+    print(result.errors)
+```
 
 Each `CellResult` has a `status`, `revision`, read-only `values`, and structured
 `errors`. A failed output reports its error phase and optional variable name.
@@ -89,9 +91,8 @@ observable attributes, lets callbacks observe the public `state` trait:
 
 ```python
 def on_state(change):
-    state = change["new"]
-    if not state.pending:
-        print(state.results)
+    if change["new"].settled:
+        print(change["new"].values)
 
 view.observe(on_state, names="state")
 ```
@@ -109,8 +110,10 @@ its selected result while hidden dependencies still evaluate:
 gain_view = notebook.view("gain_control")
 ```
 
-`gain_view.state.result("doubled")` raises `KeyError` because that cell is
-outside the selection. Select every cell whose values the consumer needs.
+`gain_view.state.values` has no `"doubled"`, because that cell is outside the
+selection. Select every cell whose values Python needs, or read one value with
+`await gain_view.data["doubled"].to_python()`, as described in [Inspect
+notebooks](inspect-notebooks.mdx).
 View setup failures appear in `state.errors`, while evaluation failures appear
 in each selected result's `errors`.
 
