@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import dataclasses
+from collections.abc import Container
 
 _MAX_SAFE_CELL_ID = (1 << 53) - 1
 
@@ -13,6 +14,22 @@ def _is_safe_cell_id(value: object) -> bool:
         and not isinstance(value, bool)
         and 1 <= value <= _MAX_SAFE_CELL_ID
     )
+
+
+def _content_cell_id(source: str, reserved: Container[int]) -> int:
+    """Return the id that Notebook Kit gives to a cell that declares none.
+
+    The id follows from the 32-bit FNV-1a hash of the source's UTF-16 code units,
+    so it survives edits to other cells. Collisions take the next free id.
+    """
+    units = source.encode("utf-16-le", "surrogatepass")
+    cell_id = 0x811C9DC5
+    for low, high in zip(units[::2], units[1::2], strict=True):
+        cell_id = ((cell_id ^ (low | high << 8)) * 0x01000193) & 0xFFFFFFFF
+    cell_id += 1
+    while cell_id in reserved:
+        cell_id += 1
+    return cell_id
 
 
 @dataclasses.dataclass

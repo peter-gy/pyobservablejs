@@ -130,9 +130,11 @@ struct Spawn {
     reply: SyncSender<std::io::Result<JoinHandle<()>>>,
 }
 
-/// Spawn every isolate thread from one platform owner thread. The unprotected
-/// platform permits isolate creation off that thread on Linux CPUs with memory
-/// protection keys, where V8 otherwise requires a common thread ancestor.
+/// Spawn every isolate thread from one platform owner thread. `deno_core` creates
+/// the platform, so its event loop runs the foreground tasks that V8 posts, such
+/// as asynchronous WebAssembly compilation. The workspace enables its unprotected
+/// variant, which permits isolate creation off the owner thread on Linux CPUs
+/// with memory protection keys.
 fn spawn_isolate_thread(task: Task) -> Result<JoinHandle<()>, Error> {
     let platform = PLATFORM
         .get_or_init(|| {
@@ -140,9 +142,7 @@ fn spawn_isolate_thread(task: Task) -> Result<JoinHandle<()>, Error> {
             thread::Builder::new()
                 .name("observablejs-v8-platform".into())
                 .spawn(move || {
-                    JsRuntime::init_platform(Some(
-                        v8::new_unprotected_default_platform(0, false).make_shared(),
-                    ));
+                    JsRuntime::init_platform(None);
                     for Spawn { task, reply } in rx {
                         let handle = thread::Builder::new()
                             .name("observablejs-engine".into())

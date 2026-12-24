@@ -98,3 +98,35 @@ test("headless variable ownership changes close failed replacement attempts", as
 	await expect(notebook.read("amount")).rejects.toThrow("closed");
 	expect(notebook.datasets).toEqual([]);
 });
+
+test("resolves classic package references to native modules in headless hosts", async () => {
+	const notebook = evaluateNotebook(
+		{
+			cells: [
+				{
+					id: 1,
+					mode: "ojs",
+					value: `urls = Promise.all([
+						"d3-format@1",
+						"d3-format@1/dist/d3-format.min.js",
+						"sql.js@1.8.0/dist/sql-wasm.js",
+						"https://cdn.jsdelivr.net/npm/d3-array@3/+esm",
+						"https://example.test/module.js"
+					].map(require.resolve))`,
+				},
+			],
+		},
+		{ runtimeProfile: "observable" },
+	);
+	try {
+		expect((await notebook.read("urls")).data).toEqual([
+			"https://esm.sh/d3-format@1",
+			"https://esm.sh/d3-format@1",
+			"https://esm.sh/sql.js@1.8.0/dist/sql-wasm.js",
+			"https://esm.sh/d3-array@3",
+			"https://example.test/module.js",
+		]);
+	} finally {
+		notebook.dispose();
+	}
+});

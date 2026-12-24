@@ -8,7 +8,7 @@ from typing import Any, NotRequired, TypedDict, cast
 
 from ._cell_ids import _MAX_SAFE_CELL_ID, _is_safe_cell_id
 from ._serialize import SCRIPT_TYPES, Mode
-from .types import NotebookKitCellMetadata
+from .types import CellFormat
 
 
 class NotebookCellSpec(TypedDict):
@@ -21,7 +21,7 @@ class NotebookCellSpec(TypedDict):
     output: NotRequired[str]
     format: NotRequired[str]
     database: NotRequired[str]
-    since: NotRequired[str | int | float]
+    since: NotRequired[str | float]
 
 
 @dataclasses.dataclass(frozen=True)
@@ -29,7 +29,8 @@ class Cell:
     """Notebook Kit cell authored from Python source.
 
     Source strings are dedented and stripped of leading or trailing newlines
-    unless ``raw=True``.
+    unless ``raw=True``. ``database`` and ``since`` configure SQL cells.
+    ``format`` names the representation that a data loader cell writes.
     """
 
     source: str
@@ -40,9 +41,9 @@ class Cell:
     id: int | None = None
     pinned: bool = False
     output: str | None = None
-    notebookkit_attrs: NotebookKitCellMetadata = dataclasses.field(
-        default_factory=NotebookKitCellMetadata
-    )
+    database: str | None = None
+    format: CellFormat | None = None
+    since: str | float | None = None
 
     def __post_init__(self) -> None:
         if not isinstance(self.source, str):
@@ -57,21 +58,6 @@ class Cell:
             raise TypeError("cell id must be an integer or None")
         if self.id is not None and not _is_safe_cell_id(self.id):
             raise ValueError(f"cell id must be between 1 and {_MAX_SAFE_CELL_ID}")
-        attrs = dict(self.notebookkit_attrs)
-        collisions = {
-            "hidden",
-            "id",
-            "key",
-            "mode",
-            "name",
-            "output",
-            "pinned",
-            "value",
-        } & set(attrs)
-        if collisions:
-            names = ", ".join(sorted(collisions))
-            raise ValueError(f"notebookkit_attrs contains reserved fields: {names}")
-        object.__setattr__(self, "notebookkit_attrs", attrs)
         if self.raw:
             return
         source = textwrap.dedent(self.source).strip("\n")
@@ -83,17 +69,14 @@ class Cell:
             "value": self.source,
             "mode": self.mode,
         }
-        if self.key is not None:
-            spec["key"] = self.key
         if not self.display:
             spec["hidden"] = True
         if self.pinned:
             spec["pinned"] = True
-        if self.output is not None:
-            spec["output"] = self.output
-        for key, value in self.notebookkit_attrs.items():
+        for name in ("key", "output", "database", "format", "since"):
+            value = getattr(self, name)
             if value is not None:
-                spec[key] = value
+                spec[name] = value
         return cast(NotebookCellSpec, spec)
 
 
@@ -109,11 +92,10 @@ def ojs(
     id: int | None = None,
     pinned: bool = False,
     output: str | None = None,
-    notebookkit_attrs: NotebookKitCellMetadata | None = None,
 ) -> Cell:
     """Return an Observable JavaScript source cell."""
 
-    return _source_cell(
+    return Cell(
         source,
         mode="ojs",
         key=key,
@@ -122,7 +104,6 @@ def ojs(
         id=id,
         pinned=pinned,
         output=output,
-        notebookkit_attrs=notebookkit_attrs,
     )
 
 
@@ -135,11 +116,10 @@ def js(
     id: int | None = None,
     pinned: bool = False,
     output: str | None = None,
-    notebookkit_attrs: NotebookKitCellMetadata | None = None,
 ) -> Cell:
     """Return a standard JavaScript module source cell."""
 
-    return _source_cell(
+    return Cell(
         source,
         mode="js",
         key=key,
@@ -148,7 +128,30 @@ def js(
         id=id,
         pinned=pinned,
         output=output,
-        notebookkit_attrs=notebookkit_attrs,
+    )
+
+
+def tsx(
+    source: str,
+    *,
+    key: str | None = None,
+    display: bool = True,
+    raw: bool = False,
+    id: int | None = None,
+    pinned: bool = False,
+    output: str | None = None,
+) -> Cell:
+    """Return a TypeScript source cell that can contain React JSX."""
+
+    return Cell(
+        source,
+        mode="tsx",
+        key=key,
+        display=display,
+        raw=raw,
+        id=id,
+        pinned=pinned,
+        output=output,
     )
 
 
@@ -161,11 +164,10 @@ def md(
     id: int | None = None,
     pinned: bool = False,
     output: str | None = None,
-    notebookkit_attrs: NotebookKitCellMetadata | None = None,
 ) -> Cell:
     """Return a Markdown source cell."""
 
-    return _source_cell(
+    return Cell(
         source,
         mode="md",
         key=key,
@@ -174,7 +176,6 @@ def md(
         id=id,
         pinned=pinned,
         output=output,
-        notebookkit_attrs=notebookkit_attrs,
     )
 
 
@@ -187,11 +188,10 @@ def html(
     id: int | None = None,
     pinned: bool = False,
     output: str | None = None,
-    notebookkit_attrs: NotebookKitCellMetadata | None = None,
 ) -> Cell:
     """Return an HTML source cell."""
 
-    return _source_cell(
+    return Cell(
         source,
         mode="html",
         key=key,
@@ -200,40 +200,44 @@ def html(
         id=id,
         pinned=pinned,
         output=output,
-        notebookkit_attrs=notebookkit_attrs,
     )
 
 
-def _source_cell(
+def sql(
     source: str,
     *,
-    mode: Mode,
     key: str | None = None,
     display: bool = True,
     raw: bool = False,
     id: int | None = None,
     pinned: bool = False,
     output: str | None = None,
-    notebookkit_attrs: NotebookKitCellMetadata | None = None,
+    database: str = "var:db",
+    since: str | float | None = None,
 ) -> Cell:
-    if not isinstance(source, str):
-        raise TypeError("cell source must be a string")
+    """Return a SQL source cell.
+
+    ``output`` names the query result for other cells. ``database`` selects a
+    JavaScript variable with ``var:<name>``, or a SQLite or DuckDB attachment
+    with ``file:<name>``. Other names read results that Notebook Kit cached,
+    no older than ``since``.
+    """
+
     return Cell(
-        source=source,
-        mode=mode,
+        source,
+        mode="sql",
         key=key,
         display=display,
         raw=raw,
         id=id,
         pinned=pinned,
         output=output,
-        notebookkit_attrs={} if notebookkit_attrs is None else notebookkit_attrs,
+        database=database,
+        since=since,
     )
 
 
 def coerce_cell(source: NotebookCellInput) -> Cell:
     if isinstance(source, Cell):
         return source
-    raise TypeError(
-        "notebook cells must be created with obs.ojs, obs.js, obs.md, or obs.html"
-    )
+    raise TypeError("notebook cells must be created with obs.Cell or a cell helper")

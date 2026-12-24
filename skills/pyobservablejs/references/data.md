@@ -18,7 +18,7 @@ wheels. The pure wheel, which Pyodide installs, raises `ImportError` for these
 calls. Use the widget route there. Network access is enabled by default. Use
 `notebook.data.using(network=False)` for offline execution. Install
 `pyobservablejs[chromium]` and use `notebook.data.using(engine="chromium")` for
-browser layout, canvas, and rendering. A notebook owns its lazy executions and closes
+browser layout, canvas, DuckDB, and rendering. A notebook owns its lazy executions and closes
 them through `close()` or its context manager.
 
 ## Widget route

@@ -19,7 +19,8 @@ installs the web platform globals from `deno_web` and the host operations. Modul
 order inside the bundle then fixes the remaining setup:
 
 1. `prelude.ts` claims the host operations and installs `fetch`, `Headers`,
-   `Request`, `Response`, and Node's immediate timers.
+   `Request`, `Response`, WebAssembly's streaming functions, and Node's immediate
+   timers.
 2. `dom.ts` creates a Happy DOM `GlobalWindow` before Notebook Kit loads, since
    Notebook Kit reads `document` at import time. DOM resource loading, script
    evaluation, and page navigation are disabled.
@@ -37,7 +38,10 @@ embeds every chunk and serves it from `pyobservablejs:/<file>.js`.
 
 `fetch.ts` implements `fetch` over the host's network operation. Rust applies
 the notebook network policy, follows redirects, and returns complete bodies.
-`blob:` URLs resolve in the isolate.
+`blob:` URLs resolve in the isolate. `wasm.ts` implements
+`WebAssembly.compileStreaming` and `WebAssembly.instantiateStreaming` over those
+complete bodies. V8's own versions abort the process when the embedder streams no
+responses.
 
 ## Chromium entry
 

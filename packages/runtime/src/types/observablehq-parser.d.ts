@@ -5,7 +5,8 @@ declare module "@observablehq/parser" {
 
 	type ParsedCell = {
 		references: Reference[];
-		body: import("acorn").Node | null;
+		body: import("acorn").AnyNode | null;
+		fileAttachments: Map<string, readonly object[]>;
 	};
 
 	export function parseCell(source: string): ParsedCell;

@@ -3,7 +3,7 @@
 from importlib.metadata import version as _version
 
 from . import errors, types
-from ._cells import Cell, html, js, md, ojs
+from ._cells import Cell, html, js, md, ojs, sql, tsx
 from ._factories import (
     view_from_code,
     view_from_html,
@@ -31,6 +31,8 @@ __all__ = [
     "js",
     "md",
     "ojs",
+    "sql",
+    "tsx",
     "types",
     "view_from_code",
     "view_from_html",

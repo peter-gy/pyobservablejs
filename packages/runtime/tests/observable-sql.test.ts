@@ -1,3 +1,4 @@
+import { library } from "@observablehq/notebook-kit/runtime";
 import { afterEach, expect, test, vi } from "vite-plus/test";
 import { mountNotebook, type MountedNotebook } from "../src";
 import { waitFor } from "./testing";
@@ -5,6 +6,7 @@ import { waitFor } from "./testing";
 const mounts: MountedNotebook[] = [];
 afterEach(() => {
 	for (const mount of mounts.splice(0)) mount.dispose();
+	vi.restoreAllMocks();
 });
 
 test("evaluates hosted SQL as row arrays with parameter dependencies and query invalidation", async () => {
@@ -123,4 +125,30 @@ test("preserves the database result identity in the Notebook Kit runtime profile
 	mounts.push(mount);
 	await waitFor(() => (mount.state.results[0]?.status === "success" && !mount.state.pending ? true : undefined));
 	expect(mount.state.results[0]?.values.rows).toBe(result);
+});
+
+test("queries a file database through its attachment in the classic profile", async () => {
+	vi.spyOn(library, "SQLite").mockResolvedValue({
+		Database: class {
+			exec(query: string, params: number[]) {
+				return [{ columns: ["query", "limit"], values: [[query, params[0]]] }];
+			}
+		},
+	});
+	const mount = mountNotebook(
+		document.createElement("div"),
+		{
+			cells: [
+				{ id: 1, mode: "sql", output: "rows", database: "file:tracks.db", hidden: true, value: "SELECT ${limit}" },
+				{ id: 2, mode: "ojs", value: "mapped = rows.map(row => row.limit)", hidden: true },
+			],
+		},
+		{
+			runtimeProfile: "observable",
+			variables: { limit: 3 },
+			attachments: { "tracks.db": { url: "data:application/vnd.sqlite3,x", mimeType: "application/vnd.sqlite3" } },
+		},
+	);
+	mounts.push(mount);
+	expect((await mount.read("mapped")).data).toEqual([3]);
 });

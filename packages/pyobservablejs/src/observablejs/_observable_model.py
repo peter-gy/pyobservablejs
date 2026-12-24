@@ -6,6 +6,7 @@ import math
 from collections.abc import Mapping, Sequence
 from typing import Any, cast
 
+from ._attachment_names import attachment_name
 from ._cell_ids import _CellIdAllocator, _is_safe_cell_id
 from ._cells import NotebookCellSpec
 from ._files import FileAttachment, normalize_files
@@ -217,7 +218,7 @@ def _native_attachments(value: object) -> dict[str, FileAttachment]:
                     f"Observable notebook file {name!r} lastModified must be a nonnegative finite number"
                 )
             info["lastModified"] = int(last_modified)
-        attachments[name] = info
+        attachments[attachment_name(name)] = info
     return attachments
 
 

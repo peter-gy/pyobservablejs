@@ -299,12 +299,14 @@ export function createLexicalTypeEnvironment(
           bindings = namespace;
         }
         const path = pathParts.join(".");
-        namespaceScopes.set(node.body, {
-          bindings,
-          path,
-          mergeRoot,
-          ambient: currentScope.ambient || node.declare,
-        });
+        if (node.body) {
+          namespaceScopes.set(node.body, {
+            bindings,
+            path,
+            mergeRoot,
+            ambient: currentScope.ambient || node.declare,
+          });
+        }
       }
     }
 

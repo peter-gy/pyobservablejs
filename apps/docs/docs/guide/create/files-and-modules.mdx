@@ -118,7 +118,7 @@ notebook = obs.Notebook(
     obs.ojs('countries = FileAttachment("countries.json").json()'),
     files={
         "countries.json": {
-            "url": "https://cdn.jsdelivr.net/npm/world-atlas@2/countries-110m.json",
+            "url": "https://esm.sh/world-atlas@2/countries-110m.json",
             "mimeType": "application/json",
         }
     },
@@ -149,7 +149,8 @@ notebook = obs.Notebook.from_html(
 ```
 
 - `embed_file_attachments=True` discovers local `FileAttachment("...")`
-  references in notebook script cells and embeds each file as a data URL.
+  references in notebook script cells and `file:` databases of SQL cells, and
+  embeds each file as a data URL.
 - `rewrite_imports=True` inlines local modules referenced by quoted relative
   specifiers in static imports, `export ... from` declarations, and dynamic
   `import(...)` calls, following local imports recursively. Computed

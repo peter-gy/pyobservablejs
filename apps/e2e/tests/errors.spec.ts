@@ -37,7 +37,7 @@ test("Jupyter raises detailed Python errors and checkpoints a corrected evaluati
 	await runCell("error_notebook.close()");
 	await expect(outputs.filter({ hasText: "Error sessions closed" })).toBeVisible();
 	await page.getByRole("menuitem", { name: "Kernel", exact: true }).click();
-	await page.getByRole("menuitem", { name: /Shut Down Kernel/ }).click();
+	await page.getByRole("menu").getByText("Shut Down Kernel", { exact: true }).click();
 	await expect(page.getByRole("button", { name: "No Kernel", exact: true })).toBeVisible();
 	expect(pageErrors).toEqual([]);
 	expect(

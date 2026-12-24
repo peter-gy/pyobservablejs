@@ -36,7 +36,7 @@ test("JupyterLab synchronizes Python variables and browser readback", async ({ p
 	await expect(page.getByText("Notebook session closed", { exact: true })).toBeVisible();
 	await expect(threshold).toHaveCount(0);
 	await page.getByRole("menuitem", { name: "Kernel", exact: true }).click();
-	await page.getByRole("menuitem", { name: /Shut Down Kernel/ }).click();
+	await page.getByRole("menu").getByText("Shut Down Kernel", { exact: true }).click();
 	await expect(page.getByRole("button", { name: "No Kernel", exact: true })).toBeVisible();
 });
 
@@ -58,6 +58,6 @@ test("JupyterLab reads Arrow and attachments independently of preview capture", 
 	await page.getByRole("button", { name: /Run this cell and advance/ }).click();
 	await expect(page.getByText("Data session closed", { exact: true })).toBeVisible();
 	await page.getByRole("menuitem", { name: "Kernel", exact: true }).click();
-	await page.getByRole("menuitem", { name: /Shut Down Kernel/ }).click();
+	await page.getByRole("menu").getByText("Shut Down Kernel", { exact: true }).click();
 	await expect(page.getByRole("button", { name: "No Kernel", exact: true })).toBeVisible();
 });

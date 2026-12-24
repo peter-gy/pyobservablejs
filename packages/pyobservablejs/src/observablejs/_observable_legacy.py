@@ -9,6 +9,7 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any, cast
 
+from ._attachment_names import attachment_name
 from ._cell_ids import _MAX_SAFE_CELL_ID, _CellIdAllocator, _is_safe_cell_id
 from ._cells import NotebookCellSpec
 from ._files import FileAttachment
@@ -718,7 +719,7 @@ def _files_to_attachments(
             last_modified = _iso_timestamp_ms(create_time)
             if last_modified is not None:
                 info["lastModified"] = last_modified
-        attachments[name] = info
+        attachments[attachment_name(name)] = info
     return attachments
 
 

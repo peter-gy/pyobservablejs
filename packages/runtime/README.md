@@ -89,7 +89,8 @@ await notebook.ready({ signal: AbortSignal.timeout(10_000) });
 ```
 
 `ready()` returns the settled `NotebookState` or rejects with `DiagnosticError`.
-It requires `captureState: true`. `notebook.diagnostics` and the `onDiagnostics`
+When a rendered cell uses React, it also waits until React has committed the
+elements displayed so far. It requires `captureState: true`. `notebook.diagnostics` and the `onDiagnostics`
 mount callback expose current errors independently of preview capture. Each
 record includes origin, phase, operation, component, and captured stack, cause,
 and cell source when available. Successful reevaluation clears the cell's errors.
@@ -132,6 +133,13 @@ rendering and input callbacks continue.
 | `attachments`    | `{}`. Maps names to `{ url, mimeType?, lastModified?, size? }` for `FileAttachment`.                                                |
 | `baseUrl`        | The element's document base URI. Resolves relative attachment URLs.                                                                 |
 | `signal`         | Optional `AbortSignal` that disposes the mount when aborted.                                                                        |
+
+Attachment names are POSIX paths relative to the notebook. Registration, lookup,
+and inspection normalize them, so `./rows.csv` and `rows.csv` identify one file.
+`db` runs DuckDB over the notebook's attachments and `vg` plots from it. An imported
+notebook has its own pair. SQL cells open a SQLite or DuckDB attachment with
+`database: "file:<name>"`. `FileAttachment.sqlite()` returns the classic
+`SQLiteDatabaseClient` over Notebook Kit's sql.js build in both profiles.
 
 Notebook Kit supplies cell defaults, including mode-specific pinning. Set
 `pinned` explicitly when constructing cells whose source visibility matters.
@@ -225,8 +233,9 @@ causes an error. Inspection and explicit reads remain available with
 
 ## Disposal and failures
 
-`notebook.dispose()` stops evaluation, removes input listeners, unregisters
-attachments, revokes owned object URLs, and clears the element. Repeated
+`notebook.dispose()` stops evaluation, unmounts React components, removes input
+listeners, unregisters attachments, revokes owned object URLs, and clears the
+element. Repeated
 disposal is safe. The element can then host another mount. Shared styles remain
 installed for sibling mounts.
 
@@ -235,8 +244,8 @@ Preparation and runtime errors appear in the element and captured state. Variabl
 input methods throw after disposal or when the mount has no active runtime.
 Variable methods also reject reserved builtin names.
 
-The [`/values` entry point](src/value-api.ts) exports native value predicates
-and `sameValue` for adapters. The [standalone browser tests](../../apps/e2e/tests/runtime.spec.ts)
+The [`/values` entry point](src/value-api.ts) exports native value predicates,
+React element detection, and `sameValue` for adapters. The [standalone browser tests](../../apps/e2e/tests/runtime.spec.ts)
 exercise mounting, native identity, input updates, styles, and disposal through
 the [TypeScript consumer](../../apps/e2e/standalone/main.ts).
 

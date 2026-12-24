@@ -1,14 +1,15 @@
 import { afterEach, describe, expect, test, vi } from "vite-plus/test";
+import { library } from "@observablehq/notebook-kit/runtime";
 import type { RuntimeValue } from "@observablehq/runtime";
 import {
 	createDuckDBClient,
 	createFileAttachment,
-	loadSQLiteModule,
 	registerAttachments,
 	SQLiteDatabaseClient,
 } from "../src/attachments";
 import { createRuntime, createRuntimeCleanup, type NotebookOptions } from "../src/environment";
 import { isCallable, isObjectValue } from "../src/value-kind";
+import { stubDuckDBClient } from "./testing";
 
 const baseOptions: NotebookOptions = {
 	attachments: {},
@@ -18,7 +19,7 @@ const baseOptions: NotebookOptions = {
 };
 
 afterEach(() => {
-	vi.unstubAllGlobals();
+	vi.restoreAllMocks();
 });
 
 test("shares concurrent DuckDB blob URL creation", async () => {
@@ -71,7 +72,7 @@ describe("runtime attachments", () => {
 		const runtime = createRuntime(document.createElement("div"), baseOptions, first);
 		createRuntime(document.createElement("div"), baseOptions, second).runtime.dispose();
 		const dispose = createRuntimeCleanup(runtime, first);
-		runtime.main.define("DuckDBClient", [], () => DuckDBClient);
+		runtime.main.define("DuckDBClient", [], () => createDuckDBClient(DuckDBClient, first));
 		runtime.main.define("tables", ["db"], (db: RuntimeValue) => db);
 
 		try {
@@ -136,112 +137,76 @@ describe("runtime attachments", () => {
 		}
 	});
 
-	test("exposes SQLite database loading on FileAttachment", async () => {
-		const registry = registerAttachments({
-			"chinook.db": {
-				url: "data:application/octet-stream;base64,eA==",
-				mimeType: "application/octet-stream",
-			},
-		});
-		const FileAttachment = createFileAttachment("", registry);
-		const client = new SQLiteDatabaseClient({ exec: () => [] });
-		const open = vi.spyOn(SQLiteDatabaseClient, "open").mockResolvedValue(client);
+	test.each(["rows.csv", "./rows.csv", "data/../rows.csv", "rows%2Ecsv"])(
+		"resolves %s to the attachment registered as rows.csv",
+		(name) => {
+			const registry = registerAttachments({ "./rows.csv": { url: "data:text/csv,x" } });
+			try {
+				expect(createFileAttachment("", registry)(name)).toMatchObject({
+					name: "rows.csv",
+					href: "data:text/csv,x",
+				});
+			} finally {
+				registry.cleanup();
+			}
+		},
+	);
 
+	test("keeps files outside the notebook directory separate between notebooks", () => {
+		const first = registerAttachments({ "../shared/x.csv": { url: "data:text/csv,first" } });
+		const second = registerAttachments({ "../shared/x.csv": { url: "x.csv" } }, "https://example.test/notebook/");
+		const FileAttachment = createFileAttachment("", first);
+		expect(FileAttachment("../shared/x.csv").href).toBe("data:text/csv,first");
+		expect(createFileAttachment("", second)("../shared/x.csv").href).toBe("https://example.test/notebook/x.csv");
+		second.cleanup();
+		expect(FileAttachment("../shared/x.csv").href).toBe("data:text/csv,first");
+		first.cleanup();
+	});
+
+	test("opens DuckDB attachments from a blob URL", async () => {
+		vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:sales");
+		vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => {});
+		const client = { sql: vi.fn() };
+		const open = vi.fn().mockResolvedValue(client);
+		stubDuckDBClient({ open });
+		const registry = registerAttachments({ "sales.duckdb": { url: "data:application/octet-stream,x" } });
 		try {
-			const file = FileAttachment("chinook.db");
-			await expect(file.sqlite()).resolves.toBe(client);
-			expect(open).toHaveBeenCalledWith(expect.objectContaining({ name: "chinook.db" }));
+			await expect(createFileAttachment("", registry)("sales.duckdb").duckdb()).resolves.toBe(client);
+			expect(open).toHaveBeenCalledExactlyOnceWith({ name: "sales.duckdb", href: "blob:sales" }, undefined);
 		} finally {
-			open.mockRestore();
 			registry.cleanup();
 		}
 	});
 
-	test("exposes SQLite loading on imported Observable file attachments", async () => {
-		const registry = registerAttachments({});
-		const root = document.createElement("div");
-		const el = document.createElement("div");
-		root.append(el);
-		const runtime = createRuntime(root, baseOptions, registry);
-		const client = new SQLiteDatabaseClient({ exec: () => [] });
-		const open = vi.spyOn(SQLiteDatabaseClient, "open").mockResolvedValue(client);
-
-		try {
-			const importedFileAttachment = runtime.runtime.fileAttachments((name: string) =>
-				name === "chinook.db" ? { url: "data:application/octet-stream;base64,eA==" } : null,
-			);
-			const file = importedFileAttachment("chinook.db");
-			if (!("sqlite" in file) || !isCallable(file.sqlite)) throw new TypeError("FileAttachment.sqlite is unavailable");
-
-			await expect(file.sqlite()).resolves.toBe(client);
-			expect(open).toHaveBeenCalledWith(expect.objectContaining({ name: "chinook.db" }));
-		} finally {
-			open.mockRestore();
-			createRuntimeCleanup(runtime, registry)();
-		}
-	});
-
-	test("evicts failed SQLite loads so later runtimes can retry", async () => {
-		const registry = registerAttachments({});
-		const root = document.createElement("div");
-		const el = document.createElement("div");
-		root.append(el);
-		const missingLoaderRuntime = createRuntime(root, baseOptions, registry);
-		missingLoaderRuntime.main.define(
-			"missingSQLiteProbe",
-			["SQLite"],
-			(SQLite: Awaited<ReturnType<typeof loadSQLiteModule>>) => SQLite,
-		);
-		await expect(missingLoaderRuntime.main.value("missingSQLiteProbe")).rejects.toThrow(
-			"SQLite requires a caller-provided sql.js initSqlJs loader",
-		);
-		createRuntimeCleanup(missingLoaderRuntime, registry)();
-
-		const initSqlJs = vi
-			.fn()
-			.mockRejectedValueOnce(new Error("loader unavailable"))
-			.mockResolvedValue({
-				Database: class TestDatabase {
-					exec(): [] {
-						return [];
-					}
-				},
-			});
-		vi.stubGlobal("observablejsSqlite", {
-			initSqlJs,
-			locateFile: (name: string) => `/sql/${name}`,
+	test.each(["registered", "compiled module"])("queries SQLite bytes from a %s attachment", async (origin) => {
+		const opened = vi.fn();
+		vi.spyOn(library, "SQLite").mockResolvedValue({
+			Database: class {
+				constructor(bytes: Uint8Array) {
+					opened(bytes);
+				}
+				exec() {
+					return [{ columns: ["amount"], values: [[7]] }];
+				}
+			},
 		});
-		const runtime = createRuntime(root, baseOptions, registry);
-		const retryRuntime = createRuntime(root, baseOptions, registry);
-
+		const url = "data:application/vnd.sqlite3;base64,AQI=";
+		const registry = registerAttachments({ "chinook.db": { url } });
+		const runtime = createRuntime(document.createElement("div"), baseOptions, registry);
 		try {
-			runtime.main.define(
-				"failedSQLiteProbe",
-				["SQLite"],
-				(SQLite: Awaited<ReturnType<typeof loadSQLiteModule>>) => SQLite,
-			);
-			await expect(runtime.main.value("failedSQLiteProbe")).rejects.toThrow("loader unavailable");
-
-			runtime.main.define(
-				"sqliteDatabaseClientProbe",
-				["SQLiteDatabaseClient"],
-				(Client: typeof SQLiteDatabaseClient) => Client,
-			);
-			retryRuntime.main.define(
-				"sqliteProbe",
-				["SQLite"],
-				(SQLite: Awaited<ReturnType<typeof loadSQLiteModule>>) => SQLite,
-			);
-			await expect(runtime.main.value("sqliteDatabaseClientProbe")).resolves.toBe(SQLiteDatabaseClient);
-			await expect(retryRuntime.main.value("sqliteProbe")).resolves.toMatchObject({ Database: expect.any(Function) });
-			expect(initSqlJs).toHaveBeenCalledTimes(2);
-			const locateFile = initSqlJs.mock.calls[1]?.[0].locateFile;
-			expect(locateFile("sql-wasm.wasm")).toBe("/sql/sql-wasm.wasm");
+			const FileAttachment =
+				origin === "registered"
+					? createFileAttachment("", registry)
+					: runtime.runtime.fileAttachments((name: string) => ({ name, url }));
+			const client = await FileAttachment("chinook.db").sqlite();
+			if (!(client instanceof SQLiteDatabaseClient)) throw new TypeError("Attachments must open the notebook client");
+			await expect(client.queryRow("SELECT 7 AS amount")).resolves.toEqual({ amount: 7 });
+			expect(opened).toHaveBeenCalledExactlyOnceWith(new Uint8Array([1, 2]));
 		} finally {
 			createRuntimeCleanup(runtime, registry)();
-			createRuntimeCleanup(retryRuntime, registry)();
 		}
 	});
+
 	test("exposes native SQLite schema records and renderable descriptions", async () => {
 		const db: ConstructorParameters<typeof SQLiteDatabaseClient>[0] = {
 			exec: vi.fn((query: string) => {
@@ -280,28 +245,6 @@ describe("runtime attachments", () => {
 		expect(exec).toHaveBeenCalledExactlyOnceWith("SELECT ? AS label", ["O'Reilly"]);
 		expect(Array.from(rows)).toEqual([{ label: "O'Reilly" }]);
 		expect(rows.columns).toEqual(["label"]);
-	});
-
-	test("opens SQLite byte views through the caller's loader", async () => {
-		vi.resetModules();
-		const { SQLiteDatabaseClient: Client } = await import("../src/attachments");
-		const opened = vi.fn();
-		const initSqlJs = vi.fn(async () => ({
-			Database: class {
-				constructor(bytes?: Uint8Array) {
-					opened(bytes);
-				}
-				exec() {
-					return [{ columns: ["amount"], values: [[7]] }];
-				}
-			},
-		}));
-		vi.stubGlobal("observablejsSqlite", { initSqlJs, locateFile: (name: string) => `/sqlite/${name}` });
-		const source = new Uint8Array([255, 1, 2, 255]).subarray(1, 3);
-		const client = await Client.open(source);
-		expect(opened).toHaveBeenCalledExactlyOnceWith(source);
-		expect(initSqlJs).toHaveBeenCalledOnce();
-		await expect(client.queryRow("SELECT 7 AS amount")).resolves.toEqual({ amount: 7 });
 	});
 
 	test("serves registered DuckDB attachments through revocable blob URLs", async () => {

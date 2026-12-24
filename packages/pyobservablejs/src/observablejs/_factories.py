@@ -67,21 +67,21 @@ def view_from_code(
         Notebook Kit makes ``Inputs``, ``Plot``, ``d3``, ``DuckDBClient``,
         ``htl``, ``html``, ``svg``, ``md``, ``tex``, ``dot``, ``_``, ``aq``,
         ``Arrow``, ``duckdb``, ``echarts``, ``L``, ``mapboxgl``, ``mermaid``,
-        ``React``, ``ReactDOM``, ``topojson``, and ``vl`` available as cell
-        globals. It also provides ``DatabaseClient``, ``FileAttachment``,
-        ``Generators``, ``Mutable``, ``SQLite``, ``SQLiteDatabaseClient``,
-        ``now``, ``width``, ``dark``, and the Notebook Kit sample datasets.
-        Use these names directly in cells. Most library globals and datasets
-        load from jsDelivr when first used.
+        ``React``, ``ReactDOM``, ``topojson``, ``vgplot``, and ``vl`` available
+        as cell globals. It also provides ``DatabaseClient``,
+        ``FileAttachment``, ``Generators``, ``Mutable``, ``SQLite``,
+        ``SQLiteDatabaseClient``, ``db``, ``vg``, ``now``, ``width``, ``dark``,
+        and the Notebook Kit sample datasets. Use these names directly in
+        cells. Most library globals and datasets load from esm.sh when first
+        used.
 
-        JavaScript and TypeScript cells resolve ``npm:`` imports through
-        jsDelivr, ``jsr:`` imports through esm.sh, and ``observable:`` imports
-        through the Observable API. Full browser URLs pass through unchanged.
+        JavaScript and TypeScript cells resolve ``npm:`` and ``jsr:`` imports
+        through esm.sh, and ``observable:`` imports through the Observable API. Full browser URLs pass through unchanged.
         Relative module paths resolve against the host page URL. Observable
         JavaScript imports such as
         ``import {name} from "@observablehq/hello-world"`` load Observable
         notebooks. Literal dynamic imports such as
-        ``import("d3-format@3")`` load npm packages from jsDelivr.
+        ``import("d3-format@3")`` load npm packages from esm.sh.
     """
 
     resolved_view_options = resolve_notebook_view_options(view_options)
@@ -169,16 +169,16 @@ def view_from_html(
         Notebook Kit makes ``Inputs``, ``Plot``, ``d3``, ``DuckDBClient``,
         ``htl``, ``html``, ``svg``, ``md``, ``tex``, ``dot``, ``_``, ``aq``,
         ``Arrow``, ``duckdb``, ``echarts``, ``L``, ``mapboxgl``, ``mermaid``,
-        ``React``, ``ReactDOM``, ``topojson``, and ``vl`` available as cell
-        globals. It also provides ``DatabaseClient``, ``FileAttachment``,
-        ``Generators``, ``Mutable``, ``SQLite``, ``SQLiteDatabaseClient``,
-        ``now``, ``width``, ``dark``, and the Notebook Kit sample datasets.
-        Use these names directly in cells. Most library globals and datasets
-        load from jsDelivr when first used.
+        ``React``, ``ReactDOM``, ``topojson``, ``vgplot``, and ``vl`` available
+        as cell globals. It also provides ``DatabaseClient``,
+        ``FileAttachment``, ``Generators``, ``Mutable``, ``SQLite``,
+        ``SQLiteDatabaseClient``, ``db``, ``vg``, ``now``, ``width``, ``dark``,
+        and the Notebook Kit sample datasets. Use these names directly in
+        cells. Most library globals and datasets load from esm.sh when first
+        used.
 
-        JavaScript and TypeScript cells resolve ``npm:`` imports through
-        jsDelivr, ``jsr:`` imports through esm.sh, and ``observable:`` imports
-        through the Observable API. Full browser URLs pass through unchanged.
+        JavaScript and TypeScript cells resolve ``npm:`` and ``jsr:`` imports
+        through esm.sh, and ``observable:`` imports through the Observable API. Full browser URLs pass through unchanged.
         Relative module paths resolve against the host page URL. Pass
         ``base_path`` and ``rewrite_imports=True`` to embed quoted relative
         imports, export-from declarations, and literal dynamic imports as data
@@ -239,10 +239,11 @@ def view_from_observablehq(
         Python fetches the initial document through the Observable document
         API. Observable JavaScript imports such as
         ``import {name} from "@observablehq/hello-world"`` load nested
-        notebooks through the Observable API. ``require("d3-format@3")`` and
-        literal dynamic imports such as ``import("d3-format@3")`` load
-        packages from jsDelivr. The fetched document's ``id`` and ``version``
-        preserve its nested import resolution.
+        notebooks through the Observable API. Displayed views load
+        ``require("d3-format@3")`` packages from jsDelivr. Literal dynamic
+        imports such as ``import("d3-format@3")`` load from esm.sh.
+        The fetched document's ``id`` and ``version`` preserve its nested
+        import resolution.
     """
 
     resolved_view_options = resolve_notebook_view_options(view_options)
@@ -316,10 +317,11 @@ def view_from_observablehq_document(
 
         Observable JavaScript imports such as
         ``import {name} from "@observablehq/hello-world"`` load nested
-        notebooks through the Observable API. ``require("d3-format@3")`` and
-        literal dynamic imports such as ``import("d3-format@3")`` load
-        packages from jsDelivr. Include the source document's ``id`` and
-        ``version`` fields to preserve its nested import resolution.
+        notebooks through the Observable API. Displayed views load
+        ``require("d3-format@3")`` packages from jsDelivr. Literal dynamic
+        imports such as ``import("d3-format@3")`` load from esm.sh.
+        Include the source document's ``id`` and ``version`` fields to
+        preserve its nested import resolution.
     """
 
     resolved_view_options = resolve_notebook_view_options(view_options)

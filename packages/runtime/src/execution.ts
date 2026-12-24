@@ -1,17 +1,12 @@
 import { runtimeImporter } from "./module-context";
 import type { Cell } from "@observablehq/notebook-kit";
-import type { Definition as RuntimeDefinition, NotebookRuntime } from "@observablehq/notebook-kit/runtime";
+import type { DefineState, Definition as RuntimeDefinition, NotebookRuntime } from "@observablehq/notebook-kit/runtime";
 import { createRuntimeDefinition, type RuntimeCellDefinition, type RuntimeDefinitionOptions } from "./definition";
 import { defineModuleCell, nextModuleCellId } from "./module-cell";
 
 type RuntimeObserver = Parameters<NotebookRuntime["define"]>[2];
 type RuntimeVariableObserver = Parameters<NotebookRuntime["main"]["variable"]>[0];
 type RuntimeVariable = ReturnType<NotebookRuntime["main"]["variable"]>;
-
-export type DefinedCell = {
-	definition: RuntimeDefinition;
-	variables: RuntimeVariable[];
-};
 
 export function defineRuntimeCell(
 	runtime: NotebookRuntime,
@@ -20,7 +15,7 @@ export function defineRuntimeCell(
 	definition: RuntimeCellDefinition,
 	observer?: RuntimeObserver,
 	options?: RuntimeDefinitionOptions,
-): DefinedCell {
+): DefineState {
 	for (const imported of definition.importDefinitions ?? []) {
 		const id = nextModuleCellId(runtime.main);
 		defineModuleCell(
@@ -45,10 +40,10 @@ export function defineCompiledRuntimeCell(
 	root: HTMLDivElement,
 	definition: RuntimeDefinition,
 	observer?: RuntimeObserver,
-): DefinedCell {
-	const variables: RuntimeVariable[] = [];
-	runtime.define({ root, expanded: [], variables }, definition, observer);
-	return { definition, variables };
+): DefineState {
+	const state: DefineState = { root, expanded: [], variables: [] };
+	runtime.define(state, definition, observer);
+	return state;
 }
 
 export function observeRuntimeVariable(

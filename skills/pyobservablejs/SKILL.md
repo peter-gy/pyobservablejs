@@ -83,7 +83,8 @@ or in the host's layout. A terminal import or notebook construction does not
 execute the JavaScript. Imported source runs with the host page's permissions.
 
 Choose `obs.js` for standard JavaScript with top-level declarations,
-`obs.ojs` for Observable syntax such as `viewof`, `obs.md` for Markdown, and
+`obs.ojs` for Observable syntax such as `viewof`, `obs.tsx` for TypeScript and
+React components, `obs.sql` for database queries, `obs.md` for Markdown, and
 `obs.html` for HTML. Program cells use `display(...)` to render and `view(...)`
 to connect controls to the reactive graph. See [workflows.md](references/workflows.md)
 for controls, composition, files, and imports.

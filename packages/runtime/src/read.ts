@@ -1,3 +1,4 @@
+import { attachmentName } from "./attachment-info";
 import { createFileAttachment, type AttachmentRegistry } from "./attachments";
 import { describeDataset, readDataset, type DatasetDescription } from "./datasets";
 import type { NotebookInspection } from "./inspection";
@@ -46,16 +47,17 @@ export async function readNotebook(
 	if (!isString(selector) && "attachment" in selector) {
 		if (options.format !== undefined && options.format !== "bytes")
 			throw new Error("Attachment reads use format bytes");
-		if (!context.inspection.attachments.some((file) => file.name === selector.attachment))
+		const name = attachmentName(selector.attachment);
+		if (!context.inspection.attachments.some((file) => file.name === name))
 			throw new Error("Unknown notebook attachment");
-		const file = createFileAttachment(context.baseUrl, context.attachments)(selector.attachment);
+		const file = createFileAttachment(context.baseUrl, context.attachments)(name);
 		const response = await fetch(file.href, { signal });
-		if (!response.ok) throw new Error(`Unable to read attachment ${selector.attachment}: HTTP ${response.status}`);
+		if (!response.ok) throw new Error(`Unable to read attachment ${name}: HTTP ${response.status}`);
 		const data = new Uint8Array(await response.arrayBuffer());
 		signal.throwIfAborted();
 		return Object.freeze({
 			cell: null,
-			name: selector.attachment,
+			name,
 			revision: 0,
 			format: "bytes",
 			data,

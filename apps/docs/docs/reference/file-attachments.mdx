@@ -31,8 +31,10 @@ notebook = obs.Notebook(
 )
 ```
 
-The mapping key is the name used by `FileAttachment`. In the example,
-`typed: true` asks the CSV reader to convert values such as numbers and
+The mapping key is the name used by `FileAttachment`. Names are paths relative
+to the notebook, so `rows.csv`, `./rows.csv`, and `data/../rows.csv` identify one
+attachment. `notebook.files` lists the normalized name. Two keys that normalize
+to the same name raise `ValueError`. In the example, `typed: true` asks the CSV reader to convert values such as numbers and
 dates.
 
 ## Accepted `files` values
@@ -56,15 +58,15 @@ notebook = obs.Notebook(
     obs.ojs('countries = FileAttachment("countries.json").json()'),
     files={
         "countries.json": {
-            "url": "https://cdn.jsdelivr.net/npm/world-atlas@2/countries-110m.json",
+            "url": "https://esm.sh/world-atlas@2/countries-110m.json",
             "mimeType": "application/json",
         }
     },
 )
 ```
 
-A mapping used by `FileAttachment` requires a string `url`. `mimeType`,
-`lastModified`, and `size` are optional. Python keeps these browser attachment
+A mapping used by `FileAttachment` requires a string `url`. `mimeType` defaults to
+the type inferred from the mapping key. `lastModified` and `size` are optional. Python keeps these browser attachment
 fields in the synchronized record.
 
 ## Browser access
@@ -81,19 +83,26 @@ record omits them.
 | JSON and delimited text       | `.json()`, `.csv()`, `.tsv()`, `.dsv()`                     |
 | Documents and images          | `.image()`, `.xml()`, `.html()`                             |
 | Arrow, Parquet, and workbooks | `.arrow()`, `.arquero()`, `.parquet()`, `.zip()`, `.xlsx()` |
+| Databases                     | `.sqlite()`, `.duckdb()`                                    |
 
 `.href` contains the attachment URL. Notebook Kit's deprecated `.url()`
 method returns the same value asynchronously. Use `.href` in new cells.
 
-`.sqlite()` returns Observable's `SQLiteDatabaseClient` with `query`, `queryRow`,
+`.arrow()` and `.parquet()` return
+[Flechette](https://idl.uw.edu/flechette/) tables. Their 64-bit integers are
+JavaScript `BigInt` values and their timestamps are `Date` values. Pass
+`{useBigInt: false}` or `{useDate: false}` to read numbers.
+
+`.sqlite()` returns a `SQLiteDatabaseClient` with `query`, `queryRow`,
 and parameterized `sql` methods. `describeTables()` and `describeColumns({table})`
 return schema records. `describe(table)` returns an HTML table with its displayed
-rows in `.value`.
+rows in `.value`. The client runs SQLite in the browser through
+[sql.js](https://sql.js.org/), which loads from [esm.sh](https://esm.sh/) on first
+use.
 
-The database loads through [sql.js](https://sql.js.org/), which runs SQLite in
-the browser. Before calling `.sqlite()`, set `globalThis.observablejsSqlite` to an object with
-`initSqlJs` and an optional `locateFile`, or assign the loader directly to
-`globalThis.initSqlJs`.
+`.duckdb()` returns a `DuckDBClient` attached to the file. SQL cells open both
+kinds of database with `database="file:<name>"`. See [Query
+databases](../guide/create/databases.mdx).
 
 ## Path and base resolution
 
@@ -133,8 +142,8 @@ has this shape:
 ```
 
 The MIME type comes from the attachment name. `.arrow` and `.parquet` use
-Apache Arrow and Apache Parquet media types. Unknown suffixes use
-`application/octet-stream`.
+Apache Arrow and Apache Parquet media types. `.db`, `.sqlite`, and `.sqlite3` use
+`application/vnd.sqlite3`. Unknown suffixes use `application/octet-stream`.
 
 Names absent from `notebook.attachments` resolve against the browser document
 base URI.
@@ -156,11 +165,14 @@ notebook = obs.Notebook.from_html(
 ```
 
 `embed_file_attachments=True` registers existing local files referenced by
-literal `FileAttachment("name")` calls inside JavaScript notebook cells.
+literal `FileAttachment("name")` calls inside JavaScript and TypeScript notebook
+cells, and by `database="file:name"` attributes of SQL cells.
 Static template literals such as ``FileAttachment(`rows.csv`)`` and imported
 aliases from `observablehq:stdlib` are also recognized. Discovery ignores
 calls in comments, string literals, regular-expression literals, Markdown
-cells, and scripts outside the `<notebook>` element.
+cells, and scripts outside the `<notebook>` element. JSX text that contains `//`,
+`/*`, or a backtick can hide the calls that follow it, so pass those names in
+`files`.
 
 Discovery populates `notebook.attachments` with data URLs and keeps each
 `FileAttachment` call in the imported document definition. Explicit `files`

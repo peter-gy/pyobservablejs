@@ -1,3 +1,5 @@
+import { reactCommitted } from "./react";
+import { isReactElement } from "./react-element";
 import { readyState } from "./ready";
 import { selectedIndexes } from "./selection";
 import type { NotebookOrigin, ResolveNotebook } from "./source";
@@ -132,6 +134,7 @@ export function mountNotebook(
 	let current: AbortController | undefined;
 	let session: RenderSession | undefined;
 	let disposed = false;
+	let displaysReact = false;
 	let beginCurrentInput: (names: ReadonlySet<string>) => void = () => {};
 
 	const dispose = () => {
@@ -157,6 +160,7 @@ export function mountNotebook(
 		const attemptSignal = AbortSignal.any([signal, current.signal]);
 		const attempt = state.start();
 		session = undefined;
+		displaysReact = false;
 		try {
 			if (!prepared) {
 				const normalized = normalizeNotebook(source, options);
@@ -278,6 +282,9 @@ export function mountNotebook(
 				values,
 				attachments: core.attachments,
 				diagnostics,
+				onDisplay(value) {
+					displaysReact ||= isReactElement(value);
+				},
 			};
 			renderNotebookView({
 				notebook,
@@ -326,14 +333,25 @@ export function mountNotebook(
 		get diagnostics() {
 			return diagnostics.errors;
 		},
-		ready(readyOptions = {}) {
-			if (disposed) return Promise.reject(new Error("Notebook mount is disposed"));
-			if (!state.captureState) return Promise.reject(new TypeError("Notebook ready requires captureState: true"));
-			return readyState(
-				state,
-				diagnostics,
-				readyOptions.signal ? AbortSignal.any([signal, readyOptions.signal]) : signal,
-			);
+		async ready(readyOptions = {}) {
+			if (disposed) throw new Error("Notebook mount is disposed");
+			if (!state.captureState) throw new TypeError("Notebook ready requires captureState: true");
+			const active = readyOptions.signal ? AbortSignal.any([signal, readyOptions.signal]) : signal;
+			const settled = await readyState(state, diagnostics, active);
+			if (!displaysReact) return settled;
+			try {
+				await reactCommitted(active);
+			} catch (cause) {
+				if (active.aborted) throw new DOMException("Notebook ready cancelled", "AbortError");
+				const diagnostic = createDiagnostic(cause, {
+					origin: "runtime",
+					phase: "rendering",
+					component: "packages/runtime/src/react.ts",
+					operation: "render React elements",
+				});
+				throw new DiagnosticError(diagnostics.report(diagnostic));
+			}
+			return settled;
 		},
 		async discover(discoveryOptions = {}) {
 			requireSession();

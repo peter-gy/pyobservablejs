@@ -21,6 +21,7 @@ CELL_KEY_ATTRIBUTE = "data-pyobservablejs-key"
 SCRIPT_TYPES = {
     "js": "module",
     "ts": "text/x-typescript",
+    "tsx": "text/x-tsx",
     "ojs": "application/vnd.observable.javascript",
     "md": "text/markdown",
     "html": "text/html",

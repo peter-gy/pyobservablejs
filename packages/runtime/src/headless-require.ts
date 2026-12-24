@@ -13,15 +13,14 @@ export function headlessRequire(aliases: Readonly<Record<string, RuntimeValue>> 
 	const resolve = (specifier: string): string => {
 		const npm = specifier.replace(/^https:\/\/(?:cdn.jsdelivr.net|cdn.observableusercontent.com)\/npm\//, "npm:");
 		if (/^(https?:|data:|blob:)/.test(npm)) return npm;
-		const bare = npm.replace(/^npm:/, "");
+		const bare = npm.replace(/^npm:/, "").replace(/\/\+esm$/, "");
 		const segments = bare.split("/");
 		const name = segments.splice(0, bare.startsWith("@") ? 2 : 1).join("/");
 		const path = segments.join("/");
 		// The classic standard library names minified UMD entry files. Native
 		// imports use the same pinned package's module entry instead of executing UMD.
 		const entry = /^(?:(?:dist|build)\/)?[^/]+(?:\.min|\.umd|\.umd\.min)\.js$/.test(path);
-		const resolved = resolveImportDefault(`npm:${name}${path && !entry ? `/${path}` : ""}`);
-		return resolved.endsWith("/+esm") ? resolved : `${resolved}/+esm`;
+		return resolveImportDefault(`npm:${name}${path && !entry ? `/${path}` : ""}`);
 	};
 	const load = async (specifier: string): Promise<RuntimeValue> => {
 		const alias = Object.prototype.hasOwnProperty.call(aliases, specifier) ? aliases[specifier] : undefined;

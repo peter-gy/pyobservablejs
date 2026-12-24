@@ -94,3 +94,37 @@ fn offline_engines_reject_remote_imports() {
     );
     engine.close().unwrap();
 }
+
+#[test]
+fn streamed_webassembly_compiles_and_reports_invalid_responses() {
+    let engine = offline();
+    let opened = request(
+        &engine,
+        "1",
+        "open",
+        json!({
+            "source": notebook(
+                "const empty = 'base64,AGFzbQEAAAA=';
+                const {instance} = await WebAssembly.instantiateStreaming(fetch(`data:application/wasm;${empty}`));
+                const failure = await WebAssembly.compileStreaming(fetch(`data:text/plain;${empty}`)).catch(String);
+                const result = [Object.keys(instance.exports).length, failure];"
+            ),
+            "options": {"selection": [0]},
+        }),
+    );
+    assert!(opened.get("result").is_some(), "{opened}");
+    let read = request(
+        &engine,
+        "2",
+        "read",
+        json!({"selector": {"name": "result"}, "options": {"format": "python"}}),
+    );
+    assert_eq!(
+        read["result"]["data"],
+        json!([
+            0,
+            "TypeError: WebAssembly response has the content type text/plain"
+        ])
+    );
+    engine.close().unwrap();
+}

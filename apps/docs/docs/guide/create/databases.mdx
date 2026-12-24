@@ -1,0 +1,110 @@
+---
+title: Query databases
+description: Query attachments, SQLite files, and DuckDB files with obs.sql.
+---
+
+# Query databases
+
+`obs.sql` creates a SQL cell. The cell displays its result as a table, and
+`output` names that result for other cells.
+
+```python
+import sqlite3
+
+import observablejs as obs
+
+with sqlite3.connect("tracks.db") as connection:
+    connection.executescript(
+        """
+        CREATE TABLE tracks (name TEXT, seconds INTEGER);
+        INSERT INTO tracks VALUES ('Intro', 95), ('Main theme', 312);
+        """
+    )
+
+notebook = obs.Notebook(
+    obs.sql(
+        "SELECT name, seconds FROM tracks WHERE seconds >= ${minimum}",
+        key="tracks",
+        output="tracks",
+        database="file:tracks.db",
+    ),
+    obs.js("const total = d3.sum(tracks, (d) => d.seconds);", key="total"),
+    files={"tracks.db": "tracks.db"},
+    variables={"minimum": 120},
+)
+notebook.view()
+```
+
+The table shows `Main theme`, and `total` is `312`. `${minimum}` becomes a query
+parameter, so `notebook.update_variables({"minimum": 0})` runs the query again
+and `total` becomes `407`.
+
+## Choose a database
+
+| `database`       | Source of the query                                                           |
+| ---------------- | ----------------------------------------------------------------------------- |
+| `"var:db"`       | [DuckDB](https://duckdb.org/) over the notebook's attachments. The default.   |
+| `"file:<name>"`  | The SQLite or DuckDB database registered as the attachment `<name>`.          |
+| `"var:<name>"`   | A database client defined by the JavaScript variable `<name>`.                |
+| Any other string | Results that Notebook Kit cached for the host page under `.observable/cache`. |
+
+Database clients load from [esm.sh](https://esm.sh/), a package delivery network,
+when a cell first uses them.
+
+SQLite cells run in every view and in the embedded [headless
+engine](../server.mdx). DuckDB runs in a
+[web worker](https://developer.mozilla.org/en-US/docs/Web/API/Web_Workers_API),
+so headless reads of DuckDB cells need `engine="chromium"`. Given a `sales.csv`
+file with `month` and `amount` columns:
+
+```python
+with obs.Notebook(
+    obs.sql("SELECT sum(amount) AS total FROM 'sales.csv'", output="totals"),
+    files={"sales.csv": "sales.csv"},
+) as notebook:
+    frame = notebook.data.using(engine="chromium")["totals"].to_polars()
+```
+
+## Database files
+
+Notebook Kit recognizes a SQLite attachment by its MIME type. Python assigns
+`application/vnd.sqlite3` to names that end in `.db`, `.sqlite`, or `.sqlite3`.
+For another name, pass a [file record](../../reference/file-attachments.mdx#accepted-files-values)
+with that `mimeType`. SQLite integers become JavaScript numbers, which are exact
+up to 2<sup>53</sup>.
+
+Notebook Kit recognizes a DuckDB attachment by the `.duckdb` suffix. It loads
+DuckDB-Wasm 1.32, which cannot read the storage format that newer DuckDB
+releases write by default. Set the storage version when you create the file:
+
+```python
+import duckdb
+
+with duckdb.connect() as connection:
+    connection.execute("ATTACH 'sales.duckdb' (STORAGE_VERSION 'v1.2.0')")
+    connection.execute("CREATE TABLE sales.orders AS SELECT 42 AS amount")
+```
+
+`Notebook.from_html(..., embed_file_attachments=True)` embeds the local files
+that SQL cells name with `file:`.
+
+## Plot from DuckDB
+
+`vg` is [Mosaic vgplot](https://idl.uw.edu/mosaic/vgplot/), a grammar for
+interactive charts that query a database. It reads the notebook's `db`. With the same `sales.csv` file, this
+notebook draws one dot per month:
+
+```python
+notebook = obs.Notebook(
+    obs.js(
+        """
+        await db.sql`CREATE TABLE IF NOT EXISTS sales AS FROM 'sales.csv'`;
+        display(vg.plot(vg.dot(vg.from("sales"), {x: "month", y: "amount"})));
+        """,
+        key="chart",
+    ),
+    files={"sales.csv": "sales.csv"},
+)
+```
+
+Each imported notebook has its own `db` and `vg` over its own attachments.

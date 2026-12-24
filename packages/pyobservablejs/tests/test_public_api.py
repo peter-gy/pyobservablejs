@@ -41,6 +41,8 @@ def test_public_namespace_is_small() -> None:
         "js",
         "md",
         "ojs",
+        "sql",
+        "tsx",
         "types",
         "errors",
         "view_from_code",
@@ -162,7 +164,6 @@ def test_advanced_types_are_namespaced_and_complete() -> None:
         "FileInput",
         "FileSnapshot",
         "FileSpec",
-        "NotebookKitCellMetadata",
         "NotebookState",
         "NotebookTheme",
         "NotebookViewOptions",
@@ -242,7 +243,9 @@ def test_file_mapping_keeps_browser_attachment_fields() -> None:
         }
     )
 
-    expected = {"rows.csv": {"url": "https://example.test/rows.csv"}}
+    expected = {
+        "rows.csv": {"mimeType": "text/csv", "url": "https://example.test/rows.csv"}
+    }
     assert notebook.state.attachments == expected
     assert notebook_session(notebook).get_state(["_attachments"]) == {
         "_attachments": expected
@@ -336,7 +339,13 @@ def test_notebook_themes_match_notebook_kit_theme_names() -> None:
             id="from_observablehq_document",
         ),
         pytest.param(
-            (obs.ojs, obs.js, obs.md, obs.html),
+            (obs.ojs, obs.js, obs.tsx, obs.md, obs.html),
+            ("source", "key", "display", "raw", "id", "pinned", "output"),
+            inspect.Parameter.POSITIONAL_OR_KEYWORD,
+            id="cell_helpers",
+        ),
+        pytest.param(
+            (obs.sql,),
             (
                 "source",
                 "key",
@@ -345,10 +354,11 @@ def test_notebook_themes_match_notebook_kit_theme_names() -> None:
                 "id",
                 "pinned",
                 "output",
-                "notebookkit_attrs",
+                "database",
+                "since",
             ),
             inspect.Parameter.POSITIONAL_OR_KEYWORD,
-            id="cell_helpers",
+            id="sql_helper",
         ),
     ],
 )
@@ -425,32 +435,33 @@ def test_view_factory_signatures_accept_notebook_view_options(
 def test_cell_options_serialize_to_notebook_html(
     script_tags: ScriptTags,
 ) -> None:
-    cell = obs.ojs(
-        "answer = 42",
-        key="answer",
-        display=False,
-        id=7,
-        pinned=True,
-        output="answer",
-        notebookkit_attrs={"database": "duckdb"},
-    )
     notebook = obs.Notebook(
-        cell,
+        obs.sql(
+            "SELECT * FROM tracks",
+            key="tracks",
+            display=False,
+            id=7,
+            pinned=True,
+            output="tracks",
+            database="file:chinook.db",
+            since="2026-01-02",
+        ),
+        obs.Cell("print(1)", mode="python", format="json"),
     )
 
-    source = notebook.to_notebook_html()
-    scripts = script_tags(source)
-    attrs = scripts[0]["attrs"]
-    assert len(scripts) == 1
-    assert scripts[0]["text"].strip() == "answer = 42"
-    assert attrs.get("id") == "7"
-    assert attrs.get("type") == "application/vnd.observable.javascript"
-    assert attrs.get("data-pyobservablejs-key") == "answer"
-    assert attrs.get("name") is None
-    assert attrs.get("output") == "answer"
-    assert attrs.get("database") == "duckdb"
-    assert "hidden" in attrs
-    assert "pinned" in attrs
+    query, loader = script_tags(notebook.to_notebook_html())
+    assert query["text"].strip() == "SELECT * FROM tracks"
+    assert query["attrs"] == {
+        "id": "7",
+        "type": "application/sql",
+        "data-pyobservablejs-key": "tracks",
+        "pinned": "",
+        "hidden": "",
+        "database": "file:chinook.db",
+        "output": "tracks",
+        "since": "2026-01-02",
+    }
+    assert loader["attrs"]["format"] == "json"
 
 
 def test_implicit_cell_ids_skip_explicit_ids(script_tags: ScriptTags) -> None:
@@ -522,56 +533,28 @@ def test_notebook_sources_expose_their_runtime_profile() -> None:
     ]
 
 
-def test_cell_notebookkit_attrs_reject_reserved_fields() -> None:
-    with pytest.raises(ValueError, match="reserved fields: hidden, output"):
-        obs.ojs(
-            "answer = 42",
-            output="answer",
-            notebookkit_attrs=cast(
-                Any,
-                {"hidden": True, "output": "other"},
-            ),
-        )
-
-
 def test_cell_and_helpers_share_one_first_class_schema() -> None:
-    expected = obs.Cell(
-        "answer = 42",
-        mode="ojs",
-        key="answer",
-        display=False,
-        raw=True,
-        id=7,
-        pinned=True,
-        output="answer",
-        notebookkit_attrs={"database": "duckdb"},
+    options: Any = {
+        "key": "answer",
+        "display": False,
+        "raw": True,
+        "id": 7,
+        "pinned": True,
+        "output": "answer",
+    }
+
+    assert obs.tsx("<b>42</b>", **options) == obs.Cell(
+        "<b>42</b>", mode="tsx", **options
+    )
+    assert obs.sql("SELECT 42", **options) == obs.Cell(
+        "SELECT 42", mode="sql", database="var:db", **options
     )
 
-    actual = obs.ojs(
-        "answer = 42",
-        key="answer",
-        display=False,
-        raw=True,
-        id=7,
-        pinned=True,
-        output="answer",
-        notebookkit_attrs={"database": "duckdb"},
-    )
 
-    assert actual == expected
-
-
-def test_cell_validates_mode_and_attribute_collisions_at_construction() -> None:
+def test_cell_validates_mode_at_construction() -> None:
     bad_mode: Any = "unknown"
     with pytest.raises(ValueError, match="Unsupported Observable cell mode"):
         obs.Cell("answer = 42", mode=bad_mode)
-
-    with pytest.raises(ValueError, match="reserved fields: key, name"):
-        obs.Cell(
-            "answer = 42",
-            key="answer",
-            notebookkit_attrs=cast(Any, {"key": "other", "name": "answer"}),
-        )
 
 
 def test_cell_helpers_require_source_strings() -> None:
@@ -687,5 +670,5 @@ def test_public_api_rejects_unknown_constructor_options() -> None:
 
 def test_notebook_requires_explicit_cell_helpers() -> None:
     source: Any = "answer = 42"
-    with pytest.raises(TypeError, match="obs.ojs"):
+    with pytest.raises(TypeError, match="obs.Cell or a cell helper"):
         obs.Notebook(source)

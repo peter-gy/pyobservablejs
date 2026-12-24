@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import pathlib
 
+import observablejs as obs
 import pytest
 from helpers import (
     CommentNodes,
@@ -58,6 +59,93 @@ def test_from_html_embeds_static_template_and_stdlib_alias_file_attachments(
     assert (
         decode_data_url(widget.state.attachments["aliased.csv"]["url"])[1] == b"x\n2\n"
     )
+
+
+def test_from_html_embeds_file_databases_of_sql_cells(tmp_path: pathlib.Path) -> None:
+    for name in ("chinook.db", "sales.duckdb", "unused.db"):
+        (tmp_path / name).write_bytes(name.encode())
+    notebook = tmp_path / "example.html"
+    notebook.write_text(
+        """<notebook>
+  <script type="application/sql" database="file:./chinook.db">SELECT 1</script>
+  <script type="application/sql+view" database="file:sales.duckdb">SELECT 2</script>
+  <script type="application/sql" database="var:unused">SELECT 3</script>
+  <script type="text/markdown" database="file:unused.db">Text</script>
+</notebook>""",
+        encoding="utf-8",
+    )
+
+    attachments = notebook_from_html_path(notebook).state.attachments
+
+    assert set(attachments) == {"chinook.db", "sales.duckdb"}
+    assert attachments["chinook.db"]["mimeType"] == "application/vnd.sqlite3"
+    assert decode_data_url(attachments["sales.duckdb"]["url"])[1] == b"sales.duckdb"
+
+
+def test_from_html_embeds_attachments_beside_jsx(tmp_path: pathlib.Path) -> None:
+    names = [f"{name}.png" for name in ("text", "tag", "void", "nested", "after")]
+    for name in (*names, "quoted.png", "comment.png"):
+        (tmp_path / name).write_bytes(b"png")
+    notebook = tmp_path / "example.html"
+    notebook.write_text(
+        """<notebook><script type="text/x-tsx">
+const text = <p>Don't stop {name}'s {FileAttachment("text.png").href}</p>;
+const tag = <b>1</b>, logo = FileAttachment("tag.png");
+const rule = <hr title="a" />, icon = FileAttachment("void.png");
+const nested = <ul>{rows.map((d) => <li>{d}/{FileAttachment("nested.png").href}</li>)}</ul>;
+const skipped = 'FileAttachment("quoted.png")'; // FileAttachment("comment.png")
+const after = FileAttachment("./after.png");
+</script></notebook>""",
+        encoding="utf-8",
+    )
+
+    assert set(notebook_from_html_path(notebook).state.attachments) == set(names)
+
+
+def test_from_html_embeds_attachments_after_crlf_line_continuations(
+    tmp_path: pathlib.Path,
+) -> None:
+    (tmp_path / "x.csv").write_text("x", encoding="utf-8")
+    source = (
+        "<notebook><script>const s = 'a \\\r\nb'; "
+        'const f = FileAttachment("x.csv");</script></notebook>'
+    )
+
+    notebook = obs.Notebook.from_html(
+        source, base_path=tmp_path, embed_file_attachments=True
+    )
+
+    assert list(notebook.files) == ["x.csv"]
+
+
+def test_file_records_infer_their_database_type() -> None:
+    notebook = obs.Notebook(
+        files={
+            "chinook.db": {"url": "https://e.test/chinook"},
+            "other.db": {"url": "https://e.test/other", "mimeType": "text/plain"},
+        }
+    )
+
+    assert notebook.files["chinook.db"].mime_type == "application/vnd.sqlite3"
+    assert notebook.files["other.db"].mime_type == "text/plain"
+
+
+def test_files_identify_attachments_by_normalized_path() -> None:
+    notebook = obs.Notebook(
+        obs.js('const rows = FileAttachment("data/../rows.csv").csv();'),
+        files={"./rows.csv": "data:text/csv,x", "https://e.test/a//b": "data:,y"},
+    )
+
+    assert list(notebook.files) == ["rows.csv", "https://e.test/a//b"]
+    assert notebook.files["./rows.csv"].name == "rows.csv"
+    assert notebook.files.aio["data/../rows.csv"].name == "rows.csv"
+    sources = notebook.data["rows"].sources
+    assert sources is not None
+    assert [(source.name, source.url) for source in sources] == [
+        ("rows.csv", "data:text/csv,x")
+    ]
+    with pytest.raises(ValueError, match="attachment 'rows.csv' more than once"):
+        obs.Notebook(files={"rows.csv": "data:,x", "./rows.csv": "data:,y"})
 
 
 def test_from_html_embeds_only_bare_file_attachment_calls(

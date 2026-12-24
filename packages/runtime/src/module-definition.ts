@@ -1,7 +1,7 @@
 import type { ModuleDefinition, VariableDefinition, RuntimeValue } from "@observablehq/runtime";
 import { analyzeNotebook, notebookDefinedNamesFromAnalysis } from "./graph";
 import { createRuntimeDefinition } from "./definition";
-import { createRuntimeBuiltins } from "./environment";
+import { bindDatabaseBuiltins, createRuntimeBuiltins } from "./environment";
 import { registerAttachments } from "./attachments";
 import { isCallable } from "./value-kind";
 import type { ImportModule } from "./import-code";
@@ -32,7 +32,7 @@ export function createNotebookModule(
 	return (native) => {
 		signal.throwIfAborted();
 		const main = native.module();
-		const attachments = registerAttachments(attachmentInfo);
+		const attachments = registerAttachments(attachmentInfo, baseUrl);
 		cleanups.push(() => attachments.cleanup());
 		const { builtins, scope } = createRuntimeBuiltins(
 			root,
@@ -48,14 +48,11 @@ export function createNotebookModule(
 		cleanups.push(() => scope.cleanup());
 		builtins.display = () => (value: RuntimeValue) => value;
 		builtins.view = () => (value: { value: RuntimeValue }) => value.value;
-		const referenced = new Set(analysis.graph.cells.flatMap((cell) => cell.references));
-		for (const name of referenced) {
-			if (names.has(name) || !Object.prototype.hasOwnProperty.call(builtins, name)) continue;
-			const value = builtins[name];
+		for (const [name, value] of Object.entries(builtins)) {
 			// SAFETY: Runtime libraries contain callable variable definitions or constant values.
-			const definition = isCallable(value) ? (value as VariableDefinition) : () => value;
-			main.define(name, [], definition);
+			main.builtin(name, [], isCallable(value) ? (value as VariableDefinition) : () => value);
 		}
+		bindDatabaseBuiltins(main, attachments);
 		const defineCell = (cell: (typeof analysis.cells)[number]) => {
 			if (!cell.definition) return;
 			for (const imported of cell.definition.importDefinitions ?? [])

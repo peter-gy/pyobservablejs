@@ -12,10 +12,11 @@ import base64
 import mimetypes
 import pathlib
 import re
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping
 from html.parser import HTMLParser
 from typing import NamedTuple, cast
 
+from ._attachment_names import attachment_name, is_url
 from .types import FileInput, FileSpec
 
 FileAttachment = FileSpec
@@ -64,6 +65,15 @@ _REGEX_PREFIX_KEYWORDS = {
     "yield",
 }
 _CONTROL_CONDITION_KEYWORDS = {"catch", "for", "if", "while", "with"}
+_STRING_PREFIX_KEYWORDS = _REGEX_PREFIX_KEYWORDS | {"as", "export", "from", "import"}
+_SQL_SCRIPT_TYPES = {"application/sql", "application/sql+view"}
+_MIME_TYPES = {
+    ".arrow": "application/vnd.apache.arrow.file",
+    ".db": "application/vnd.sqlite3",
+    ".parquet": "application/vnd.apache.parquet",
+    ".sqlite": "application/vnd.sqlite3",
+    ".sqlite3": "application/vnd.sqlite3",
+}
 
 
 class _ScriptBlock(NamedTuple):
@@ -99,10 +109,13 @@ def normalize_files(
     if not files:
         return {}
     base = pathlib.Path(base_path).expanduser().resolve() if base_path else None
-    return {
-        name: _normalize_file_info(name, value, base_path=base)
-        for name, value in files.items()
-    }
+    attachments: dict[str, FileAttachment] = {}
+    for key, value in files.items():
+        name = attachment_name(key)
+        if name in attachments:
+            raise ValueError(f"files name the attachment {name!r} more than once")
+        attachments[name] = _normalize_file_info(name, value, base_path=base)
+    return attachments
 
 
 def prepare_source(
@@ -114,7 +127,8 @@ def prepare_source(
 ) -> tuple[str, dict[str, FileAttachment]]:
     """Prepare Notebook Kit HTML and discovered attachments.
 
-    ``embed`` discovers local ``FileAttachment`` files. ``rewrite_imports``
+    ``embed`` discovers local ``FileAttachment`` files and ``file:`` databases.
+    ``rewrite_imports``
     rewrites relative JavaScript imports to data URLs. Either option needs a
     base path because the source string has no filesystem owner.
     """
@@ -148,12 +162,15 @@ def _normalize_file_info(
         return cast(
             FileAttachment,
             {
-                key: mapping[key]
-                for key in ("url", "mimeType", "lastModified", "size")
-                if key in mapping
+                "mimeType": _guess_mime_type(name),
+                **{
+                    key: mapping[key]
+                    for key in ("url", "mimeType", "lastModified", "size")
+                    if key in mapping
+                },
             },
         )
-    if isinstance(value, str) and _is_url(value):
+    if isinstance(value, str) and is_url(value):
         return {"url": value, "mimeType": _guess_mime_type(name)}
     path = pathlib.Path(value).expanduser()
     if not path.is_absolute():
@@ -166,25 +183,33 @@ def _collect_attachments(
 ) -> dict[str, FileAttachment]:
     attachments: dict[str, FileAttachment] = {}
     for script in _iter_notebook_script_blocks(source):
-        if not _is_javascript_script(script.attrs):
-            continue
+        for reference in _attachment_references(script):
+            name = attachment_name(reference)
+            if is_url(name) or name in attachments:
+                continue
+            path = (base_path / name).resolve()
+            if path.is_file():
+                attachments[name] = _file_info(name, path)
+    return attachments
+
+
+def _attachment_references(script: _ScriptBlock) -> Iterator[str]:
+    attrs = _script_attrs(script.attrs)
+    if _script_type(attrs) in _SQL_SCRIPT_TYPES:
+        database = attrs.get("database", "")
+        if database.startswith("file:"):
+            yield database.removeprefix("file:")
+    elif _is_javascript_script(script.attrs):
         code_mask = _javascript_code_mask(script.body)
         names = {
             "FileAttachment",
             *_stdlib_file_attachment_aliases(script.body, code_mask),
         }
         for match in _file_attachment_call_re(names).finditer(script.body):
-            if not code_mask[match.start()]:
-                continue
-            if not _has_bare_token_start(script.body, match.start(), code_mask):
-                continue
-            name = match.group("quoted") or match.group("template") or ""
-            if _is_url(name) or name in attachments:
-                continue
-            path = (base_path / name).resolve()
-            if path.is_file():
-                attachments[name] = _file_info(name, path)
-    return attachments
+            if code_mask[match.start()] and _has_bare_token_start(
+                script.body, match.start(), code_mask
+            ):
+                yield match.group("quoted") or match.group("template") or ""
 
 
 def _embed_local_imports(source: str, base_path: pathlib.Path) -> str:
@@ -280,9 +305,11 @@ def _script_attrs_text(open_tag: str) -> str:
 
 
 def _is_javascript_script(attrs: str) -> bool:
-    value = _script_attrs(attrs).get("type", "module")
-    script_type = value.strip().lower()
-    return script_type not in _NON_JAVASCRIPT_SCRIPT_TYPES
+    return _script_type(_script_attrs(attrs)) not in _NON_JAVASCRIPT_SCRIPT_TYPES
+
+
+def _script_type(attrs: Mapping[str, str]) -> str:
+    return attrs.get("type", "module").strip().lower()
 
 
 def _script_attrs(attrs: str) -> dict[str, str]:
@@ -385,7 +412,7 @@ def _javascript_code_mask(source: str) -> list[bool]:
             index = _mask_regex(source, mask, index)
         elif char == "`":
             index = _mask_template(source, mask, index)
-        elif char in {"'", '"'}:
+        elif char in {"'", '"'} and _starts_string_literal(source, index):
             index = _mask_string(source, mask, index, char)
         else:
             index += 1
@@ -410,13 +437,29 @@ def _mask_string(source: str, mask: list[bool], start: int, quote: str) -> int:
         mask[index] = False
         char = source[index]
         if escaped:
-            escaped = False
+            # A line continuation escapes both characters of a CRLF ending.
+            escaped = source.startswith("\r\n", index)
         elif char == "\\":
             escaped = True
+        elif char == "\n":
+            return index
         elif char == quote and index != start:
             return index + 1
         index += 1
     return index
+
+
+def _starts_string_literal(source: str, start: int) -> bool:
+    """Tell a string's opening quote from an apostrophe in JSX text.
+
+    Text such as ``Don't`` and ``{name}'s`` puts it after a word or an expression.
+    """
+    if source[start - 1 : start] == "}":
+        return False
+    if not start or not _is_js_identifier_part(source[start - 1]):
+        return True
+    word, _ = _identifier_ending_at(source, start - 1)
+    return word in _STRING_PREFIX_KEYWORDS
 
 
 def _mask_template(source: str, mask: list[bool], start: int) -> int:
@@ -453,7 +496,7 @@ def _mask_template_expression(source: str, mask: list[bool], start: int) -> int:
             index = _mask_regex(source, mask, index)
         elif char == "`":
             index = _mask_template(source, mask, index)
-        elif char in {"'", '"'}:
+        elif char in {"'", '"'} and _starts_string_literal(source, index):
             index = _mask_string(source, mask, index, char)
         elif char == "{":
             depth += 1
@@ -470,6 +513,8 @@ def _mask_template_expression(source: str, mask: list[bool], start: int) -> int:
 
 
 def _starts_regex_literal(source: str, start: int, mask: list[bool]) -> bool:
+    if _closes_jsx_tag(source, start):
+        return False
     index = _previous_code_index(source, start, mask)
     if index < 0:
         return True
@@ -484,6 +529,16 @@ def _starts_regex_literal(source: str, start: int, mask: list[bool]) -> bool:
             keyword = _keyword_before(source, open_paren, mask)
             return keyword in _CONTROL_CONDITION_KEYWORDS
     return source[index] in "({[=,:;!&|?+-*~%^<>"
+
+
+def _closes_jsx_tag(source: str, slash: int) -> bool:
+    """Recognize the slash in tags such as ``</b>`` and ``<img src="a.png" />``."""
+    if source[slash - 1 : slash] == "<":
+        return True
+    index = slash - 1
+    while index >= 0 and source[index].isspace():
+        index -= 1
+    return source.startswith("/>", slash) and source[index : index + 1] in {"'", '"'}
 
 
 def _previous_code_index(source: str, start: int, mask: list[bool]) -> int:
@@ -577,6 +632,8 @@ def _mask_regex(source: str, mask: list[bool], start: int) -> int:
             in_character_class = True
         elif char == "]":
             in_character_class = False
+        elif char == "\n":
+            return index
         elif char == "/" and index != start and not in_character_class:
             index += 1
             while index < len(source) and (
@@ -616,20 +673,9 @@ def _data_url_bytes(name: str, data: bytes) -> str:
 
 
 def _guess_mime_type(name: str) -> str:
-    custom = {
-        ".arrow": "application/vnd.apache.arrow.file",
-        ".parquet": "application/vnd.apache.parquet",
-    }
     suffix = pathlib.PurePosixPath(name).suffix.lower()
     return (
-        custom.get(suffix)
+        _MIME_TYPES.get(suffix)
         or mimetypes.guess_type(name)[0]
         or "application/octet-stream"
     )
-
-
-def _is_url(value: str) -> bool:
-    # A drive letter satisfies URI scheme grammar but names a local Windows path.
-    if re.match(r"^[a-zA-Z]:", value):
-        return False
-    return bool(re.match(r"^[a-zA-Z][a-zA-Z0-9+.-]*:", value))

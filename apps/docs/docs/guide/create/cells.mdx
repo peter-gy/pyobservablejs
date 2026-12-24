@@ -1,11 +1,11 @@
 ---
 title: Author notebook cells
-description: Create Notebook Kit cells with obs.js, obs.ojs, obs.md, and obs.html.
+description: Create Notebook Kit cells for JavaScript, React, Markdown, HTML, and SQL.
 ---
 
 # Author notebook cells
 
-`Notebook` accepts cells from four helpers. Each helper wraps a source string
+`Notebook` accepts cells from six helpers. Each helper wraps a source string
 in one [Notebook Kit](https://observablehq.com/notebook-kit/) cell mode. Notebook
 Kit analyzes references between cells and reruns dependent cells when values
 change.
@@ -14,8 +14,10 @@ change.
 | --------------- | -------------------------------- |
 | `obs.js(...)`   | Standard Notebook Kit JavaScript |
 | `obs.ojs(...)`  | Observable JavaScript            |
+| `obs.tsx(...)`  | TypeScript with React JSX        |
 | `obs.md(...)`   | Markdown                         |
 | `obs.html(...)` | HTML                             |
+| `obs.sql(...)`  | SQL                              |
 
 Top-level declarations in JavaScript cells form a reactive graph: when a
 value changes, every cell that references it runs again. Move the exponent
@@ -123,6 +125,40 @@ obs.ojs(
 
 Both cell modes participate in the same Notebook Kit graph.
 
+## React cells
+
+`obs.tsx` creates a TypeScript cell that can contain
+[JSX](https://react.dev/learn/writing-markup-with-jsx), the markup syntax of
+[React](https://react.dev/). Components are top-level declarations, so any cell
+can render them.
+
+```python
+notebook = obs.Notebook(
+    obs.tsx(
+        """
+        function Counter({step}: {step: number}) {
+          const [total, setTotal] = React.useState(0);
+          return <button onClick={() => setTotal(total + step)}>Total {total}</button>;
+        }
+        """,
+        key="counter",
+    ),
+    obs.tsx("<Counter step={step} />", key="button"),
+    variables={"step": 1},
+)
+view = notebook.view("button")
+view
+```
+
+The button adds `step` to its total on each click. A component keeps its state
+when a referenced value changes, so `notebook.update_variables({"step": 5})`
+changes the increment and preserves the total. Closing the view unmounts the
+component. A component that throws while it renders leaves its cell empty and
+reports the error in the browser console, outside `view.diagnostics`. Wrap it in an
+[error boundary](https://react.dev/reference/react/Component#catching-rendering-errors-with-an-error-boundary)
+to show a message. `React`, `ReactDOM`, and the JSX runtime load from
+[esm.sh](https://esm.sh/), a package delivery network.
+
 ## Markdown and HTML cells
 
 `obs.md` renders Markdown. `obs.html` renders HTML. Both interpolate JavaScript
@@ -136,9 +172,14 @@ notebook = obs.Notebook(
 )
 ```
 
+## SQL cells
+
+`obs.sql` queries the notebook's attachments, a SQLite or DuckDB file, or a
+database client defined in JavaScript. See [Query databases](databases.mdx).
+
 ## Cell options
 
-Every helper accepts the same options.
+Every helper accepts these options.
 
 ```python
 obs.js(
@@ -159,8 +200,8 @@ obs.js(
   source](../customize/themes-and-source.mdx).
 - `raw=True` preserves the source string exactly, including indentation and
   surrounding newlines.
-- `id` is Notebook Kit serialization metadata. `output` and
-  `notebookkit_attrs` expose mode-specific Notebook Kit metadata.
+- `output` names the value of a Markdown, HTML, or SQL cell for other cells.
+- `id` is Notebook Kit serialization metadata.
 
 See [Cell helpers](../../reference/cell-helpers.mdx) for the full signature and
 error behavior, and [Browser execution](../customize/browser-execution.mdx)

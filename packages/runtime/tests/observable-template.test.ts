@@ -25,7 +25,7 @@ test("inspects classic template dependencies and imports while retaining authore
 		cell: 1,
 		kind: "dynamic",
 		source: "example-package/file.js",
-		resolved: "https://cdn.jsdelivr.net/npm/example-package/file.js/+esm",
+		resolved: "https://esm.sh/example-package/file.js",
 		bindings: [],
 		injections: [],
 	});

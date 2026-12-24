@@ -44,6 +44,7 @@ if TYPE_CHECKING:
 CellMode: TypeAlias = Literal[
     "js",
     "ts",
+    "tsx",
     "ojs",
     "md",
     "html",
@@ -178,14 +179,6 @@ class FileSnapshot(Mapping[str, str | int]):
             return self[key]
         except KeyError:
             return default
-
-
-class NotebookKitCellMetadata(TypedDict, total=False):
-    """Mode-specific Notebook Kit cell metadata."""
-
-    database: str
-    format: CellFormat
-    since: str | int | float
 
 
 class ObservableSource(TypedDict, total=False):
@@ -450,7 +443,6 @@ __all__ = [
     "ImportBinding",
     "ImportInfo",
     "NotebookInspection",
-    "NotebookKitCellMetadata",
     "NotebookState",
     "NotebookTheme",
     "NotebookViewOptions",

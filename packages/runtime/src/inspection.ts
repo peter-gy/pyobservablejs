@@ -10,12 +10,12 @@ import {
 import type { NotebookOrigin } from "./source";
 import { notebookReference, resolveNotebookReference, notebookSourceUrl } from "./import-code";
 import { parseCell } from "@observablehq/parser";
-import { simple, base, type RecursiveVisitors } from "acorn-walk";
-import type { AnyNode, ImportDeclaration, ImportSpecifier } from "acorn";
-import type { AttachmentInfo } from "./attachment-info";
+import type { AnyNode, CallExpression, ImportDeclaration, ImportSpecifier } from "acorn";
+import { attachmentName, type AttachmentInfo } from "./attachment-info";
+import { isModuleMode } from "./cell-mode";
 import type { RuntimeProfile } from "./source";
 import { analyzeNotebook, type CellGraph, type NotebookAnalysis, type NotebookGraph } from "./graph";
-import { isString } from "./value-kind";
+import { isObjectValue, isString } from "./value-kind";
 import { observableTemplateCell } from "./observable-template";
 
 export type ImportBinding = Readonly<{ imported: string; local: string }>;
@@ -84,7 +84,7 @@ export function inspectAnalysis(
 					index,
 					options.origin,
 				)
-			: { imports: [], urls: [] };
+			: { imports: [], urls: [], files: [] };
 		imports.push(...references.imports);
 		return Object.freeze({
 			...graph,
@@ -96,13 +96,16 @@ export function inspectAnalysis(
 			source: cell.value,
 			pinned: cell.pinned,
 			hidden: cell.hidden,
-			files: Object.freeze([...(definition?.files ?? [])]),
+			files: Object.freeze(references.files),
 			urls: Object.freeze(references.urls),
 			databases: Object.freeze([...(definition?.databases ?? [])]),
 			secrets: Object.freeze([...(definition?.secrets ?? [])]),
 		});
 	});
-	const fileCells = new Map<string, number[]>(Object.keys(options.attachments ?? {}).map((name) => [name, []]));
+	const registered = new Map(
+		Object.entries(options.attachments ?? {}).map(([name, info]) => [attachmentName(name), info]),
+	);
+	const fileCells = new Map<string, number[]>(Array.from(registered.keys(), (name) => [name, []]));
 	for (const cell of cells) {
 		for (const name of cell.files) {
 			const indexes = fileCells.get(name);
@@ -113,8 +116,8 @@ export function inspectAnalysis(
 	const attachments = Array.from(fileCells, ([name, indexes]) =>
 		Object.freeze({
 			name,
-			url: options.attachments?.[name]?.url ?? (/^(https?:|data:)/.test(name) ? name : null),
-			...options.attachments?.[name],
+			url: /^(https?:|data:)/.test(name) ? name : null,
+			...registered.get(name),
 			cells: Object.freeze(indexes),
 		}),
 	);
@@ -146,6 +149,7 @@ export function inspectAnalysis(
 }
 
 type ObservableSpecifier = ImportSpecifier & { view?: boolean; mutable?: boolean };
+type ParsedReferences = { body: AnyNode | null; files: string[] };
 type ObservableImport = ImportDeclaration & { injections?: ObservableSpecifier[] };
 
 function cellReferences(cell: Cell, index: number, origin?: NotebookOrigin) {
@@ -154,47 +158,27 @@ function cellReferences(cell: Cell, index: number, origin?: NotebookOrigin) {
 		const reference = notebookReference(resolved);
 		return reference === null ? resolved : notebookSourceUrl(resolveNotebookReference(reference, origin));
 	};
-	const node =
-		cell.mode === "ojs"
-			? parseCell(cell.value).body
-			: cell.mode === "js" || cell.mode === "ts"
-				? parseJavaScript(cell.value, cell.mode).body
-				: parseJavaScript(transpileTemplate(cell)).body;
-	if (!node) return { imports: [], urls: [] };
+	const { body, files } = parseReferences(cell);
 	const imports: NotebookImport[] = [];
 	const urls = new Set<string>();
-	simple(
-		node,
-		{
-			CallExpression(call) {
-				const target = call.callee;
-				const fetch = target.type === "Identifier" && target.name === "fetch";
-				const loader =
-					target.type === "MemberExpression" &&
-					target.object.type === "Identifier" &&
-					target.object.name === "d3" &&
-					!target.computed &&
-					target.property.type === "Identifier" &&
-					["csv", "tsv", "json", "text", "xml"].includes(target.property.name);
-				if (!fetch && !loader) return;
-				const argument = call.arguments[0];
-				if (!argument) return;
-				const url = constantString(argument);
+	if (body) {
+		walkSyntax(body, (node) => {
+			if (node.type === "CallExpression") {
+				const url = requestUrl(node);
 				if (url !== null) urls.add(url);
-			},
-			ImportDeclaration(declaration) {
-				if ("importKind" in declaration && declaration.importKind === "type") return;
-				const source = String(declaration.source.value);
+			} else if (node.type === "ImportDeclaration") {
+				if ("importKind" in node && node.importKind === "type") return;
+				const source = String(node.source.value);
 				const resolved = resolve(cell.mode === "ojs" && !/^\w+:/.test(source) ? `observable:${source}` : source);
 				// SAFETY: Observable's import AST extends Acorn with view, mutable, and injection bindings.
-				const observable = declaration as ObservableImport;
+				const observable = node as ObservableImport;
 				imports.push(
 					freezeImport({
 						cell: index,
 						kind: "static",
 						source,
 						resolved,
-						bindings: declaration.specifiers
+						bindings: node.specifiers
 							.filter((specifier) => !("importKind" in specifier) || specifier.importKind !== "type")
 							.map((specifier) => {
 								if (specifier.type === "ImportNamespaceSpecifier")
@@ -206,21 +190,44 @@ function cellReferences(cell: Cell, index: number, origin?: NotebookOrigin) {
 						injections: observable.injections?.map(importBinding) ?? [],
 					}),
 				);
-			},
-			ImportExpression(expression) {
-				const source = constantString(expression.source);
+			} else if (node.type === "ImportExpression") {
+				const source = constantString(node.source);
 				let resolved = source;
 				if (source !== null) {
 					if (cell.mode !== "ojs") resolved = resolve(source);
-					else if (!/^(\w+:|\.?\.?\/)/.test(source))
-						resolved = resolve(`npm:${source}${/\.(js|mjs|cjs)$/.test(source) ? "/+esm" : ""}`);
+					else if (!/^(\w+:|\.?\.?\/)/.test(source)) resolved = resolve(`npm:${source}`);
 				}
 				imports.push(freezeImport({ cell: index, kind: "dynamic", source, resolved, bindings: [], injections: [] }));
-			},
-		},
-		templateWalker,
-	);
-	return { imports, urls: [...urls] };
+			}
+		});
+	}
+	return { imports, urls: [...urls], files: [...new Set(files.map(attachmentName))] };
+}
+
+/** Parse the authored source, or the template that Notebook Kit compiles for it. */
+function parseReferences(cell: Cell): ParsedReferences {
+	if (cell.mode === "ojs") {
+		const { body, fileAttachments } = parseCell(cell.value);
+		return { body, files: [...fileAttachments.keys()] };
+	}
+	const { body, files } = isModuleMode(cell.mode)
+		? parseJavaScript(cell.value, cell.mode)
+		: parseJavaScript(transpileTemplate(cell));
+	return { body, files: files.map((file) => file.argument) };
+}
+
+/** The constant URL of a `fetch` or `d3` loader call. */
+function requestUrl({ callee, arguments: [argument] }: CallExpression): string | null {
+	const loads =
+		callee.type === "Identifier"
+			? callee.name === "fetch"
+			: callee.type === "MemberExpression" &&
+				callee.object.type === "Identifier" &&
+				callee.object.name === "d3" &&
+				!callee.computed &&
+				callee.property.type === "Identifier" &&
+				["csv", "tsv", "json", "text", "xml"].includes(callee.property.name);
+	return loads && argument ? constantString(argument) : null;
 }
 
 function constantString(node: AnyNode): string | null {
@@ -259,28 +266,19 @@ function freezeImport(value: NotebookImport): NotebookImport {
 	});
 }
 
-const expressionNode: NonNullable<RecursiveVisitors<undefined>["Expression"]> = (node, state, visit) => {
-	// SAFETY: These parser extensions wrap an expression and carry erased type metadata.
-	visit((node as AnyNode & { expression: AnyNode }).expression, state);
-};
-const templateWalker = {
-	...base,
-	ViewExpression() {},
-	MutableExpression() {},
-	TSInterfaceDeclaration() {},
-	TSTypeAliasDeclaration() {},
-	TSDeclareFunction() {},
-	TSDeclareMethod() {},
-	TSIndexSignature() {},
-	TSNamespaceExportDeclaration() {},
-	TSEnumDeclaration() {},
-	TSModuleDeclaration() {},
-	TSImportEqualsDeclaration() {},
-	TSExportAssignment() {},
-	TSAsExpression: expressionNode,
-	TSTypeAssertion: expressionNode,
-	TSNonNullExpression: expressionNode,
-	TSSatisfiesExpression: expressionNode,
-	TSInstantiationExpression: expressionNode,
-	TSTypeCastExpression: expressionNode,
-};
+/** Visit executable nodes in source order, including parser extensions such as JSX. */
+function walkSyntax(node: AnyNode, visit: (node: AnyNode) => void): void {
+	const type: string = node.type;
+	// Ambient modules and namespaces are erased with their imports.
+	if (type === "TSModuleDeclaration") return;
+	visit(node);
+	for (const property of Object.values(node)) {
+		for (const child of Array.isArray(property) ? property : [property]) {
+			if (isSyntaxNode(child)) walkSyntax(child, visit);
+		}
+	}
+}
+
+function isSyntaxNode<Value>(value: Value): value is Value & AnyNode {
+	return isObjectValue(value) && "type" in value && isString(value.type) && "start" in value;
+}
