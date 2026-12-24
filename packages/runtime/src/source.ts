@@ -1,4 +1,5 @@
-import { deserialize, toNotebook, type Notebook, type NotebookSpec } from "@observablehq/notebook-kit";
+import { deserialize, toNotebook } from "@observablehq/notebook-kit";
+import type { Notebook, NotebookSpec } from "@observablehq/notebook-kit";
 import type { AttachmentInfo } from "./attachment-info";
 import { isNumber, isObjectValue, isString } from "./value-kind";
 
@@ -30,17 +31,19 @@ export type NormalizedNotebook = {
 type SourceOptions = { runtimeProfile?: RuntimeProfile; origin?: NotebookOrigin };
 
 export function normalizeNotebook(source: string | NotebookSpec, options: SourceOptions = {}): NormalizedNotebook {
-	if (!isString(source))
+	if (!isString(source)) {
 		return {
 			notebook: toNotebook(source),
 			runtimeProfile: options.runtimeProfile ?? "notebook-kit",
 			origin: options.origin,
 		};
+	}
 	const document = new DOMParser().parseFromString(source, "text/html");
 	const root = document.querySelector("notebook");
 	const profile = root?.getAttribute("data-pyobservablejs-runtime-profile") ?? options.runtimeProfile ?? "notebook-kit";
-	if (profile !== "observable" && profile !== "notebook-kit")
+	if (profile !== "observable" && profile !== "notebook-kit") {
 		throw new Error(`Unknown notebook runtime profile: ${profile}`);
+	}
 	const encodedOrigin = root?.getAttribute("data-pyobservablejs-origin");
 	const origin = encodedOrigin ? parseNotebookOrigin(JSON.parse(encodedOrigin)) : options.origin;
 	return {
@@ -51,21 +54,34 @@ export function normalizeNotebook(source: string | NotebookSpec, options: Source
 }
 
 export function parseNotebookOrigin<Value>(value: Value): NotebookOrigin {
-	if (!isObjectValue(value) || Array.isArray(value)) throw new Error("Notebook origin must be an object");
+	if (!isObjectValue(value) || Array.isArray(value)) {
+		throw new Error("Notebook origin must be an object");
+	}
 	const id = "id" in value ? value.id : undefined;
 	const version = "version" in value ? value.version : undefined;
 	const format = "format" in value ? value.format : undefined;
-	if (id != null && !isString(id)) throw new Error("Notebook origin id must be a string");
-	if (version != null && (!isNumber(version) || !Number.isSafeInteger(version) || version < 0))
+	if (id !== null && id !== undefined && !isString(id)) {
+		throw new Error("Notebook origin id must be a string");
+	}
+	if (
+		version !== null &&
+		version !== undefined &&
+		(!isNumber(version) || !Number.isSafeInteger(version) || version < 0)
+	) {
 		throw new Error("Notebook origin version must be a nonnegative integer");
-	if (format !== undefined && format !== "classic" && format !== "notebook-kit")
+	}
+	if (format !== undefined && format !== "classic" && format !== "notebook-kit") {
 		throw new Error("Unknown notebook source format");
+	}
 	const resolutions: Record<string, string> = {};
 	if ("resolutions" in value) {
-		if (!isObjectValue(value.resolutions) || Array.isArray(value.resolutions))
+		if (!isObjectValue(value.resolutions) || Array.isArray(value.resolutions)) {
 			throw new Error("Notebook resolutions must be an object");
+		}
 		for (const [name, resolution] of Object.entries(value.resolutions)) {
-			if (!isString(resolution)) throw new Error("Notebook resolution must be a string");
+			if (!isString(resolution)) {
+				throw new Error("Notebook resolution must be a string");
+			}
 			Object.defineProperty(resolutions, name, { value: resolution, enumerable: true });
 		}
 	}

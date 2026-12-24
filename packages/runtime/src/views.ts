@@ -1,4 +1,5 @@
-import { sameValue, type RuntimeValue } from "./values";
+import { sameValue } from "./values";
+import type { RuntimeValue } from "./values";
 
 export type ViewTarget = EventTarget & {
 	value?: RuntimeValue;
@@ -19,10 +20,18 @@ export function isViewTarget<Value>(value: Value): value is Value & ViewTarget {
 
 export function readViewValue(view: ViewTarget): RuntimeValue {
 	if (view instanceof HTMLInputElement) {
-		if (view.type === "checkbox") return view.checked;
-		if (view.type === "number" || view.type === "range") return view.valueAsNumber;
-		if (view.type === "date") return view.valueAsDate;
-		if (view.type === "file") return view.multiple ? view.files : view.files?.[0];
+		if (view.type === "checkbox") {
+			return view.checked;
+		}
+		if (view.type === "number" || view.type === "range") {
+			return view.valueAsNumber;
+		}
+		if (view.type === "date") {
+			return view.valueAsDate;
+		}
+		if (view.type === "file") {
+			return view.multiple ? view.files : view.files?.[0];
+		}
 		return view.value;
 	}
 	if (view instanceof HTMLSelectElement && view.multiple) {
@@ -32,7 +41,9 @@ export function readViewValue(view: ViewTarget): RuntimeValue {
 }
 
 export function writeViewValue(view: ViewTarget, value: RuntimeValue): ViewWriteResult {
-	if (view instanceof HTMLInputElement && view.type === "file") return "unsupported";
+	if (view instanceof HTMLInputElement && view.type === "file") {
+		return "unsupported";
+	}
 	const expected = expectedValue(view, value);
 	if (view instanceof HTMLInputElement) {
 		if (view.type === "checkbox") {
@@ -43,18 +54,24 @@ export function writeViewValue(view: ViewTarget, value: RuntimeValue): ViewWrite
 		} else if (view.type === "datetime-local" && isValidDate(value)) {
 			view.value = value.toISOString().slice(0, 16);
 		} else {
-			view.value = value == null ? "" : String(value);
+			view.value = value === null || value === undefined ? "" : String(value);
 		}
 	} else if (view instanceof HTMLSelectElement && view.multiple && Array.isArray(value)) {
 		const selected = new Set(value.map(String));
-		for (const option of view.options) option.selected = selected.has(option.value);
+		for (const option of view.options) {
+			option.selected = selected.has(option.value);
+		}
 	} else {
 		view.value = value;
 		restoreNestedSelectValue(view, value);
 	}
 	const read = () => (view instanceof HTMLInputElement && view.type === "date" ? view.value : readViewValue(view));
-	if (!sameValue(read(), expected)) return "unsupported";
-	if (isClickInput(view)) view.dispatchEvent(new Event("click", { bubbles: true }));
+	if (!sameValue(read(), expected)) {
+		return "unsupported";
+	}
+	if (isClickInput(view)) {
+		view.dispatchEvent(new Event("click", { bubbles: true }));
+	}
 	view.dispatchEvent(new Event("input", { bubbles: true }));
 	view.dispatchEvent(new Event("change", { bubbles: true }));
 	return sameValue(read(), expected) ? "applied" : "unsupported";
@@ -68,8 +85,12 @@ export function isClickInput(view: ViewTarget): boolean {
 }
 
 function restoreNestedSelectValue(view: ViewTarget, value: RuntimeValue): void {
-	if (!(view instanceof Element)) return;
-	if (sameValue(readViewValue(view), value)) return;
+	if (!(view instanceof Element)) {
+		return;
+	}
+	if (sameValue(readViewValue(view), value)) {
+		return;
+	}
 	const selects = nestedSelects(view);
 	const fallback = selects.map((select) => [select, select.selectedIndex] as const);
 	for (const select of selects) {
@@ -78,7 +99,9 @@ function restoreNestedSelectValue(view: ViewTarget, value: RuntimeValue): void {
 			// restore its option object before the outer view event runs.
 			select.selectedIndex = index;
 			dispatchSelectEvents(select);
-			if (sameValue(readViewValue(view), value)) return;
+			if (sameValue(readViewValue(view), value)) {
+				return;
+			}
 		}
 	}
 	for (const [select, selectedIndex] of fallback) {
@@ -87,10 +110,14 @@ function restoreNestedSelectValue(view: ViewTarget, value: RuntimeValue): void {
 	}
 }
 
-function nestedSelects(view: ViewTarget): HTMLSelectElement[] {
-	if (!(view instanceof Element)) return [];
+function nestedSelects(view: ViewTarget): Array<HTMLSelectElement> {
+	if (!(view instanceof Element)) {
+		return [];
+	}
 	const selects = Array.from(view.querySelectorAll("select"));
-	if (view instanceof HTMLSelectElement) selects.unshift(view);
+	if (view instanceof HTMLSelectElement) {
+		selects.unshift(view);
+	}
 	return selects;
 }
 
@@ -101,12 +128,20 @@ function dispatchSelectEvents(select: HTMLSelectElement): void {
 
 function expectedValue(view: ViewTarget, value: RuntimeValue): RuntimeValue {
 	if (view instanceof HTMLInputElement) {
-		if (view.type === "checkbox") return Boolean(value);
-		if (view.type === "date") {
-			if (isValidDate(value)) return value.toISOString().slice(0, 10);
-			if (value == null) return "";
+		if (view.type === "checkbox") {
+			return Boolean(value);
 		}
-		if (view.type === "datetime-local" && isValidDate(value)) return value.toISOString().slice(0, 16);
+		if (view.type === "date") {
+			if (isValidDate(value)) {
+				return value.toISOString().slice(0, 10);
+			}
+			if (value === null || value === undefined) {
+				return "";
+			}
+		}
+		if (view.type === "datetime-local" && isValidDate(value)) {
+			return value.toISOString().slice(0, 16);
+		}
 	}
 	return value;
 }

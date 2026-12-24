@@ -17,6 +17,10 @@ interface CyclicValue {
 	self?: CyclicValue;
 }
 
+function Chart() {
+	return null;
+}
+
 describe("wire values", () => {
 	test("round trips synced numbers, dates, maps, and sets", () => {
 		const date = new Date("2026-05-23T00:00:00.000Z");
@@ -49,12 +53,12 @@ describe("wire values", () => {
 		expect(revivePythonValue(variables.when)).toEqual(new Date("2026-05-23"));
 		expect(revivePythonValue(variables.raw)).toEqual(new Uint8Array([97, 98, 99]));
 		expect(revivePythonValue(variables.invalid)).toBeNaN();
-		expect(revivePythonValue(variables.huge)).toBe(9007199254740993n);
+		expect(revivePythonValue(variables.huge)).toBe(9_007_199_254_740_993n);
 	});
 
 	test.each([
 		["ul", "ul"],
-		[function Chart() {}, "Chart"],
+		[Chart, "Chart"],
 		[Object.assign(() => null, { displayName: "Legend" }), "Legend"],
 		[Symbol.for("react.fragment"), "Component"],
 	])("summarizes a React element of type %s by name", (type, name) => {
@@ -84,7 +88,9 @@ describe("wire values", () => {
 	test("summarizes deep objects without invoking constructor accessors", () => {
 		let constructorRead = false;
 		let value: NestedValue = { leaf: true };
-		for (let index = 0; index < 1_000; index++) value = { next: value };
+		for (let index = 0; index < 1000; index++) {
+			value = { next: value };
+		}
 		const prototype = {};
 		Object.defineProperty(prototype, "constructor", {
 			get() {
@@ -184,7 +190,7 @@ describe("wire values", () => {
 	});
 
 	test("summarizes tables whose scalar fields exceed the traversal budget", () => {
-		const rows = Array.from({ length: 3_000 }, () =>
+		const rows = Array.from({ length: 3000 }, () =>
 			Object.fromEntries(Array.from({ length: 30 }, (_, index) => [`field${index}`, index])),
 		);
 		expect(toWireValue(rows)).toEqual({ __observablejs_type__: "summary", value: "Array(3000)" });

@@ -1,11 +1,14 @@
 import { afterEach, expect, test, vi } from "vite-plus/test";
 import { isCallable, isObjectValue } from "../src/value-kind";
-import { mountNotebook, type MountedNotebook, type NotebookSource } from "../src";
+import { mountNotebook } from "../src";
+import type { MountedNotebook, NotebookSource } from "../src";
 import { stubDuckDBClient } from "./testing";
 
-const mounts: MountedNotebook[] = [];
+const mounts: Array<MountedNotebook> = [];
 afterEach(() => {
-	for (const mount of mounts) mount.dispose();
+	for (const mount of mounts) {
+		mount.dispose();
+	}
 	mounts.length = 0;
 	vi.restoreAllMocks();
 });
@@ -133,12 +136,16 @@ test("updates derived imports and invalidates their resources on replacement and
 	mounts.push(mount);
 	await mount.ready();
 	const initial = (await mount.read("result")).data;
-	if (!isObjectValue(initial) || !("disposed" in initial)) throw new Error("Expected the imported resource");
+	if (!isObjectValue(initial) || !("disposed" in initial)) {
+		throw new Error("Expected the imported resource");
+	}
 	expect(initial).toEqual({ value: 6, disposed: false });
 	mount.updateVariables({ factor: 9 });
 	await mount.ready();
 	const updated = (await mount.read("result")).data;
-	if (!isObjectValue(updated) || !("disposed" in updated)) throw new Error("Expected the updated resource");
+	if (!isObjectValue(updated) || !("disposed" in updated)) {
+		throw new Error("Expected the updated resource");
+	}
 	expect(updated).toEqual({ value: 18, disposed: false });
 	await vi.waitFor(() => expect(initial.disposed).toBe(true));
 	mount.dispose();
@@ -176,12 +183,16 @@ test("imports viewof and mutable bindings with native input and generator semant
 	await mount.ready();
 	expect((await mount.read("answer")).data).toBe(6);
 	const increment = (await mount.read("increment")).data;
-	if (!isCallable(increment)) throw new Error("Expected an imported increment function");
-	// SAFETY: The fixture defines increment as a zero-argument function.
+	if (!isCallable(increment)) {
+		throw new Error("Expected an imported increment function");
+	}
+	// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- The fixture defines a function without parameters.
 	(increment as () => void)();
 	await vi.waitFor(async () => expect((await mount.read("answer")).data).toBe(7));
 	const input = (await mount.read("viewof$choice")).data;
-	if (!(input instanceof HTMLInputElement)) throw new Error("Expected an imported input");
+	if (!(input instanceof HTMLInputElement)) {
+		throw new Error("Expected an imported input");
+	}
 	input.value = "8";
 	input.dispatchEvent(new Event("input"));
 	await vi.waitFor(async () => expect((await mount.read("answer")).data).toBe(11));

@@ -1,6 +1,8 @@
-import { createNotebookGraphFromAnalysis, type NotebookAnalysis, type NotebookGraph } from "./graph";
+import { createNotebookGraphFromAnalysis } from "./graph";
+import type { NotebookAnalysis, NotebookGraph } from "./graph";
 import type { Variables } from "./values";
-import { errorDetails, type ErrorDetail } from "./diagnostics";
+import { errorDetails } from "./diagnostics";
+import type { ErrorDetail } from "./diagnostics";
 
 export type ErrorPhase = "analysis" | "evaluation" | "rendering";
 export type CellStatus = "pending" | "success" | "error";
@@ -20,7 +22,7 @@ export type CellResult = Readonly<{
 	revision: number;
 	status: CellStatus;
 	values: Readonly<Variables>;
-	errors: readonly CellError[];
+	errors: ReadonlyArray<CellError>;
 }>;
 
 export type EvaluationAttempt = number;
@@ -39,7 +41,7 @@ export type NotebookState = Readonly<{
 	pending: boolean;
 	graph: NotebookGraph | null;
 	results: Readonly<Record<number, CellResult>>;
-	errors: readonly NotebookError[];
+	errors: ReadonlyArray<NotebookError>;
 }>;
 type CellResults = Record<number, CellResult>;
 
@@ -58,7 +60,7 @@ export class EvaluationState {
 	#dirty = false;
 	#results: CellResults = {};
 	#graph: NotebookGraph | null = null;
-	#errors: NotebookError[] = [];
+	#errors: Array<NotebookError> = [];
 	#inputRevision: number | null = null;
 	#settledRevision: number | null = null;
 	#pending = new Set<number>();
@@ -111,7 +113,9 @@ export class EvaluationState {
 	}
 
 	close(): void {
-		if (this.#closed) return;
+		if (this.#closed) {
+			return;
+		}
 		this.#closed = true;
 		this.#attempt += 1;
 		this.#pending.clear();
@@ -120,7 +124,9 @@ export class EvaluationState {
 	}
 
 	start(): EvaluationAttempt {
-		if (this.#closed) throw new Error("Cannot start a closed notebook mount");
+		if (this.#closed) {
+			throw new Error("Cannot start a closed notebook mount");
+		}
 		this.#settlementGeneration += 1;
 		this.#channelGenerations.clear();
 		this.#minimumTokenRevisions.clear();
@@ -136,20 +142,26 @@ export class EvaluationState {
 	}
 
 	invalidate(publishPending = false): void {
-		if (this.#closed) return;
+		if (this.#closed) {
+			return;
+		}
 		this.#attempt += 1;
 		this.#settlementGeneration += 1;
 		this.#errors = [];
-		if (publishPending && this.#captureState && this.#inputRevision !== null) this.#openRevision(this.#selected);
+		if (publishPending && this.#captureState && this.#inputRevision !== null) {
+			this.#openRevision(this.#selected);
+		}
 	}
 
 	syncGraph(
 		attempt: EvaluationAttempt,
 		analysis: NotebookAnalysis,
 		includedIndexes: ReadonlySet<number>,
-		keys: readonly string[] = [],
+		keys: ReadonlyArray<string> = [],
 	): void {
-		if (!this.#isCapturing(attempt)) return;
+		if (!this.#isCapturing(attempt)) {
+			return;
+		}
 		const fullGraph = createNotebookGraphFromAnalysis(analysis, keys);
 		const cells = fullGraph.cells.filter((cell) => includedIndexes.has(cell.index));
 		const cellIds = new Set(cells.map((cell) => cell.id));
@@ -177,7 +189,9 @@ export class EvaluationState {
 	}
 
 	begin(attempt: EvaluationAttempt, selectedIndexes: ReadonlySet<number>): void {
-		if (!this.#isCapturing(attempt)) return;
+		if (!this.#isCapturing(attempt)) {
+			return;
+		}
 		const sameSelection =
 			selectedIndexes.size === this.#selected.size && [...selectedIndexes].every((index) => this.#selected.has(index));
 		this.#selected = new Set(selectedIndexes);
@@ -189,15 +203,21 @@ export class EvaluationState {
 	}
 
 	beginInput(attempt: EvaluationAttempt, affectedIndexes: ReadonlySet<number>): void {
-		if (!this.#isCapturing(attempt)) return;
+		if (!this.#isCapturing(attempt)) {
+			return;
+		}
 		this.#openRevision(new Set([...affectedIndexes].filter((index) => this.#selected.has(index))));
 	}
 
 	beginCell(attempt: EvaluationAttempt, index: number, channel: string, generation: number): EvaluationToken | null {
-		if (!this.#isCapturing(attempt) || !this.#selected.has(index)) return null;
+		if (!this.#isCapturing(attempt) || !this.#selected.has(index)) {
+			return null;
+		}
 		const channelKey = `${index}:${channel}`;
 		const previousGeneration = this.#channelGenerations.get(channelKey) ?? 0;
-		if (generation <= previousGeneration) return null;
+		if (generation <= previousGeneration) {
+			return null;
+		}
 		this.#channelGenerations.set(channelKey, generation);
 
 		const current = this.#results[index];
@@ -218,16 +238,22 @@ export class EvaluationState {
 	}
 
 	settleCell(token: EvaluationToken, result: Omit<CellResult, "revision">): void {
-		if (!this.#isCurrentToken(token)) return;
+		if (!this.#isCurrentToken(token)) {
+			return;
+		}
 		const revision = this.#requireInputRevision();
 		this.#results[token.index] = freezeCellResult({ revision, ...result });
 		this.#pending.delete(token.index);
-		if (this.#pending.size > 0) this.#save();
+		if (this.#pending.size > 0) {
+			this.#save();
+		}
 		this.#scheduleSettlement(revision);
 	}
 
 	fail<Cause>(attempt: EvaluationAttempt, cause: Cause, phase: ErrorPhase): void {
-		if (!this.#isCapturing(attempt)) return;
+		if (!this.#isCapturing(attempt)) {
+			return;
+		}
 		if (this.#inputRevision === null) {
 			this.#inputRevision = 0;
 		} else if (this.#pending.size === 0) {
@@ -256,18 +282,26 @@ export class EvaluationState {
 				next[index] = previous;
 				// A disjoint input can arrive while this cell is still evaluating.
 				// Keep its token valid so that work can finish in the new revision.
-				if (previous.status === "pending") pending.add(index);
+				if (previous.status === "pending") {
+					pending.add(index);
+				}
 			}
 		}
 		this.#results = next;
 		this.#pending = pending;
-		for (const index of affectedIndexes) this.#minimumTokenRevisions.set(index, revision);
-		if (this.#pending.size === 0) this.#settledRevision = revision;
+		for (const index of affectedIndexes) {
+			this.#minimumTokenRevisions.set(index, revision);
+		}
+		if (this.#pending.size === 0) {
+			this.#settledRevision = revision;
+		}
 		this.#save();
 	}
 
 	#scheduleSettlement(revision: number): void {
-		if (this.#pending.size > 0) return;
+		if (this.#pending.size > 0) {
+			return;
+		}
 		const generation = ++this.#settlementGeneration;
 		queueMicrotask(() => {
 			if (
@@ -297,18 +331,26 @@ export class EvaluationState {
 	}
 
 	#requireInputRevision(): number {
-		if (this.#inputRevision === null) throw new Error("notebook mount evaluation has not started");
+		if (this.#inputRevision === null) {
+			throw new Error("notebook mount evaluation has not started");
+		}
 		return this.#inputRevision;
 	}
 
 	#save(): void {
-		if (!this.#captureState) return;
+		if (!this.#captureState) {
+			return;
+		}
 
 		// Hosts without a preview subscriber need no full snapshot until an explicit read.
 		// Subscribers still capture native values synchronously at each state transition.
 		this.#dirty = true;
-		if (this.#onState) this.#onState(this.state);
-		for (const listener of this.#listeners) listener();
+		if (this.#onState) {
+			this.#onState(this.state);
+		}
+		for (const listener of this.#listeners) {
+			listener();
+		}
 	}
 }
 

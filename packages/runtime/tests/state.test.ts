@@ -10,7 +10,9 @@ test("a snapshot taken as the last cell finishes is settled", () => {
 
 	state.beginInput(attempt, new Set([0]));
 	const latest = state.beginCell(attempt, 0, "display", 2);
-	if (!token || !latest) throw new Error("Expected evaluation tokens");
+	if (!token || !latest) {
+		throw new Error("Expected evaluation tokens");
+	}
 	state.settleCell(latest, { status: "success", values: { answer: 42 }, errors: [] });
 
 	expect(state.state).toMatchObject({ inputRevision: 1, settledRevision: 1, pending: false });

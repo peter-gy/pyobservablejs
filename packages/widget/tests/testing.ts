@@ -7,17 +7,17 @@ import type { WidgetModel } from "../src/model";
 export type Model = RenderProps<WidgetModel>["model"];
 export type TestModel = Model & {
 	saveCount(): number;
-	savedReadbacks(): NonNullable<WidgetModel["_readback"]>[];
-	sentMessages(): { content: WireValue; buffers: DataView[] }[];
-	receiveCustom(content: WireValue, buffers?: DataView[]): void;
+	savedReadbacks(): Array<NonNullable<WidgetModel["_readback"]>>;
+	sentMessages(): Array<{ content: WireValue; buffers: Array<DataView> }>;
+	receiveCustom(content: WireValue, buffers?: Array<DataView>): void;
 };
 type WidgetDefinition = ReturnType<typeof createWidget>;
 type Readback = NonNullable<WidgetModel["_readback"]>;
 type ReadbackResult = Readback["results"][string];
-type Listener = (...arguments_: never[]) => void;
+type Listener = (...arguments_: Array<never>) => void;
 
 const experimental: Experimental = {
-	async invoke<T>(): Promise<[T, DataView[]]> {
+	async invoke<T>(): Promise<[T, Array<DataView>]> {
 		throw new Error("Unexpected experimental invocation");
 	},
 };
@@ -26,7 +26,9 @@ const definitions = new WeakMap<Model, WidgetDefinition>();
 
 function definitionFor(model: Model): WidgetDefinition {
 	let definition = definitions.get(model);
-	if (definition) return definition;
+	if (definition) {
+		return definition;
+	}
 	definition = createWidget();
 	definitions.set(model, definition);
 	definition.initialize(initializeProps(model, new AbortController().signal));
@@ -52,8 +54,8 @@ class TestWidgetModel implements TestModel {
 
 	readonly #state: WidgetModel;
 	readonly #listeners = new Map<string, Set<Listener>>();
-	readonly #savedReadbacks: Readback[] = [];
-	readonly #messages: { content: WireValue; buffers: DataView[] }[] = [];
+	readonly #savedReadbacks: Array<Readback> = [];
+	readonly #messages: Array<{ content: WireValue; buffers: Array<DataView> }> = [];
 	#saves = 0;
 	#readbackDirty = false;
 
@@ -67,26 +69,32 @@ class TestWidgetModel implements TestModel {
 
 	set<Key extends keyof WidgetModel>(name: Key, value: WidgetModel[Key]): void {
 		this.#state[name] = value;
-		if (name === "_readback") this.#readbackDirty = true;
-		for (const listener of this.#listeners.get(`change:${name}`) ?? []) listener();
+		if (name === "_readback") {
+			this.#readbackDirty = true;
+		}
+		for (const listener of this.#listeners.get(`change:${name}`) ?? []) {
+			listener();
+		}
 	}
 
 	saveCount(): number {
 		return this.#saves;
 	}
 
-	savedReadbacks(): Readback[] {
+	savedReadbacks(): Array<Readback> {
 		return this.#savedReadbacks;
 	}
 
 	save_changes(): void {
 		this.#saves += 1;
 		const readback = this.#state._readback;
-		if (readback && this.#readbackDirty) this.#savedReadbacks.push(structuredClone(readback));
+		if (readback && this.#readbackDirty) {
+			this.#savedReadbacks.push(structuredClone(readback));
+		}
 		this.#readbackDirty = false;
 	}
 
-	on(eventName: "msg:custom", callback: (message: WireValue, buffers: DataView[]) => void): void;
+	on(eventName: "msg:custom", callback: (message: WireValue, buffers: Array<DataView>) => void): void;
 	on(eventName: `change:${string}`, callback: () => void): void;
 	on(eventName: string, callback: Listener): void;
 	on(eventName: string, callback: Listener): void {
@@ -96,50 +104,52 @@ class TestWidgetModel implements TestModel {
 	}
 
 	off(eventName?: string | null, callback?: Listener | null): void {
-		if (eventName == null) {
+		if (eventName === null || eventName === undefined) {
 			this.#listeners.clear();
 			return;
 		}
-		if (callback == null) {
+		if (callback === null || callback === undefined) {
 			this.#listeners.delete(eventName);
 			return;
 		}
 		this.#listeners.get(eventName)?.delete(callback);
 	}
 
-	send(content: WireValue, _callbacks?: Parameters<Model["send"]>[1], buffers: DataView[] = []): void {
+	send(content: WireValue, _callbacks?: Parameters<Model["send"]>[1], buffers: Array<DataView> = []): void {
 		this.#messages.push({ content, buffers });
 	}
 
-	sentMessages(): { content: WireValue; buffers: DataView[] }[] {
+	sentMessages(): Array<{ content: WireValue; buffers: Array<DataView> }> {
 		return this.#messages;
 	}
 
-	receiveCustom(content: WireValue, buffers: DataView[] = []): void {
+	receiveCustom(content: WireValue, buffers: Array<DataView> = []): void {
 		for (const listener of this.#listeners.get("msg:custom") ?? []) {
-			// SAFETY: The msg:custom overload registers callbacks with this message signature.
-			const receive = listener as (content: WireValue, buffers: DataView[]) => void;
+			// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- The msg:custom overload registers this signature.
+			const receive = listener as (content: WireValue, buffers: Array<DataView>) => void;
 			receive(content, buffers);
 		}
 	}
 }
 
 export type TestHost = Host & {
-	modelLookups: string[];
+	modelLookups: Array<string>;
 };
 
 export function createHost(models: ReadonlyMap<string, Model | Promise<Model>>): TestHost {
-	const modelLookups: string[] = [];
+	const modelLookups: Array<string> = [];
 	const resolve = async (ref: string): Promise<Model> => {
 		const model = models.get(ref);
-		if (!model) throw new Error(`Unknown widget model ${ref}`);
+		if (!model) {
+			throw new Error(`Unknown widget model ${ref}`);
+		}
 		return await model;
 	};
 	const host: TestHost = {
 		modelLookups,
 		getModel: async (ref: string) => {
 			modelLookups.push(ref);
-			// SAFETY: The test registry contains WidgetModel instances, and the widget requests that exact model shape.
+			// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- The registry holds the models that the widget requests.
 			return (await resolve(ref)) as never;
 		},
 		getWidget: async (ref: string) => {
@@ -160,7 +170,7 @@ export function createSession(initial: Partial<WidgetModel>): TestModel {
 	});
 }
 
-export function createView(ref = "anywidget:session", cellIndexes: number[] | null = null): TestModel {
+export function createView(ref = "anywidget:session", cellIndexes: Array<number> | null = null): TestModel {
 	return createModel({
 		_session: ref,
 		_cell_indexes: cellIndexes,
@@ -217,15 +227,13 @@ export function initializeProps<State extends WidgetModel>(
 }
 
 export function variableValue(model: Model, name: string): WireValue | undefined {
-	const owners = cellRecords(model).filter(
-		(record) => record.rendered && Object.prototype.hasOwnProperty.call(record.values, name),
-	);
+	const owners = cellRecords(model).filter((record) => record.rendered && Object.hasOwn(record.values, name));
 	return owners.length === 1 ? owners[0]?.values[name] : undefined;
 }
 
 export type CellRecord = {
 	rendered: boolean;
-	names: string[];
+	names: Array<string>;
 	values: WireValues;
 	revision: number;
 	status: "pending" | "success" | "error";
@@ -236,7 +244,7 @@ export function cellRecord(model: Model, index: number): CellRecord | undefined 
 	return readCellRecord(readCellValues(model)[String(index)]);
 }
 
-function cellRecords(model: Model): CellRecord[] {
+function cellRecords(model: Model): Array<CellRecord> {
 	return Object.values(readCellValues(model)).flatMap((value) => {
 		const record = readCellRecord(value);
 		return record ? [record] : [];
@@ -278,18 +286,28 @@ export async function waitFor<T>(read: () => T | undefined, timeoutMs = 1000): P
 
 export function composedText(el: HTMLElement, value: string): HTMLElement | undefined {
 	const matches = Array.from(el.querySelectorAll<HTMLElement>("*")).filter((item) => {
-		if (isHidden(item) || item.getAttribute("role") === "alert" || item.textContent?.trim() !== value) return false;
+		if (isHidden(item) || item.getAttribute("role") === "alert" || item.textContent?.trim() !== value) {
+			return false;
+		}
 		return !Array.from(item.children).some((child) => child.textContent?.trim() === value);
 	});
-	if (matches.length === 0) return undefined;
-	if (matches.length > 1) throw new Error(`Expected one visible output with ${value}, found ${matches.length}`);
+	if (matches.length === 0) {
+		return undefined;
+	}
+	if (matches.length > 1) {
+		throw new Error(`Expected one visible output with ${value}, found ${matches.length}`);
+	}
 	return matches[0];
 }
 
 export function alertText(el: HTMLElement): string | undefined {
 	const alerts = Array.from(el.querySelectorAll<HTMLElement>("[role='alert']")).filter((alert) => !isHidden(alert));
-	if (alerts.length === 0) return undefined;
-	if (alerts.length > 1) throw new Error(`Expected one alert, found ${alerts.length}`);
+	if (alerts.length === 0) {
+		return undefined;
+	}
+	if (alerts.length > 1) {
+		throw new Error(`Expected one alert, found ${alerts.length}`);
+	}
 	return alerts[0]?.textContent?.trim() || undefined;
 }
 
@@ -315,7 +333,9 @@ function readbackValue(model: Model): Readback {
 }
 
 function readCellRecord(record: ReadbackResult | undefined): CellRecord | undefined {
-	if (!record) return undefined;
+	if (!record) {
+		return undefined;
+	}
 	return {
 		rendered: record.status !== "pending",
 		names: Object.keys(record.values),

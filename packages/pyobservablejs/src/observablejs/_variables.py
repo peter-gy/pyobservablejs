@@ -23,7 +23,7 @@ from .types import BrowserErrorValue
 def freeze_value(value: Any) -> Any:
     if isinstance(value, Mapping):
         return types.MappingProxyType(
-            {str(key): freeze_value(item) for key, item in value.items()}
+            {key: freeze_value(item) for key, item in value.items()}
         )
     if isinstance(value, list | tuple):
         return tuple(freeze_value(item) for item in value)
@@ -36,6 +36,7 @@ TYPE_KEY = "__observablejs_type__"
 _MAX_SAFE_JS_INTEGER = 9_007_199_254_740_991
 _JSON_SCALAR_TYPES = frozenset({type(None), bool, int, float, str})
 
+_DATE_RE = re.compile(r"\d{4}-\d{2}-\d{2}", re.ASCII)
 _IDENTIFIER_RE = re.compile(r"^[A-Za-z_$][0-9A-Za-z_$]*$")
 RESERVED_VARIABLE_NAMES = frozenset(
     {
@@ -169,7 +170,9 @@ def validate_variable_name(
     if not isinstance(name, str) or not _IDENTIFIER_RE.match(name):
         raise ValueError(f"Invalid Observable variable name: {name!r}")
     if name in RESERVED_VARIABLE_NAMES or name in reserved_names:
-        raise ValueError(f"Reserved Observable runtime name: {name!r}")
+        raise ValueError(
+            f"Reserved Observable runtime name: {name!r}. Choose another name"
+        )
     return name
 
 
@@ -258,6 +261,8 @@ def deserialize_value(value: Any) -> Any:
     if tag == "datetime":
         raw = str(value.get("value"))
         try:
+            if _DATE_RE.fullmatch(raw):
+                return _dt.date.fromisoformat(raw)
             return _dt.datetime.fromisoformat(raw)
         except ValueError:
             return raw
@@ -294,15 +299,21 @@ def deserialize_value(value: Any) -> Any:
             return {key: deserialize_value(item) for key, item in raw.items()}
         return deserialize_value(raw)
     if tag == "map" and isinstance(value.get("value"), list):
-        return [
-            tuple(deserialize_value(item) for item in entry)
-            if isinstance(entry, list)
-            else deserialize_value(entry)
-            for entry in value["value"]
-        ]
+        return _map_value(value["value"])
     if tag == "set" and isinstance(value.get("value"), list):
         return [deserialize_value(item) for item in value["value"]]
     return {key: deserialize_value(item) for key, item in value.items()}
+
+
+def _map_value(entries: list[Any]) -> Any:
+    """Return a dictionary, or pairs when Python cannot tell the keys apart."""
+
+    pairs = [(deserialize_value(key), deserialize_value(item)) for key, item in entries]
+    try:
+        mapping = dict(pairs)
+    except TypeError:
+        return pairs
+    return mapping if len(mapping) == len(pairs) else pairs
 
 
 def _try_dataframe_records(value: Any) -> Any | None:
@@ -310,6 +321,10 @@ def _try_dataframe_records(value: Any) -> Any | None:
         return value.to_dicts()
     if _is_loaded_type(value, "pandas", "DataFrame") and hasattr(value, "to_dict"):
         return value.to_dict(orient="records")
+    if _is_loaded_type(value, "pyarrow", "Table"):
+        return value.to_pylist()
+    if _is_loaded_type(value, "polars", "LazyFrame"):
+        raise TypeError("Call collect() on a LazyFrame to use it as a variable")
     return None
 
 

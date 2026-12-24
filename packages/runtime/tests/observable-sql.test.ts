@@ -1,21 +1,24 @@
 import { library } from "@observablehq/notebook-kit/runtime";
 import { afterEach, expect, test, vi } from "vite-plus/test";
-import { mountNotebook, type MountedNotebook } from "../src";
+import { mountNotebook } from "../src";
+import type { MountedNotebook } from "../src";
 import { waitFor } from "./testing";
 
-const mounts: MountedNotebook[] = [];
+const mounts: Array<MountedNotebook> = [];
 afterEach(() => {
-	for (const mount of mounts.splice(0)) mount.dispose();
+	for (const mount of mounts.splice(0)) {
+		mount.dispose();
+	}
 	vi.restoreAllMocks();
 });
 
 test("evaluates hosted SQL as row arrays with parameter dependencies and query invalidation", async () => {
-	const calls: Array<{ query: string; params: number[]; signal: AbortSignal }> = [];
+	const calls: Array<{ query: string; params: Array<number>; signal: AbortSignal }> = [];
 	const db = {
-		queryTag(strings: readonly string[], ...params: number[]) {
+		queryTag(strings: ReadonlyArray<string>, ...params: Array<number>) {
 			return [strings.join("?"), params];
 		},
-		queryStream(query: string, params: number[], { signal }: { signal: AbortSignal }) {
+		queryStream(query: string, params: Array<number>, { signal }: { signal: AbortSignal }) {
 			calls.push({ query, params, signal });
 			return {
 				schema: [{ name: "value", type: "number" }],
@@ -62,7 +65,7 @@ test("closes an active SQL result stream when the mount is disposed", async () =
 	let started = false;
 	const closed = vi.fn();
 	const db = {
-		queryTag(strings: readonly string[]) {
+		queryTag(strings: ReadonlyArray<string>) {
 			return [strings.join("")];
 		},
 		queryStream(_query: string, { signal }: { signal: AbortSignal }) {
@@ -71,7 +74,9 @@ test("closes an active SQL result stream when the mount is disposed", async () =
 				async *readRows() {
 					try {
 						started = true;
-						await new Promise<void>((resolve) => signal.addEventListener("abort", () => resolve(), { once: true }));
+						await new Promise<void>((resolve) => {
+							signal.addEventListener("abort", () => resolve(), { once: true });
+						});
 						yield [];
 					} finally {
 						closed();
@@ -93,7 +98,7 @@ test("closes an active SQL result stream when the mount is disposed", async () =
 });
 
 test("keeps authored display and view values in hidden SQL parameters for sql-only clients", async () => {
-	const db = { sql: (_strings: readonly string[], ...params: number[]) => params.map((value) => ({ value })) };
+	const db = { sql: (_strings: ReadonlyArray<string>, ...params: Array<number>) => params.map((value) => ({ value })) };
 	const mount = mountNotebook(
 		document.createElement("div"),
 		{
@@ -130,7 +135,7 @@ test("preserves the database result identity in the Notebook Kit runtime profile
 test("queries a file database through its attachment in the classic profile", async () => {
 	vi.spyOn(library, "SQLite").mockResolvedValue({
 		Database: class {
-			exec(query: string, params: number[]) {
+			exec(query: string, params: Array<number>) {
 				return [{ columns: ["query", "limit"], values: [[query, params[0]]] }];
 			}
 		},

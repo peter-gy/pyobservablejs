@@ -1,7 +1,8 @@
 import { connectNotebookSources } from "./imports";
 import { isNumber } from "@pyobservablejs/runtime/values";
 import type { RenderProps } from "@anywidget/types";
-import { mountNotebook, type MountedNotebook, type RuntimeValue, type Variables } from "@pyobservablejs/runtime";
+import { mountNotebook } from "@pyobservablejs/runtime";
+import type { MountedNotebook, RuntimeValue, Variables } from "@pyobservablejs/runtime";
 import {
 	decodeVariables,
 	isRecord,
@@ -12,19 +13,15 @@ import {
 	readWireValues,
 	SESSION_MODEL_CHANGE_EVENTS,
 	VIEW_MODEL_CHANGE_EVENTS,
-	type AnyWidgetModel,
-	type WidgetModel,
 } from "./model";
+import type { AnyWidgetModel, WidgetModel } from "./model";
 import { ReadbackPublisher } from "./readback";
-import { connectRequests, type ReadySnapshot } from "./requests";
-import {
-	isWritableSyncedViewValue,
-	reviveSyncedValue,
-	sameWireValue,
-	toWireValue,
-	type WireValues,
-} from "@pyobservablejs/protocol";
-import { DiagnosticPublisher, showError, type DiagnosticContext, type DiagnosticScope } from "./errors";
+import { connectRequests } from "./requests";
+import type { ReadySnapshot } from "./requests";
+import { isWritableSyncedViewValue, reviveSyncedValue, sameWireValue, toWireValue } from "@pyobservablejs/protocol";
+import type { WireValues } from "@pyobservablejs/protocol";
+import { showError } from "./errors";
+import type { DiagnosticContext, DiagnosticPublisher, DiagnosticScope } from "./errors";
 
 export function renderNotebookViewModel(props: RenderProps<WidgetModel>, diagnostics: DiagnosticPublisher): void {
 	let current = new AbortController();
@@ -37,7 +34,9 @@ export function renderNotebookViewModel(props: RenderProps<WidgetModel>, diagnos
 	let publisher: ReadbackPublisher | undefined;
 	let failed = false;
 	const fail = (cause: unknown, context: DiagnosticContext) => {
-		if (props.signal.aborted || failed) return;
+		if (props.signal.aborted || failed) {
+			return;
+		}
 		failed = true;
 		scope.report(cause, context);
 		diagnostics.flush();
@@ -55,8 +54,8 @@ export function renderNotebookViewModel(props: RenderProps<WidgetModel>, diagnos
 					operation: "publish readback",
 				}),
 		});
-	} catch (cause) {
-		fail(cause, { phase: "transport", component: "packages/widget/src/model.ts", operation: "read view options" });
+	} catch (error) {
+		fail(error, { phase: "transport", component: "packages/widget/src/model.ts", operation: "read view options" });
 		return;
 	}
 	const readback = publisher;
@@ -70,7 +69,9 @@ export function renderNotebookViewModel(props: RenderProps<WidgetModel>, diagnos
 			const signal = AbortSignal.any([props.signal, current.signal]);
 			const publish = readback.start();
 			const onFailure = (cause: unknown, context: DiagnosticContext) => {
-				if (!signal.aborted) fail(cause, context);
+				if (!signal.aborted) {
+					fail(cause, context);
+				}
 			};
 			void mountView(
 				props,
@@ -79,8 +80,8 @@ export function renderNotebookViewModel(props: RenderProps<WidgetModel>, diagnos
 				(state) => {
 					try {
 						publish(state);
-					} catch (cause) {
-						onFailure(cause, {
+					} catch (error) {
+						onFailure(error, {
 							phase: "serialization",
 							component: "packages/widget/src/readback.ts",
 							operation: "capture readback",
@@ -94,19 +95,23 @@ export function renderNotebookViewModel(props: RenderProps<WidgetModel>, diagnos
 					appliedSequence = sequence;
 				},
 				() => ({ readback: readback.snapshot(), diagnostics: diagnostics.snapshot() }),
-			).catch((cause) => {
-				onFailure(cause, { phase: "rendering", component: "packages/widget/src/view.ts", operation: "mount view" });
+			).catch((error: unknown) => {
+				onFailure(error, { phase: "rendering", component: "packages/widget/src/view.ts", operation: "mount view" });
 			});
-		} catch (cause) {
-			fail(cause, { phase: "rendering", component: "packages/widget/src/view.ts", operation: "restart view" });
+		} catch (error) {
+			fail(error, { phase: "rendering", component: "packages/widget/src/view.ts", operation: "restart view" });
 		}
 	};
-	for (const event of VIEW_MODEL_CHANGE_EVENTS) props.model.on(event, rerender);
+	for (const event of VIEW_MODEL_CHANGE_EVENTS) {
+		props.model.on(event, rerender);
+	}
 	props.signal.addEventListener(
 		"abort",
 		() => {
 			current.abort();
-			for (const event of VIEW_MODEL_CHANGE_EVENTS) props.model.off(event, rerender);
+			for (const event of VIEW_MODEL_CHANGE_EVENTS) {
+				props.model.off(event, rerender);
+			}
 		},
 		{ once: true },
 	);
@@ -130,31 +135,37 @@ async function mountView(
 		selection = readSelectedCellIndexes(props.model);
 		const ref = readNotebookSessionRef(props.model);
 		model = await resolveSessionModel(props, ref, signal);
-		if (signal.aborted) return;
-		if (model.get("_model_role") !== "session")
+		if (signal.aborted) {
+			return;
+		}
+		if (model.get("_model_role") !== "session") {
 			throw new Error("NotebookView reference does not resolve to a Notebook session");
-	} catch (cause) {
-		onFailure(cause, { phase: "transport", component: "packages/widget/src/view.ts", operation: "resolve session" });
+		}
+	} catch (error) {
+		onFailure(error, { phase: "transport", component: "packages/widget/src/view.ts", operation: "resolve session" });
 		return;
 	}
-	let mounted: MountedNotebook | undefined;
-	let publishDatasets: (() => void) | undefined;
+	// Mount callbacks can run before the mount returns.
+	let mounted: MountedNotebook | undefined = undefined;
+	let publishDatasets: (() => void) | undefined = undefined;
 	let sharedValues = readWireValues(model.get("_view_values"));
 	let publishingInputs: WireValues | undefined;
 	let lastSequence = variableUpdate(model).seq;
 	onSequence(lastSequence);
 	const guard =
-		<Arguments extends unknown[]>(
+		<Arguments extends Array<unknown>>(
 			callback: (...args: Arguments) => void,
 			operation: string,
 			phase: DiagnosticContext["phase"] = "transport",
 		) =>
 		(...args: Arguments) => {
-			if (signal.aborted) return;
+			if (signal.aborted) {
+				return;
+			}
 			try {
 				callback(...args);
-			} catch (cause) {
-				onFailure(cause, { phase, component: "packages/widget/src/view.ts", operation });
+			} catch (error) {
+				onFailure(error, { phase, component: "packages/widget/src/view.ts", operation });
 			}
 		};
 	const onInput = guard((name: string, value: RuntimeValue) => {
@@ -168,13 +179,16 @@ async function mountView(
 		try {
 			wireValue = toWireValue(value);
 			diagnostics.clear(context);
-		} catch (cause) {
-			diagnostics.report(cause, context);
+		} catch (error) {
+			diagnostics.report(error, context);
 			return;
 		}
-		if (!isWritableSyncedViewValue(wireValue)) return;
-		if (Object.prototype.hasOwnProperty.call(sharedValues, name) && sameWireValue(sharedValues[name], wireValue))
+		if (!isWritableSyncedViewValue(wireValue)) {
 			return;
+		}
+		if (Object.hasOwn(sharedValues, name) && sameWireValue(sharedValues[name], wireValue)) {
+			return;
+		}
 		sharedValues = { ...sharedValues, [name]: wireValue };
 		const previous = publishingInputs;
 		publishingInputs = sharedValues;
@@ -188,21 +202,29 @@ async function mountView(
 	const onSharedInputs = guard(() => {
 		const incoming = model.get("_view_values");
 		// Skip our exact publication while accepting reentrant writes from other views.
-		if (publishingInputs !== undefined && incoming === publishingInputs) return;
+		if (publishingInputs !== undefined && incoming === publishingInputs) {
+			return;
+		}
 		sharedValues = readWireValues(incoming);
 		mounted?.setInputs(decodeInputs(sharedValues));
 	}, "apply shared inputs");
-	const clearInputs = (names: readonly string[]) => {
+	const clearInputs = (names: ReadonlyArray<string>) => {
 		const next = { ...sharedValues };
-		for (const name of names) delete next[name];
-		if (sameWireValue(sharedValues, next)) return;
+		for (const name of names) {
+			delete next[name];
+		}
+		if (sameWireValue(sharedValues, next)) {
+			return;
+		}
 		sharedValues = next;
 		model.set("_view_values", next);
 		model.save_changes();
 	};
 	const onVariables = guard(() => {
 		const patch = variableUpdate(model);
-		if (!mounted || patch.seq <= lastSequence) return;
+		if (!mounted || patch.seq <= lastSequence) {
+			return;
+		}
 		lastSequence = patch.seq;
 		onSequence(lastSequence);
 		if (patch.kind === "set") {
@@ -214,18 +236,22 @@ async function mountView(
 			mounted.replaceVariables(decodeVariables(patch.values));
 		}
 	}, "apply Python variables");
-	for (const event of SESSION_MODEL_CHANGE_EVENTS) model.on(event, onDefinitionChange);
+	for (const event of SESSION_MODEL_CHANGE_EVENTS) {
+		model.on(event, onDefinitionChange);
+	}
 	model.on("change:_view_values", onSharedInputs);
 	model.on("change:_variable_update", onVariables);
 	signal.addEventListener(
 		"abort",
 		() => {
 			try {
-				for (const event of SESSION_MODEL_CHANGE_EVENTS) model.off(event, onDefinitionChange);
+				for (const event of SESSION_MODEL_CHANGE_EVENTS) {
+					model.off(event, onDefinitionChange);
+				}
 				model.off("change:_view_values", onSharedInputs);
 				model.off("change:_variable_update", onVariables);
-			} catch (cause) {
-				diagnostics.report(cause, {
+			} catch (error) {
+				diagnostics.report(error, {
 					phase: "transport",
 					component: "packages/widget/src/view.ts",
 					operation: "unsubscribe session",
@@ -233,8 +259,8 @@ async function mountView(
 			}
 			try {
 				mounted?.dispose();
-			} catch (cause) {
-				diagnostics.report(cause, {
+			} catch (error) {
+				diagnostics.report(error, {
 					phase: "rendering",
 					component: "packages/widget/src/view.ts",
 					operation: "dispose view",
@@ -265,7 +291,9 @@ async function mountView(
 		onError: (cause, operation) =>
 			onFailure(cause, { phase: "transport", component: "packages/widget/src/requests.ts", operation }),
 		ready: async (sequence, requestSignal) => {
-			if (!captureState) throw new Error("Readiness requires capture_state=True");
+			if (!captureState) {
+				throw new Error("Readiness requires capture_state=True");
+			}
 			if (lastSequence < sequence) {
 				await new Promise<void>((resolve, reject) => {
 					const cleanup = () => {
@@ -284,8 +312,11 @@ async function mountView(
 					};
 					model.on("change:_variable_update", check);
 					requestSignal.addEventListener("abort", abort, { once: true });
-					if (requestSignal.aborted) abort();
-					else check();
+					if (requestSignal.aborted) {
+						abort();
+					} else {
+						check();
+					}
 				});
 			}
 			await notebook.ready({ signal: requestSignal });
@@ -301,7 +332,9 @@ type VariableUpdate = {
 
 function variableUpdate(model: AnyWidgetModel): VariableUpdate {
 	const value = model.get("_variable_update");
-	if (!isRecord(value)) return { seq: 0, kind: undefined, values: {} };
+	if (!isRecord(value)) {
+		return { seq: 0, kind: undefined, values: {} };
+	}
 	return {
 		seq: isNumber(value.seq) && Number.isSafeInteger(value.seq) && value.seq >= 0 ? value.seq : 0,
 		kind: value.kind === "set" || value.kind === "replace" ? value.kind : undefined,

@@ -6,6 +6,7 @@ catalogMode: prefer
 
 catalog:
   "@anywidget/types": ^0.4.0
+  "@cloudflare/oxlint-config": ^0.3.0
   "@docusaurus/plugin-content-docs": 3.10.2
   "@docusaurus/theme-mermaid": 3.10.2
   "@marimo-team/mdx-marimo": 0.0.5
@@ -63,3 +64,6 @@ overrides:
 allowBuilds:
   "@manzt/uv": true
   core-js: true
+permissions:
+  "@cloudflare/oxlint-config":
+    skills: false

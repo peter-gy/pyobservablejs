@@ -5,40 +5,37 @@ import type { NotebookOrigin, ResolveNotebook } from "./source";
 import type { Notebook, NotebookSpec } from "@observablehq/notebook-kit";
 import { normalizeNotebook } from "./source";
 import type { AttachmentInfo } from "./attachment-info";
-import { notebookViewIndexes, renderNotebookView, type RenderSession } from "./composition";
+import { notebookViewIndexes, renderNotebookView } from "./composition";
+import type { RenderSession } from "./composition";
 import { CLASS_NAMES, createNotebookRoot, createTopLevelError, prepareNotebookShell } from "./dom";
-import { assertNoRuntimeBuiltinCollisions, type NotebookOptions } from "./environment";
+import { assertNoRuntimeBuiltinCollisions } from "./environment";
+import type { NotebookOptions } from "./environment";
 import type { RuntimeProfile } from "./source";
-import {
-	analyzeNotebook,
-	notebookAffectedIndexes,
-	notebookViewNamesFromAnalysis,
-	type NotebookAnalysis,
-} from "./graph";
+import { analyzeNotebook, notebookAffectedIndexes, notebookViewNamesFromAnalysis } from "./graph";
+import type { NotebookAnalysis } from "./graph";
 import { createRuntimeInputs } from "./inputs";
 import { createRuntimeSession } from "./session";
-import { EvaluationState, type NotebookState } from "./state";
+import { EvaluationState } from "./state";
+import type { NotebookState } from "./state";
 import { installNotebookThemeStyles } from "./themes";
 import { createRuntimeViewSync, writeProgrammaticViewValue } from "./view-inputs";
 import type { RuntimeValue, Variables } from "./values";
-import { inspectAnalysis, type NotebookInspection } from "./inspection";
-import { NotebookValues, type DatasetInfo } from "./notebook-values";
-import { readNotebook, type ReadSelector, type ReadOptions, type NotebookRead } from "./read";
-import {
-	createDiagnostic,
-	DiagnosticCollector,
-	DiagnosticError,
-	type Diagnostic,
-	type DiagnosticContext,
-} from "./diagnostics";
+import { inspectAnalysis } from "./inspection";
+import type { NotebookInspection } from "./inspection";
+import { NotebookValues } from "./notebook-values";
+import type { DatasetInfo } from "./notebook-values";
+import { readNotebook } from "./read";
+import type { ReadSelector, ReadOptions, NotebookRead } from "./read";
+import { createDiagnostic, DiagnosticCollector, DiagnosticError } from "./diagnostics";
+import type { Diagnostic, DiagnosticContext } from "./diagnostics";
 
 export type MountOptions = {
 	origin?: NotebookOrigin;
 	resolveNotebook?: ResolveNotebook;
 	variables?: Variables;
 	inputs?: Variables;
-	selection?: readonly number[];
-	keys?: readonly string[];
+	selection?: ReadonlyArray<number>;
+	keys?: ReadonlyArray<string>;
 	attachments?: Record<string, AttachmentInfo>;
 	baseUrl?: string;
 	runtimeProfile?: RuntimeProfile;
@@ -48,18 +45,18 @@ export type MountOptions = {
 	signal?: AbortSignal;
 	onState?(state: NotebookState): void;
 	onInput?(name: string, value: RuntimeValue): void;
-	onDatasets?(datasets: readonly DatasetInfo[]): void;
-	onDiagnostics?(errors: readonly Diagnostic[]): void;
+	onDatasets?(datasets: ReadonlyArray<DatasetInfo>): void;
+	onDiagnostics?(errors: ReadonlyArray<Diagnostic>): void;
 };
 
 export type MountedNotebook = {
 	readonly state: NotebookState;
 	readonly inspection: NotebookInspection | null;
-	readonly datasets: readonly DatasetInfo[];
-	readonly diagnostics: readonly Diagnostic[];
+	readonly datasets: ReadonlyArray<DatasetInfo>;
+	readonly diagnostics: ReadonlyArray<Diagnostic>;
 	discover(options?: {
 		signal?: AbortSignal;
-	}): Promise<{ datasets: readonly DatasetInfo[]; errors: readonly Diagnostic[]; pending: boolean }>;
+	}): Promise<{ datasets: ReadonlyArray<DatasetInfo>; errors: ReadonlyArray<Diagnostic>; pending: boolean }>;
 	ready(options?: { signal?: AbortSignal }): Promise<NotebookState>;
 	read(selector: ReadSelector, options?: ReadOptions): Promise<NotebookRead>;
 	updateVariables(patch: Variables): void;
@@ -84,7 +81,9 @@ export function mountNotebook(
 	options: MountOptions = {},
 ): MountedNotebook {
 	options.signal?.throwIfAborted();
-	if (mountedElements.has(el)) throw new Error("Notebook element already has a live mount");
+	if (mountedElements.has(el)) {
+		throw new Error("Notebook element already has a live mount");
+	}
 	mountedElements.add(el);
 	const ownsHostClass = !el.classList.contains(CLASS_NAMES.host);
 	const lifetime = new AbortController();
@@ -106,8 +105,8 @@ export function mountNotebook(
 			? (snapshot) => {
 					try {
 						options.onState?.(snapshot);
-					} catch (cause) {
-						callbackError(cause, "onState");
+					} catch (error) {
+						callbackError(error, "onState");
 					}
 				}
 			: undefined,
@@ -119,8 +118,8 @@ export function mountNotebook(
 					if (!signal.aborted) {
 						try {
 							notifyDatasets(datasets);
-						} catch (cause) {
-							callbackError(cause, "onDatasets");
+						} catch (error) {
+							callbackError(error, "onDatasets");
 						}
 					}
 				}
@@ -134,10 +133,12 @@ export function mountNotebook(
 	let session: RenderSession | undefined;
 	let disposed = false;
 	let displays = new PendingDisplays();
-	let beginCurrentInput: (names: ReadonlySet<string>) => void = () => {};
+	let beginCurrentInput: ((names: ReadonlySet<string>) => void) | undefined;
 
 	const dispose = () => {
-		if (disposed) return;
+		if (disposed) {
+			return;
+		}
 		disposed = true;
 		current?.abort();
 		state.close();
@@ -145,13 +146,17 @@ export function mountNotebook(
 		lifetime.abort();
 		diagnostics.close();
 		el.replaceChildren();
-		if (ownsHostClass) el.classList.remove(CLASS_NAMES.host);
+		if (ownsHostClass) {
+			el.classList.remove(CLASS_NAMES.host);
+		}
 		mountedElements.delete(el);
 	};
 	signal.addEventListener("abort", dispose, { once: true });
 
 	const render = () => {
-		if (disposed) return;
+		if (disposed) {
+			return;
+		}
 		diagnostics.clear();
 		current?.abort();
 		values.reset();
@@ -197,15 +202,17 @@ export function mountNotebook(
 				() => {
 					try {
 						core.dispose();
-					} catch (cause) {
-						callbackError(cause, "dispose runtime");
+					} catch (error) {
+						callbackError(error, "dispose runtime");
 					}
 				},
 				{ once: true },
 			);
 			const beginInput = (names: ReadonlySet<string>) => {
 				const affected = notebookAffectedIndexes(analysis, names);
-				for (const index of affected) diagnostics.clearCell(index);
+				for (const index of affected) {
+					diagnostics.clearCell(index);
+				}
 				values.invalidate(affected);
 				state.beginInput(attempt, affected);
 			};
@@ -235,8 +242,12 @@ export function mountNotebook(
 						: context,
 				);
 				diagnostics.report(diagnostic);
-				if (attemptSignal.aborted) return;
-				for (const index of notebookAffectedIndexes(analysis, new Set([name]))) values.fail(index, cause, diagnostic);
+				if (attemptSignal.aborted) {
+					return;
+				}
+				for (const index of notebookAffectedIndexes(analysis, new Set([name]))) {
+					values.fail(index, cause, diagnostic);
+				}
 				state.fail(attempt, new DiagnosticError(diagnostic), "evaluation");
 			};
 			const variablesSync = createRuntimeInputs({
@@ -266,8 +277,8 @@ export function mountNotebook(
 					inputs = { ...inputs, [name]: value };
 					try {
 						options.onInput?.(name, value);
-					} catch (cause) {
-						callbackError(cause, "onInput");
+					} catch (error) {
+						callbackError(error, "onInput");
 					}
 				},
 			});
@@ -310,9 +321,11 @@ export function mountNotebook(
 	const commitDisplays = async (active: AbortSignal) => {
 		try {
 			await displays.committed(active);
-		} catch (cause) {
-			if (active.aborted) throw new DOMException("Notebook ready cancelled", "AbortError");
-			const diagnostic = createDiagnostic(cause, {
+		} catch (error) {
+			if (active.aborted) {
+				throw new DOMException("Notebook ready cancelled", "AbortError");
+			}
+			const diagnostic = createDiagnostic(error, {
 				origin: "runtime",
 				phase: "rendering",
 				component: "packages/runtime/src/displays.ts",
@@ -322,12 +335,18 @@ export function mountNotebook(
 		}
 	};
 	const clearInputs = (names: ReadonlySet<string>) => {
-		for (const name of names) delete inputs[name];
+		for (const name of names) {
+			delete inputs[name];
+		}
 		session?.viewSync.clear(names);
 	};
 	const requireSession = () => {
-		if (disposed) throw new Error("Notebook mount is disposed");
-		if (!session || session.signal.aborted) throw new Error("Notebook mount has no active runtime");
+		if (disposed) {
+			throw new Error("Notebook mount is disposed");
+		}
+		if (!session || session.signal.aborted) {
+			throw new Error("Notebook mount has no active runtime");
+		}
 		return session;
 	};
 	render();
@@ -345,8 +364,12 @@ export function mountNotebook(
 			return diagnostics.errors;
 		},
 		async ready(readyOptions = {}) {
-			if (disposed) throw new Error("Notebook mount is disposed");
-			if (!state.captureState) throw new TypeError("Notebook ready requires captureState: true");
+			if (disposed) {
+				throw new Error("Notebook mount is disposed");
+			}
+			if (!state.captureState) {
+				throw new TypeError("Notebook ready requires captureState: true");
+			}
 			const active = readyOptions.signal ? AbortSignal.any([signal, readyOptions.signal]) : signal;
 			const settled = await readyState(state, diagnostics, active);
 			await commitDisplays(active);
@@ -361,7 +384,9 @@ export function mountNotebook(
 		read(selector, readOptions = {}) {
 			try {
 				const active = requireSession();
-				if (!prepared) throw new Error("Notebook source could not be prepared");
+				if (!prepared) {
+					throw new Error("Notebook source could not be prepared");
+				}
 				return readNotebook(selector, readOptions, {
 					values,
 					inspection: prepared.inspection,
@@ -375,8 +400,8 @@ export function mountNotebook(
 							?.innerHTML;
 					},
 				});
-			} catch (cause) {
-				return Promise.reject(cause);
+			} catch (error) {
+				return Promise.reject(error);
 			}
 		},
 		updateVariables(patch) {
@@ -384,7 +409,7 @@ export function mountNotebook(
 			assertNoRuntimeBuiltinCollisions(active.runtime, patch);
 			const names = new Set(Object.keys(patch));
 			clearInputs(names);
-			beginCurrentInput(names);
+			beginCurrentInput?.(names);
 			active.variablesSync.set(patch);
 		},
 		replaceVariables(next) {

@@ -1,7 +1,9 @@
 import { connectNotebookImports } from "./modules";
 import type { NotebookRuntime } from "@observablehq/notebook-kit/runtime";
-import { registerAttachments, type AttachmentRegistry } from "./attachments";
-import { createRuntime, createRuntimeCleanup, type RuntimeOptions } from "./environment";
+import { registerAttachments } from "./attachments";
+import type { AttachmentRegistry } from "./attachments";
+import { createRuntime, createRuntimeCleanup } from "./environment";
+import type { RuntimeOptions } from "./environment";
 
 export type RuntimeSession = {
 	runtime: NotebookRuntime;

@@ -1,12 +1,9 @@
-import { library, type NotebookRuntime } from "@observablehq/notebook-kit/runtime";
+import { library } from "@observablehq/notebook-kit/runtime";
+import type { NotebookRuntime } from "@observablehq/notebook-kit/runtime";
 import { setRuntimeVariables } from "./environment";
 import type { RuntimeValue, Variables } from "./values";
-import {
-	writeViewValue as writeRawViewValue,
-	type RuntimeVariablesSync,
-	type ViewTarget,
-	type ViewWriteResult,
-} from "./views";
+import { writeViewValue as writeRawViewValue } from "./views";
+import type { RuntimeVariablesSync, ViewTarget, ViewWriteResult } from "./views";
 
 export type RuntimeInputs = RuntimeVariablesSync & {
 	set(values: Variables): void;
@@ -41,11 +38,14 @@ export function createRuntimeInputs({
 	const overriddenViews = new Set<string>();
 
 	const apply = (values: Variables) => {
-		const definitions: [string, RuntimeValue][] = [];
+		const definitions: Array<[string, RuntimeValue]> = [];
 		for (const [name, value] of Object.entries(values)) {
 			const view = views.get(name);
-			if (view) void write(name, view, value);
-			else if (!viewNames.has(name)) definitions.push([name, value]);
+			if (view) {
+				void write(name, view, value);
+			} else if (!viewNames.has(name)) {
+				definitions.push([name, value]);
+			}
 		}
 		setRuntimeVariables(runtime, Object.fromEntries(definitions));
 	};
@@ -59,16 +59,22 @@ export function createRuntimeInputs({
 			try {
 				value = await Promise.resolve(inputValue);
 			} catch {
-				if (!current()) return;
+				if (!current()) {
+					return;
+				}
 				setRuntimeVariables(runtime, { [name]: inputValue });
 				overriddenViews.add(name);
 				return;
 			}
-			if (!current()) return;
+			if (!current()) {
+				return;
+			}
 			// Input revisions need an Observable event to settle, including
 			// writes that adopt the control's current value.
 			const result = writeViewValue(view, value);
-			if (!current()) return;
+			if (!current()) {
+				return;
+			}
 			if (result === "unsupported") {
 				setRuntimeVariables(runtime, { [name]: inputValue });
 				overriddenViews.add(name);
@@ -77,8 +83,10 @@ export function createRuntimeInputs({
 				// Restore that dependency when the control can represent the host value.
 				runtime.main.redefine(name, [`viewof$${name}`], library.Generators().input);
 			}
-		} catch (cause) {
-			if (current()) onError(name, cause);
+		} catch (error) {
+			if (current()) {
+				onError(name, error);
+			}
 		}
 	};
 
@@ -98,14 +106,19 @@ export function createRuntimeInputs({
 		replace(values) {
 			variables = { ...values };
 			onVariablesChange?.(variables);
-			for (const [name, version] of versions) versions.set(name, version + 1);
+			for (const [name, version] of versions) {
+				versions.set(name, version + 1);
+			}
 			onReplace(variables);
 		},
 		setView(name, view, options) {
 			views.set(name, view);
-			if (options?.applyInitialVariable === false) suppressedInitialViews.set(name, view);
-			else suppressedInitialViews.delete(name);
-			if (options?.applyInitialVariable !== false && Object.prototype.hasOwnProperty.call(variables, name)) {
+			if (options?.applyInitialVariable === false) {
+				suppressedInitialViews.set(name, view);
+			} else {
+				suppressedInitialViews.delete(name);
+			}
+			if (options?.applyInitialVariable !== false && Object.hasOwn(variables, name)) {
 				void write(name, view, variables[name]);
 			}
 		},

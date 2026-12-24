@@ -12,7 +12,7 @@ function normalizeBaseUrl(value) {
 	if (path === "" || path === "/") {
 		return "/";
 	}
-	return `/${path.replace(/^\/+|\/+$/g, "")}/`;
+	return `/${path.replaceAll(/^\/+|\/+$/g, "")}/`;
 }
 
 const baseUrl =
@@ -86,8 +86,7 @@ const config = {
 	presets: [
 		[
 			"classic",
-			/** @type {import("@docusaurus/preset-classic").Options} */
-			({
+			{
 				docs: {
 					routeBasePath: "/",
 					sidebarPath: "./sidebars.js",
@@ -101,114 +100,112 @@ const config = {
 				theme: {
 					customCss: "./src/css/custom.css",
 				},
-			}),
+			},
 		],
 	],
-	themeConfig:
-		/** @type {import("@docusaurus/preset-classic").ThemeConfig} */
-		({
-			mermaid: {
-				theme: { light: "neutral", dark: "dark" },
+	themeConfig: {
+		mermaid: {
+			theme: { light: "neutral", dark: "dark" },
+		},
+		prism: {
+			additionalLanguages: ["python"],
+		},
+		colorMode: {
+			respectPrefersColorScheme: true,
+		},
+		image: "img/brand/pyobservablejs-og-card.png",
+		metadata: [
+			{ property: "og:type", content: "website" },
+			{ property: "og:site_name", content: "pyobservablejs" },
+			{ property: "og:image:width", content: "1200" },
+			{ property: "og:image:height", content: "630" },
+			{ property: "og:image:type", content: "image/png" },
+			{
+				property: "og:image:alt",
+				content: "pyobservablejs: Reactive Observable notebooks from Python",
 			},
-			prism: {
-				additionalLanguages: ["python"],
+			{ name: "twitter:card", content: "summary_large_image" },
+			{
+				name: "twitter:image:alt",
+				content: "pyobservablejs: Reactive Observable notebooks from Python",
 			},
-			colorMode: {
-				respectPrefersColorScheme: true,
+		],
+		navbar: {
+			logo: {
+				alt: "",
+				src: "img/brand/pyobservablejs-symbol-light.svg",
+				srcDark: "img/brand/pyobservablejs-symbol-dark.svg",
 			},
-			image: "img/brand/pyobservablejs-og-card.png",
-			metadata: [
-				{ property: "og:type", content: "website" },
-				{ property: "og:site_name", content: "pyobservablejs" },
-				{ property: "og:image:width", content: "1200" },
-				{ property: "og:image:height", content: "630" },
-				{ property: "og:image:type", content: "image/png" },
+			items: [
 				{
-					property: "og:image:alt",
-					content: "pyobservablejs: Reactive Observable notebooks from Python",
+					to: "/",
+					position: "left",
+					label: "Overview",
 				},
-				{ name: "twitter:card", content: "summary_large_image" },
 				{
-					name: "twitter:image:alt",
-					content: "pyobservablejs: Reactive Observable notebooks from Python",
+					type: "dropdown",
+					position: "left",
+					label: "Guide",
+					items: [
+						{ label: "Quickstart", to: "/guide/quickstart/" },
+						{ label: "Create notebooks", to: "/guide/create/" },
+						{ label: "Display views", to: "/guide/display/" },
+						{ label: "Connect Python and Observable", to: "/guide/connect/" },
+						{ label: "Customize and export", to: "/guide/customize/" },
+						{ label: "Troubleshooting", to: "/guide/troubleshooting/" },
+					],
+				},
+				{
+					type: "docSidebar",
+					sidebarId: "examples",
+					position: "left",
+					label: "Examples",
+				},
+				{
+					type: "docSidebar",
+					sidebarId: "reference",
+					position: "left",
+					label: "Reference",
+				},
+				{
+					type: "search",
+					position: "right",
+				},
+				{
+					href: "https://github.com/peter-gy/pyobservablejs",
+					label: "GitHub",
+					position: "right",
 				},
 			],
-			navbar: {
-				logo: {
-					alt: "",
-					src: "img/brand/pyobservablejs-symbol-light.svg",
-					srcDark: "img/brand/pyobservablejs-symbol-dark.svg",
+		},
+		footer: {
+			style: "dark",
+			links: [
+				{
+					title: "Guide",
+					items: [
+						{ label: "Quickstart", to: "/guide/quickstart/" },
+						{ label: "How it works", to: "/guide/how-it-works/" },
+						{ label: "Troubleshooting", to: "/guide/troubleshooting/" },
+					],
 				},
-				items: [
-					{
-						to: "/",
-						position: "left",
-						label: "Overview",
-					},
-					{
-						type: "dropdown",
-						position: "left",
-						label: "Guide",
-						items: [
-							{ label: "Quickstart", to: "/guide/quickstart/" },
-							{ label: "Create notebooks", to: "/guide/create/" },
-							{ label: "Display views", to: "/guide/display/" },
-							{ label: "Connect Python and Observable", to: "/guide/connect/" },
-							{ label: "Customize and export", to: "/guide/customize/" },
-							{ label: "Troubleshooting", to: "/guide/troubleshooting/" },
-						],
-					},
-					{
-						type: "docSidebar",
-						sidebarId: "examples",
-						position: "left",
-						label: "Examples",
-					},
-					{
-						type: "docSidebar",
-						sidebarId: "reference",
-						position: "left",
-						label: "Reference",
-					},
-					{
-						type: "search",
-						position: "right",
-					},
-					{
-						href: "https://github.com/peter-gy/pyobservablejs",
-						label: "GitHub",
-						position: "right",
-					},
-				],
-			},
-			footer: {
-				style: "dark",
-				links: [
-					{
-						title: "Guide",
-						items: [
-							{ label: "Quickstart", to: "/guide/quickstart/" },
-							{ label: "How it works", to: "/guide/how-it-works/" },
-							{ label: "Troubleshooting", to: "/guide/troubleshooting/" },
-						],
-					},
-					{
-						title: "Explore",
-						items: [
-							{ label: "Examples", to: "/examples/" },
-							{ label: "API reference", to: "/reference/" },
-						],
-					},
-					{
-						title: "Project",
-						items: [
-							{ label: "GitHub", href: "https://github.com/peter-gy/pyobservablejs" },
-							{ label: "PyPI", href: "https://pypi.org/project/pyobservablejs/" },
-						],
-					},
-				],
-			},
-		}),
+				{
+					title: "Explore",
+					items: [
+						{ label: "Examples", to: "/examples/" },
+						{ label: "API reference", to: "/reference/" },
+					],
+				},
+				{
+					title: "Project",
+					items: [
+						{ label: "GitHub", href: "https://github.com/peter-gy/pyobservablejs" },
+						{ label: "PyPI", href: "https://pypi.org/project/pyobservablejs/" },
+					],
+				},
+			],
+		},
+	},
 };
 
 export default config;

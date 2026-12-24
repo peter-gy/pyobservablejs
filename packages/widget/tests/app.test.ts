@@ -208,11 +208,12 @@ describe("widget graph and notebook readback", () => {
 			expect(variableValue(view, "answer")).toBe(42);
 			expect(hasRendered(view)).toBe(true);
 			const snapshots = view.savedReadbacks();
-			for (const snapshot of snapshots) {
-				if (!snapshot.pending) expect(snapshot.settled_revision).toBe(snapshot.input_revision);
-			}
+			const settled = snapshots.filter((snapshot) => !snapshot.pending);
+			expect(settled.map((snapshot) => snapshot.settled_revision)).toEqual(
+				settled.map((snapshot) => snapshot.input_revision),
+			);
 			expect(
-				snapshots.every((snapshot, index) => index === 0 || snapshot.revision > snapshots[index - 1]!.revision),
+				snapshots.every((snapshot, index) => index === 0 || snapshot.revision > snapshots[index - 1].revision),
 			).toBe(true);
 			expect(snapshots.at(-1)).toMatchObject({
 				pending: false,
@@ -692,7 +693,7 @@ describe("widget graph and notebook readback", () => {
 		});
 		Object.defineProperty(globalThis, "__pyobservablejsPulseSequence", {
 			configurable: true,
-			value: async function* () {
+			async *value() {
 				yield 1;
 				await gate;
 				yield 2;
@@ -762,7 +763,9 @@ describe("widget graph and notebook readback", () => {
 		session.set("_variable_update", { seq: 1, kind: "set", values: { base: 5 } });
 		session.set("_variables", { base: 5 });
 		session.set("_view_values", { gain: 9 });
-		await new Promise<void>((resolve) => window.setTimeout(resolve, 0));
+		await new Promise<void>((resolve) => {
+			window.setTimeout(resolve, 0);
+		});
 
 		expect(input.value).toBe("3");
 		expect(variableValue(view, "gain")).toBe(3);

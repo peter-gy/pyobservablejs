@@ -97,7 +97,8 @@ test("applies imported table operations and reevaluates derived dependencies", a
 	const report = page.getByLabel("Table Python state");
 	const readRows = async () => {
 		const text = await report.textContent();
-		return text === "pending" ? null : JSON.parse(text || "null");
+		const rows: unknown = text === "pending" ? null : JSON.parse(text || "null");
+		return rows;
 	};
 	const expected = [
 		{ label: "D", units: 6, scaled: 18, day: "2030-01-04", typed: true },

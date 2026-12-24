@@ -14,8 +14,15 @@ from . import errors
 from ._analysis import decode_analysis
 from ._data import Selection
 from ._datasets import DatasetInfo, ReadFormat, decode_datasets, decode_read
-from ._host import EmbeddedEngine, EngineHost, EngineName, EngineReply, Network
-from ._imports import load_import
+from ._host import (
+    EmbeddedEngine,
+    EngineHost,
+    EngineName,
+    EngineReply,
+    Network,
+    validate_network,
+)
+from ._imports import NotebookImports
 from ._readback import state_from_readback, validate_readback_wire
 from .types import ViewState
 
@@ -57,17 +64,17 @@ class Evaluation:
         self._notebook = notebook
         self._indexes = indexes
         self._engine: EngineName = engine
-        self._network = network
+        self._network = validate_network(network)
         self._timeout = timeout
         self._identity = object()
         self._closed = False
         self._opened = False
         self._sync_lock = threading.Lock()
         self._snapshot_lock = threading.Lock()
-        self._sequence = controller._variable_update_seq
-        self._variable_wire = controller._variables
+        self._revision = controller.revision
         self._spec = controller._spec
-        self._host = _start_engine(engine, scale, network, self._load_import)
+        self._imports = NotebookImports(notebook._model)
+        self._host = _start_engine(engine, scale, self._network, self._load_import)
         self._finalizer = weakref.finalize(self, self._host.close)
         controller._resources.add(self)
 
@@ -84,8 +91,7 @@ class Evaluation:
                 controller._require_open()
                 if self._spec is not controller._spec:
                     raise errors.StaleViewError("Notebook definition changed")
-                self._sequence = controller._variable_update_seq
-                self._variable_wire = controller._variables
+                self._revision = controller.revision
                 self._accept(
                     self._request(
                         "open",
@@ -94,7 +100,7 @@ class Evaluation:
                         options={
                             "keys": controller._cell_keys,
                             "selection": self._indexes,
-                            "variables": self._variable_wire,
+                            "variables": self._revision.variables,
                             "attachments": controller._attachments,
                         },
                     )
@@ -180,7 +186,7 @@ class Evaluation:
         parameters = self._parameters(selection, format, timeout)
         with self._transport_guard():
             reply = self._host.request(operation, timeout=timeout, **parameters)
-            self._check_reply(reply)
+            self._check_reply(reply, read=True)
             return reply
 
     async def _select_async(
@@ -197,7 +203,7 @@ class Evaluation:
             reply = await self._host.request_async(
                 operation, timeout=timeout, **parameters
             )
-            self._check_reply(reply)
+            self._check_reply(reply, read=True)
             return reply
 
     def _parameters(
@@ -226,19 +232,20 @@ class Evaluation:
             controller._require_open()
             if self._spec is not controller._spec:
                 raise errors.StaleViewError("Notebook definition changed")
-            sequence = controller._variable_update_seq
-            wire = controller._variables
-            if sequence == self._sequence and wire is self._variable_wire:
+            revision = controller.revision
+            if revision is self._revision:
                 return
-            update = controller._variable_update
-            if sequence == self._sequence + 1 and update.get("kind") == "set":
-                operation, values = "update", update["values"]
+            if (
+                revision.sequence == self._revision.sequence + 1
+                and revision.kind == "set"
+            ):
+                operation, values = "update", revision.changes
             else:
-                operation, values = "replace", wire
+                operation, values = "replace", revision.variables
             self._accept(
                 self._host.request(operation, timeout=timeout, variables=values)
             )
-            self._sequence, self._variable_wire = sequence, wire
+            self._revision = revision
 
     @contextmanager
     def _transport_guard(self) -> Generator[None]:
@@ -270,7 +277,7 @@ class Evaluation:
             self._check_reply(reply)
             self._accept_snapshot(reply.message["result"])
 
-    def _check_reply(self, reply: EngineReply) -> None:
+    def _check_reply(self, reply: EngineReply, *, read: bool = False) -> None:
         if "error" in reply.message:
             if "snapshot" in reply.message:
                 self._accept_snapshot(reply.message["snapshot"])
@@ -278,7 +285,8 @@ class Evaluation:
                 tuple(
                     errors._diagnostic_from_wire(item)
                     for item in reply.message["error"]
-                )
+                ),
+                read=read,
             )
         if "result" not in reply.message:
             raise errors.ProtocolError("Notebook response has no result")
@@ -314,11 +322,8 @@ class Evaluation:
                 self._snapshot = snapshot
 
     def _load_import(self, specifier: str) -> dict[str, Any]:
-        return load_import(
-            self._notebook._model,
-            specifier,
-            network=self._network,
-            timeout=self._timeout,
+        return self._imports.load(
+            specifier, network=self._network, timeout=self._timeout
         )
 
     def close(self) -> None:

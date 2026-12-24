@@ -1,9 +1,7 @@
+import cloudflare from "@cloudflare/oxlint-config/vite-plus";
 import { defineConfig } from "vite-plus";
 
-import { antiSlopIgnorePatterns, antiSlopRules } from "./tools/oxlint/anti-slop/preset.ts";
-
 const ignoredPaths = [
-	...antiSlopIgnorePatterns,
 	"**/*.har",
 	"**/*.html",
 	"dist/**",
@@ -24,30 +22,33 @@ export default defineConfig({
 		useTabs: true,
 	},
 	lint: {
+		extends: [cloudflare],
 		categories: {
 			correctness: "error",
 			perf: "error",
 		},
-		ignorePatterns: ignoredPaths,
-		jsPlugins: [
-			{ name: "vite-plus", specifier: "vite-plus/oxlint-plugin" },
-			{ name: "anti-slop", specifier: "./tools/oxlint/anti-slop/index.ts" },
-		],
-		options: {
-			denyWarnings: true,
-			reportUnusedDisableDirectives: "error",
-			typeAware: true,
-			typeCheck: true,
-		},
-		plugins: ["typescript", "unicorn", "import"],
+		env: cloudflare.env,
+		ignorePatterns: [...cloudflare.ignorePatterns, ...ignoredPaths],
+		jsPlugins: [{ name: "vite-plus", specifier: "vite-plus/oxlint-plugin" }],
+		options: { denyWarnings: true },
 		rules: {
-			...antiSlopRules,
 			// Callback fields across the runtime and anywidget APIs are context-free.
 			// Treating them as methods creates false positives on every handoff.
 			"typescript/unbound-method": "off",
+			// The runtime classifies arbitrary values from notebooks. Native classes such
+			// as Map, Date, and Element have no structural test.
+			"@nkzw/no-instanceof": "off",
 			"vite-plus/prefer-vite-plus-imports": "error",
+			// Some tests assert by waiting for a value.
+			"vitest/expect-expect": ["error", { assertFunctionNames: ["expect", "waitFor"] }],
+			// Most mocks here record calls without a signature worth declaring.
+			"vitest/require-mock-type-parameters": "off",
 		},
 		overrides: [
+			{
+				files: ["packages/engine-rust/src/bootstrap.js"],
+				globals: { Deno: "readonly" },
+			},
 			{
 				files: ["packages/runtime/src/definition.ts"],
 				rules: {

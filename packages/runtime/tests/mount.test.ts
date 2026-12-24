@@ -1,11 +1,14 @@
 import { library } from "@observablehq/notebook-kit/runtime";
 import { afterEach, describe, expect, test, vi } from "vite-plus/test";
-import { mountNotebook, type MountedNotebook } from "../src";
+import { mountNotebook } from "../src";
+import type { MountedNotebook } from "../src";
 import { waitFor } from "./testing";
 
 const mounts = new Set<MountedNotebook>();
 afterEach(() => {
-	for (const mount of mounts) mount.dispose();
+	for (const mount of mounts) {
+		mount.dispose();
+	}
 	mounts.clear();
 	vi.restoreAllMocks();
 });
@@ -17,6 +20,16 @@ function track(mount: MountedNotebook): MountedNotebook {
 
 async function settled(mount: MountedNotebook): Promise<void> {
 	await waitFor(() => (mount.state.inputRevision !== null && !mount.state.pending ? true : undefined));
+}
+
+function tag(_strings: TemplateStringsArray, gain: number): HTMLElement {
+	const node = document.createElement("span");
+	node.textContent = `Gain ${gain}`;
+	return node;
+}
+
+function triple(value: number): number {
+	return value * 3;
 }
 
 describe("native notebook mounting", () => {
@@ -73,11 +86,6 @@ describe("native notebook mounting", () => {
 		expect(Object.isFrozen(before.results)).toBe(true);
 	});
 	test.each(["md", "html"] as const)("renders %s templates with asynchronous dependencies", async (mode) => {
-		const tag = (_strings: TemplateStringsArray, gain: number) => {
-			const node = document.createElement("span");
-			node.textContent = `Gain ${gain}`;
-			return node;
-		};
 		const el = document.createElement("div");
 		const mount = track(
 			mountNotebook(
@@ -97,11 +105,6 @@ describe("native notebook mounting", () => {
 
 	test.each(["md", "html"] as const)("invalidates %s template resources on updates and disposal", async (mode) => {
 		const cleanup = vi.fn();
-		const tag = (_strings: TemplateStringsArray, gain: number) => {
-			const node = document.createElement("span");
-			node.textContent = `Gain ${gain}`;
-			return node;
-		};
 		const el = document.createElement("div");
 		const mount = track(
 			mountNotebook(
@@ -144,7 +147,6 @@ describe("native notebook mounting", () => {
 	test("captures native values with detached state containers and preserved value identity", async () => {
 		const node = document.createElement("span");
 		node.textContent = "native node";
-		const fn = (value: number) => value * 3;
 		const cyclic = {
 			name: "cyclic",
 			get self() {
@@ -155,12 +157,12 @@ describe("native notebook mounting", () => {
 			mountNotebook(
 				document.createElement("div"),
 				{ cells: [{ id: 1, mode: "ojs", value: "result = ({node,fn,cyclic,missing})" }] },
-				{ variables: { node, fn, cyclic, missing: undefined } },
+				{ variables: { node, fn: triple, cyclic, missing: undefined } },
 			),
 		);
 		await settled(mount);
 		expect(mount.state.results[0]?.status).toBe("success");
-		expect(mount.state.results[0]?.values.result).toEqual({ node, fn, cyclic, missing: undefined });
+		expect(mount.state.results[0]?.values.result).toEqual({ node, fn: triple, cyclic, missing: undefined });
 		const result = mount.state.results[0]?.values.result;
 		expect(result).toHaveProperty("node", node);
 		expect(Object.isFrozen(mount.state)).toBe(true);
@@ -224,7 +226,9 @@ describe("native notebook mounting", () => {
 		await waitFor(() => (mount.state.results[1]?.values.answer === 18 && !mount.state.pending ? true : undefined));
 		expect(onInput).not.toHaveBeenCalled();
 		const input = el.querySelector("input");
-		if (!input) throw new Error("Notebook input did not render");
+		if (!input) {
+			throw new Error("Notebook input did not render");
+		}
 		input.value = "7";
 		input.dispatchEvent(new Event("input", { bubbles: true }));
 		input.dispatchEvent(new Event("change", { bubbles: true }));
@@ -259,7 +263,10 @@ describe("native notebook mounting", () => {
 	});
 	test("rejects stale evaluations across replacement and recovers from rejected native input", async () => {
 		const waits = new Map<number, (value: number) => void>();
-		const wait = (value: number) => new Promise<number>((resolve) => waits.set(value, resolve));
+		const wait = (value: number) =>
+			new Promise<number>((resolve) => {
+				waits.set(value, resolve);
+			});
 		const mount = track(
 			mountNotebook(
 				document.createElement("div"),
@@ -321,7 +328,7 @@ describe("native notebook mounting", () => {
 		expect(el.textContent).toContain("99");
 		const controller = new AbortController();
 		controller.abort();
-		expect(() => mountNotebook(el, { cells: [] }, { signal: controller.signal })).toThrow();
+		expect(() => mountNotebook(el, { cells: [] }, { signal: controller.signal })).toThrow("aborted");
 		expect(el.textContent).toContain("99");
 	});
 	test("publishes repeated input events for an object mutated in place", async () => {

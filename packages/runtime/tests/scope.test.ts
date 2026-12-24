@@ -1,8 +1,10 @@
 import { toCell } from "@observablehq/notebook-kit";
 import { describe, expect, test } from "vite-plus/test";
 import { registerAttachments } from "../src/attachments";
-import { createRuntimeDefinition, type RuntimeCellDefinition } from "../src/definition";
-import { createRuntime, createRuntimeCleanup, type NotebookOptions } from "../src/environment";
+import { createRuntimeDefinition } from "../src/definition";
+import type { RuntimeCellDefinition } from "../src/definition";
+import { createRuntime, createRuntimeCleanup } from "../src/environment";
+import type { NotebookOptions } from "../src/environment";
 import { runtimeDocument } from "../src/scope";
 
 const baseOptions: NotebookOptions = {

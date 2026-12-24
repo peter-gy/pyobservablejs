@@ -27,7 +27,7 @@ export default defineConfig({
 	define: { "process.platform": JSON.stringify("linux"), "process.arch": JSON.stringify("x64") },
 	resolve: {
 		alias: Object.entries(shims).map(([name, file]) => ({
-			find: new RegExp(`^(?:node:)?${name.replace("/", "\\/")}$`),
+			find: new RegExp(`^(?:node:)?${name.replace("/", String.raw`\/`)}$`),
 			replacement: fileURLToPath(new URL(`./src/node/${file}.ts`, import.meta.url)),
 		})),
 	},

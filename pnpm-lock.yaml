@@ -186,6 +186,9 @@ catalogs:
     '@anywidget/types':
       specifier: ^0.4.0
       version: 0.4.0
+    '@cloudflare/oxlint-config':
+      specifier: ^0.3.0
+      version: 0.3.0
     '@docusaurus/core':
       specifier: 3.10.2
       version: 3.10.2
@@ -316,6 +319,9 @@ importers:
 
   .:
     devDependencies:
+      '@cloudflare/oxlint-config':
+        specifier: 'catalog:'
+        version: 0.3.0(oxlint@1.98.0(vite-plus@1.11.1(@types/node@22.20.8)(@vitest/ui@5.1.2)(happy-dom@21.0.4)(jiti@2.7.0)(jsdom@31.3.0(@noble/hashes@1.8.2))(playwright@1.66.1)(terser@5.51.4)(typescript@7.1.2)(yaml@2.9.1)))(tsrs@7.1.0-rc.5)(vite-plus@1.11.1(@types/node@22.20.8)(@vitest/ui@5.1.2)(happy-dom@21.0.4)(jiti@2.7.0)(jsdom@31.3.0(@noble/hashes@1.8.2))(playwright@1.66.1)(terser@5.51.4)(typescript@7.1.2)(yaml@2.9.1))
       '@types/node':
         specifier: 'catalog:'
         version: 22.20.8
@@ -1245,6 +1251,21 @@ packages:
 
   '@chevrotain/types@11.1.2':
     resolution: {integrity: sha512-U+HFai5+zmJCkK86QsaJtoITlboZHBqrVketcO2ROv865xfCMSFpELQoz1GkX5GzME8pTa+3kbKrZHQtI0gdbw==}
+
+  '@cloudflare/oxlint-config@0.3.0':
+    resolution: {integrity: sha512-Lvfa85b0LU0RSGxsQRBKRJT4OKsYbpyrvbDjebBRlEzZHzm6BlOnCYplUD9Pj9baA10XhKbrzFCkdJaFK8E3Ww==}
+    engines: {node: ^22.18.0 || >=24.0.0}
+    peerDependencies:
+      oxlint: ^1.94.0
+      tsrs: '>=7.1.0-beta.tsrs2'
+      vite-plus: '>=1.7.0'
+    peerDependenciesMeta:
+      oxlint:
+        optional: true
+      tsrs:
+        optional: true
+      vite-plus:
+        optional: true
 
   '@colors/colors@1.5.0':
     resolution: {integrity: sha512-ooWCrlZP11i8GImSjTHYHLkvFDP48nS4+204nGb1RiX/WXYHmJA2III9/e2DWVabCESdW7hBAEzHRqUn9OUVvQ==}
@@ -2362,6 +2383,31 @@ packages:
     peerDependencies:
       '@emnapi/core': ^1.7.1 || 2.0.0-beta.2 || 2.0.0-beta.3
       '@emnapi/runtime': ^1.7.1 || 2.0.0-beta.2 || 2.0.0-beta.3
+
+  '@nkzw/eslint-plugin@3.0.0':
+    resolution: {integrity: sha512-J6Ms/OzUxx7BNBggCKOqFWbESgAJYjvXvekCjjpxVJA2fBv5xOsC5P+2WDYqQUMCvDOU3GxBgG/jrmbqf+/wQA==}
+    peerDependencies:
+      eslint: '>= 9'
+    peerDependenciesMeta:
+      eslint:
+        optional: true
+
+  '@nkzw/oxlint-config@4.2.1':
+    resolution: {integrity: sha512-I3AV7Bq8Ix4VoOj/u4BdBQOVcpEaKQe/jl/8djZXG5KYLG6/P9/eSQADKinj5NyAL6Eo9DRvU7frJi8jx47t6w==}
+    peerDependencies:
+      eslint-plugin-perfectionist: ^5.14.0
+      oxlint: '>=1.94.0'
+      tsrs: '>=0.25.0-ts7.1.0-beta || ^7.1.0-beta.tsrs2'
+      vite-plus: '>=1.7.0'
+    peerDependenciesMeta:
+      eslint-plugin-perfectionist:
+        optional: true
+      oxlint:
+        optional: true
+      tsrs:
+        optional: true
+      vite-plus:
+        optional: true
 
   '@noble/hashes@1.8.0':
     resolution: {integrity: sha512-jCs9ldd7NwzpgXDIf6P3+NrHh9/sD6CQdxHyjQI+h/6rDNo88ypBxxz45UDuZHz9r3tNz7N/VInSVoVdtXEI4A==}
@@ -5134,6 +5180,10 @@ packages:
   escape-string-regexp@5.0.0:
     resolution: {integrity: sha512-/veY75JbMK4j1yjvuUxuVsiS/hr/4iHs9FTT6cgTexxdE0Ly/glccBAkloH/DofkjRbZU3bnoj38mOmhkZ0lHw==}
     engines: {node: '>=12'}
+
+  eslint-plugin-no-only-tests@3.4.0:
+    resolution: {integrity: sha512-4S3/9Nb7A2tiMcpzEQE9bQSlpeOz6WJkgryBuou/SA8W2x2c8Zf4j0NvTKBjv6qNhF9T79tmkecm/0CHqV0UGg==}
+    engines: {node: '>=5.0.0'}
 
   esprima@4.0.1:
     resolution: {integrity: sha512-eGuFFw7Upda+g4p+QHvnW0RyTX/SVeJBDM/gCtMARO0cLuT2HcEKnTPvhjV6aGeqrCB/sbNop0Kszm0jsaWU4A==}
@@ -9709,6 +9759,17 @@ snapshots:
 
   '@chevrotain/types@11.1.2': {}
 
+  '@cloudflare/oxlint-config@0.3.0(oxlint@1.98.0(vite-plus@1.11.1(@types/node@22.20.8)(@vitest/ui@5.1.2)(happy-dom@21.0.4)(jiti@2.7.0)(jsdom@31.3.0(@noble/hashes@1.8.2))(playwright@1.66.1)(terser@5.51.4)(typescript@7.1.2)(yaml@2.9.1)))(tsrs@7.1.0-rc.5)(vite-plus@1.11.1(@types/node@22.20.8)(@vitest/ui@5.1.2)(happy-dom@21.0.4)(jiti@2.7.0)(jsdom@31.3.0(@noble/hashes@1.8.2))(playwright@1.66.1)(terser@5.51.4)(typescript@7.1.2)(yaml@2.9.1))':
+    dependencies:
+      '@nkzw/oxlint-config': 4.2.1(oxlint@1.98.0(vite-plus@1.11.1(@types/node@22.20.8)(@vitest/ui@5.1.2)(happy-dom@21.0.4)(jiti@2.7.0)(jsdom@31.3.0(@noble/hashes@1.8.2))(playwright@1.66.1)(terser@5.51.4)(typescript@7.1.2)(yaml@2.9.1)))(tsrs@7.1.0-rc.5)(vite-plus@1.11.1(@types/node@22.20.8)(@vitest/ui@5.1.2)(happy-dom@21.0.4)(jiti@2.7.0)(jsdom@31.3.0(@noble/hashes@1.8.2))(playwright@1.66.1)(terser@5.51.4)(typescript@7.1.2)(yaml@2.9.1))
+    optionalDependencies:
+      oxlint: 1.98.0(vite-plus@1.11.1(@types/node@22.20.8)(@vitest/ui@5.1.2)(happy-dom@21.0.4)(jiti@2.7.0)(jsdom@31.3.0(@noble/hashes@1.8.2))(playwright@1.66.1)(terser@5.51.4)(typescript@7.1.2)(yaml@2.9.1))
+      tsrs: 7.1.0-rc.5
+      vite-plus: 1.11.1(@types/node@22.20.8)(@vitest/ui@5.1.2)(happy-dom@21.0.4)(jiti@2.7.0)(jsdom@31.3.0(@noble/hashes@1.8.2))(playwright@1.66.1)(terser@5.51.4)(typescript@7.1.2)(yaml@2.9.1)
+    transitivePeerDependencies:
+      - eslint
+      - eslint-plugin-perfectionist
+
   '@colors/colors@1.5.0':
     optional: true
 
@@ -11646,6 +11707,19 @@ snapshots:
       '@emnapi/runtime': 2.0.0-beta.3
       '@tybys/wasm-util': 0.10.5
     optional: true
+
+  '@nkzw/eslint-plugin@3.0.0': {}
+
+  '@nkzw/oxlint-config@4.2.1(oxlint@1.98.0(vite-plus@1.11.1(@types/node@22.20.8)(@vitest/ui@5.1.2)(happy-dom@21.0.4)(jiti@2.7.0)(jsdom@31.3.0(@noble/hashes@1.8.2))(playwright@1.66.1)(terser@5.51.4)(typescript@7.1.2)(yaml@2.9.1)))(tsrs@7.1.0-rc.5)(vite-plus@1.11.1(@types/node@22.20.8)(@vitest/ui@5.1.2)(happy-dom@21.0.4)(jiti@2.7.0)(jsdom@31.3.0(@noble/hashes@1.8.2))(playwright@1.66.1)(terser@5.51.4)(typescript@7.1.2)(yaml@2.9.1))':
+    dependencies:
+      '@nkzw/eslint-plugin': 3.0.0
+      eslint-plugin-no-only-tests: 3.4.0
+    optionalDependencies:
+      oxlint: 1.98.0(vite-plus@1.11.1(@types/node@22.20.8)(@vitest/ui@5.1.2)(happy-dom@21.0.4)(jiti@2.7.0)(jsdom@31.3.0(@noble/hashes@1.8.2))(playwright@1.66.1)(terser@5.51.4)(typescript@7.1.2)(yaml@2.9.1))
+      tsrs: 7.1.0-rc.5
+      vite-plus: 1.11.1(@types/node@22.20.8)(@vitest/ui@5.1.2)(happy-dom@21.0.4)(jiti@2.7.0)(jsdom@31.3.0(@noble/hashes@1.8.2))(playwright@1.66.1)(terser@5.51.4)(typescript@7.1.2)(yaml@2.9.1)
+    transitivePeerDependencies:
+      - eslint
 
   '@noble/hashes@1.8.0': {}
 
@@ -14353,6 +14427,8 @@ snapshots:
   escape-string-regexp@4.0.0: {}
 
   escape-string-regexp@5.0.0: {}
+
+  eslint-plugin-no-only-tests@3.4.0: {}
 
   esprima@4.0.1: {}
 

@@ -4,7 +4,9 @@ import { readResponse, reviveSyncedValue } from "@pyobservablejs/protocol";
 
 function exact(data: RuntimeValue) {
 	const response = readResponse({ cell: 0, name: "value", revision: 1, format: "native", data }, "json");
-	if (!("data" in response.result)) throw new Error("Expected an exact JSON response");
+	if (!("data" in response.result)) {
+		throw new Error("Expected an exact JSON response");
+	}
 	return response.result.data;
 }
 
@@ -50,19 +52,21 @@ test("exact reads preserve reserved names, scalar tags, shared branches and spar
 		map: new Map([["key", shared]]),
 		set: new Set([shared]),
 		date: new Date("2026-09-17T00:00:00.000Z"),
-		integer: 9007199254740993n,
-		numbers: [NaN, Infinity, -Infinity, -0],
+		integer: 9_007_199_254_740_993n,
+		numbers: [Number.NaN, Infinity, -Infinity, -0],
 		sparse: Array.from({ length: 2 }),
 	};
-	expect(reviveSyncedValue(JSON.parse(JSON.stringify(exact(value))))).toEqual(value);
-	const sparse: number[] = [];
+	// The transport carries JSON, unlike a structured clone.
+	const json = JSON.stringify(exact(value));
+	expect(reviveSyncedValue(JSON.parse(json))).toEqual(value);
+	const sparse: Array<number> = [];
 	sparse.length = 2;
 	expect(reviveSyncedValue(exact(sparse))).toEqual([undefined, undefined]);
 });
 
 test("exact reads enforce their budget while expanding shared branches", () => {
-	const sparse: number[] = [];
-	sparse.length = 5_000;
+	const sparse: Array<number> = [];
+	sparse.length = 5000;
 	expect(() => exact(Array.from({ length: 101 }, () => sparse))).toThrow("too large to read as Python objects");
 	expect(() => exact("x".repeat(3_000_000))).toThrow("too large to read as Python objects");
 });
@@ -78,7 +82,7 @@ test("exact reads reject custom prototypes instead of discarding their behavior"
 
 test("exact reads keep the entries of Map and Set subclasses", () => {
 	class InternMap extends Map<string, number> {
-		constructor(entries: [string, number][]) {
+		constructor(entries: Array<[string, number]>) {
 			super(entries);
 			Object.defineProperty(this, "_intern", { value: new Map() });
 		}

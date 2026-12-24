@@ -1,4 +1,5 @@
-import { createDiagnostic, errorDetails, type Diagnostic, type DiagnosticPhase } from "@pyobservablejs/runtime";
+import { createDiagnostic, errorDetails } from "@pyobservablejs/runtime";
+import type { Diagnostic, DiagnosticPhase } from "@pyobservablejs/runtime";
 import { isNumber } from "@pyobservablejs/runtime/values";
 import type { AnyWidgetModel, WireDiagnostics } from "./model";
 import { sameWireValue } from "@pyobservablejs/protocol";
@@ -10,7 +11,7 @@ export type DiagnosticContext = {
 	variable?: string;
 };
 export type DiagnosticScope = {
-	replace(channel: string, errors: readonly Diagnostic[]): void;
+	replace(channel: string, errors: ReadonlyArray<Diagnostic>): void;
 	report(cause: unknown, context: DiagnosticContext): void;
 	clear(context: DiagnosticContext): void;
 };
@@ -21,7 +22,7 @@ export class DiagnosticPublisher {
 	readonly #el: HTMLElement;
 	#revision: number;
 	#generation = 0;
-	#channels = new Map<string, readonly Diagnostic[]>();
+	#channels = new Map<string, ReadonlyArray<Diagnostic>>();
 	#scheduled = false;
 	#dirty = false;
 	#sequence = 0;
@@ -34,7 +35,9 @@ export class DiagnosticPublisher {
 		const previous = model.get("_diagnostics");
 		const revision = previous?.revision;
 		const sequence = previous?.sequence;
-		if (isNumber(sequence) && Number.isSafeInteger(sequence) && sequence >= 0) this.#sequence = sequence;
+		if (isNumber(sequence) && Number.isSafeInteger(sequence) && sequence >= 0) {
+			this.#sequence = sequence;
+		}
 		this.#revision = isNumber(revision) && Number.isSafeInteger(revision) && revision >= 0 ? revision : 0;
 	}
 
@@ -45,24 +48,36 @@ export class DiagnosticPublisher {
 		this.#schedule();
 		return {
 			clear: (context) => {
-				if (this.#signal.aborted || generation !== this.#generation) return;
-				if (this.#channels.delete(diagnosticKey(context))) this.#schedule();
+				if (this.#signal.aborted || generation !== this.#generation) {
+					return;
+				}
+				if (this.#channels.delete(diagnosticKey(context))) {
+					this.#schedule();
+				}
 			},
 			replace: (channel, errors) => {
-				if (this.#signal.aborted || generation !== this.#generation) return;
-				if (sameWireValue(this.#channels.get(channel), errors)) return;
+				if (this.#signal.aborted || generation !== this.#generation) {
+					return;
+				}
+				if (sameWireValue(this.#channels.get(channel), errors)) {
+					return;
+				}
 				this.#channels.set(channel, errors);
 				this.#schedule();
 			},
 			report: (cause, context) => {
-				if (this.#signal.aborted || generation !== this.#generation) return;
+				if (this.#signal.aborted || generation !== this.#generation) {
+					return;
+				}
 				this.report(cause, context);
 			},
 		};
 	}
 
 	report(cause: unknown, context: DiagnosticContext): void {
-		if (this.#signal.aborted) return;
+		if (this.#signal.aborted) {
+			return;
+		}
 		this.#channels.set(diagnosticKey(context), [createDiagnostic(cause, { origin: "widget", ...context })]);
 		this.#schedule();
 	}
@@ -71,29 +86,36 @@ export class DiagnosticPublisher {
 		this.#schedule();
 		this.flush();
 		const { revision, sequence, errors } = this.#model.get("_diagnostics") ?? {};
-		if (revision === undefined || sequence === undefined || errors === undefined)
+		if (revision === undefined || sequence === undefined || errors === undefined) {
 			throw new Error("View diagnostics are unavailable");
+		}
 		return { revision, sequence, errors };
 	}
 
 	flush(): void {
-		if (!this.#dirty || this.#signal.aborted) return;
+		if (!this.#dirty || this.#signal.aborted) {
+			return;
+		}
 		this.#dirty = false;
 		const errors = [...this.#channels.values()].flat();
 		try {
 			const current = this.#model.get("_diagnostics");
-			if (current?.sequence === this.#sequence && sameWireValue(current.errors, errors)) return;
+			if (current?.sequence === this.#sequence && sameWireValue(current.errors, errors)) {
+				return;
+			}
 			this.#model.set("_diagnostics", { revision: ++this.#revision, sequence: this.#sequence, errors });
 			this.#model.save_changes();
-		} catch (cause) {
-			showError(this.#el, cause);
+		} catch (error) {
+			showError(this.#el, error);
 		}
 	}
 
 	#schedule(): void {
 		this.#sequence = this.#readSequence();
 		this.#dirty = true;
-		if (this.#scheduled) return;
+		if (this.#scheduled) {
+			return;
+		}
 		this.#scheduled = true;
 		queueMicrotask(() => {
 			this.#scheduled = false;

@@ -178,7 +178,8 @@ prices = obs.Notebook(
 )
 ```
 
-Views, headless reads, and rendering use the supplied notebook. Other specifiers
+Views, headless reads, and rendering use the supplied notebook. `obs.js` cells need
+the `observable:` prefix, and `obs.ojs` cells use the bare name. Other specifiers
 load from ObservableHQ. Python variables of the supplied notebook are not
 transferred, so define shared values in its cells.
 

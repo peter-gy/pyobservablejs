@@ -1,15 +1,9 @@
-import { createDiagnostic, type Diagnostic, type MountedNotebook } from "@pyobservablejs/runtime";
+import { createDiagnostic } from "@pyobservablejs/runtime";
+import type { Diagnostic, MountedNotebook } from "@pyobservablejs/runtime";
 import { isNumber, isString } from "@pyobservablejs/runtime/values";
-import {
-	isRecord,
-	readSelector,
-	readOptions,
-	executeRead,
-	describeResponse,
-	type WireValue,
-	type WireRead,
-} from "@pyobservablejs/protocol";
-import { type AnyWidgetModel, type WidgetModel, type WireDiagnostics } from "./model";
+import { isRecord, readSelector, readOptions, executeRead, describeResponse } from "@pyobservablejs/protocol";
+import type { WireValue, WireRead } from "@pyobservablejs/protocol";
+import type { AnyWidgetModel, WidgetModel, WireDiagnostics } from "./model";
 
 type NotebookAccess = Pick<MountedNotebook, "inspection" | "datasets" | "read" | "discover" | "diagnostics">;
 export type ReadySnapshot = { readback: NonNullable<WidgetModel["_readback"]>; diagnostics: WireDiagnostics };
@@ -41,28 +35,34 @@ export function connectRequests(
 		checkpoint(): ReadySnapshot;
 	},
 ): () => void {
-	if (signal.aborted) return () => {};
+	if (signal.aborted) {
+		return () => {};
+	}
 	const generation = crypto.getRandomValues(new Uint32Array(4)).join("-");
 	const pending = new Map<string, AbortController>();
 	const publishDatasets = () => {
-		if (signal.aborted) return;
+		if (signal.aborted) {
+			return;
+		}
 		try {
-			if (model.get("_inspection")?.generation !== generation) return;
+			if (model.get("_inspection")?.generation !== generation) {
+				return;
+			}
 			model.set("_datasets", { generation, values: notebook.datasets });
 			model.save_changes();
-		} catch (cause) {
-			options?.onError(cause, "publish dataset metadata");
+		} catch (error) {
+			options?.onError(error, "publish dataset metadata");
 		}
 	};
-	const respond = (request: Request, body: ResponseBody, buffers: DataView[] = []) => {
+	const respond = (request: Request, body: ResponseBody, buffers: Array<DataView> = []) => {
 		try {
 			model.send(
 				{ ...envelope, type: "response", id: request.id, generation: request.generation, ...body },
 				undefined,
 				buffers,
 			);
-		} catch (cause) {
-			options?.onError(cause, "send response");
+		} catch (error) {
+			options?.onError(error, "send response");
 		}
 	};
 	const execute = async (request: Request, controller: AbortController) => {
@@ -71,11 +71,17 @@ export function connectRequests(
 		const active = () => !signal.aborted && !controller.signal.aborted && pending.get(request.id) === controller;
 		try {
 			if (request.params.operation === "ready") {
-				if (!options?.ready) throw new Error("View readiness is unavailable");
+				if (!options?.ready) {
+					throw new Error("View readiness is unavailable");
+				}
 				await options.ready(readSequence(request.params.sequence), AbortSignal.any([signal, controller.signal]));
-				if (!active()) return;
+				if (!active()) {
+					return;
+				}
 				const snapshot = options.checkpoint();
-				if (active()) respond(request, { result: { ready: true, ...snapshot } });
+				if (active()) {
+					respond(request, { result: { ready: true, ...snapshot } });
+				}
 				return;
 			}
 
@@ -88,11 +94,15 @@ export function connectRequests(
 				let catalog;
 				try {
 					catalog = await notebook.discover({ signal: bounded });
-				} catch (cause) {
-					if (!bounded.aborted || active.aborted) throw cause;
+				} catch (error) {
+					if (!bounded.aborted || active.aborted) {
+						throw error;
+					}
 					catalog = { datasets: notebook.datasets, errors: notebook.diagnostics, pending: true };
 				}
-				if (!active.aborted) respond(request, { result: catalog });
+				if (!active.aborted) {
+					respond(request, { result: catalog });
+				}
 				return;
 			}
 			const selector = readSelector(request.params.selector);
@@ -113,47 +123,65 @@ export function connectRequests(
 				AbortSignal.any([signal, controller.signal]),
 				"widget",
 			);
-			if (!active()) return;
+			if (!active()) {
+				return;
+			}
 			respond(request, { result }, buffers);
-		} catch (cause) {
+		} catch (error) {
 			if (active()) {
 				const response: ResponseBody = {
-					error: createDiagnostic(cause, {
+					error: createDiagnostic(error, {
 						origin: "widget",
 						phase,
 						component: "packages/widget/src/requests.ts",
 						operation,
 					}),
 				};
-				if (request.params.operation === "ready" && options) response.diagnostics = options.checkpoint().diagnostics;
-				if (active()) respond(request, response);
+				if (request.params.operation === "ready" && options) {
+					response.diagnostics = options.checkpoint().diagnostics;
+				}
+				if (active()) {
+					respond(request, response);
+				}
 			}
 		} finally {
-			if (pending.get(request.id) === controller) pending.delete(request.id);
+			if (pending.get(request.id) === controller) {
+				pending.delete(request.id);
+			}
 		}
 	};
 	const receive = (message: WireValue) => {
-		if (!isRecord(message) || message.kind !== envelope.kind || message.protocol !== envelope.protocol) return;
+		if (!isRecord(message) || message.kind !== envelope.kind || message.protocol !== envelope.protocol) {
+			return;
+		}
 
-		if (!isString(message.id) || !message.id || !isString(message.generation)) return;
+		if (!isString(message.id) || !message.id || !isString(message.generation)) {
+			return;
+		}
 		if (message.type === "cancel") {
-			if (message.generation !== generation) return;
+			if (message.generation !== generation) {
+				return;
+			}
 			const controller = pending.get(message.id);
 			pending.delete(message.id);
 			controller?.abort(new DOMException("Notebook request cancelled", "AbortError"));
 			return;
 		}
 		// Custom messages reach every frontend sharing this widget model.
-		if (message.type !== "request" || message.generation !== generation) return;
+		if (message.type !== "request" || message.generation !== generation) {
+			return;
+		}
 		const request: Request = {
 			id: message.id,
 			generation: message.generation,
 			params: isRecord(message.params) ? message.params : {},
 		};
-		if (pending.has(request.id)) return;
+		if (pending.has(request.id)) {
+			return;
+		}
 		const controller = new AbortController();
 		pending.set(request.id, controller);
-		void execute(request, controller).catch((cause) => options?.onError(cause, "handle request"));
+		void execute(request, controller).catch((error: unknown) => options?.onError(error, "handle request"));
 	};
 	model.on("msg:custom", receive);
 	signal.addEventListener(
@@ -161,7 +189,9 @@ export function connectRequests(
 		() => {
 			try {
 				model.off("msg:custom", receive);
-				for (const controller of pending.values()) controller.abort(signal.reason);
+				for (const controller of pending.values()) {
+					controller.abort(signal.reason);
+				}
 				pending.clear();
 				let changed = false;
 				if (model.get("_inspection")?.generation === generation) {
@@ -172,9 +202,11 @@ export function connectRequests(
 					model.set("_datasets", {});
 					changed = true;
 				}
-				if (changed) model.save_changes();
-			} catch (cause) {
-				options?.onError(cause, "close request channel");
+				if (changed) {
+					model.save_changes();
+				}
+			} catch (error) {
+				options?.onError(error, "close request channel");
 			}
 		},
 		{ once: true },
@@ -183,16 +215,21 @@ export function connectRequests(
 		model.set("_inspection", { generation, value: notebook.inspection });
 		model.set("_datasets", { generation, values: notebook.datasets });
 		model.save_changes();
-	} catch (cause) {
-		if (!options) throw cause;
-		options.onError(cause, "publish view metadata");
+	} catch (error) {
+		if (!options) {
+			throw error;
+		}
+		options.onError(error, "publish view metadata");
 	}
 	return publishDatasets;
 }
 
 function readSequence(value: WireValue | undefined): number {
-	if (value === undefined) return 0;
-	if (!isNumber(value) || !Number.isSafeInteger(value) || value < 0)
+	if (value === undefined) {
+		return 0;
+	}
+	if (!isNumber(value) || !Number.isSafeInteger(value) || value < 0) {
 		throw new TypeError("sequence must be a non-negative integer");
+	}
 	return value;
 }

@@ -1,7 +1,8 @@
 import { library } from "@observablehq/notebook-kit/runtime";
 import type { Definition } from "@observablehq/notebook-kit/runtime";
-import type { Module, RuntimeRecord } from "@observablehq/runtime";
+import type { Module, RuntimeRecord, RuntimeValue } from "@observablehq/runtime";
 import { Library } from "@observablehq/stdlib";
+import type { MutableValue } from "@observablehq/stdlib";
 
 const generatedIds = new WeakMap<Module, number>();
 
@@ -28,9 +29,9 @@ export function defineModuleCell(module: Module, definition: Definition): void {
 		const mutable = `mutable ${name}`;
 		const Mutable = new Library().Mutable();
 		module.define(output, inputs, body);
-		module.define(mutable, [output], (value) => new Mutable(value));
+		module.define(mutable, [output], (value: RuntimeValue) => new Mutable(value));
 		module.import(mutable, `mutable$${name}`, module);
-		module.define(name, [mutable], (value) => value.generator);
+		module.define(name, [mutable], (value: MutableValue) => value.generator);
 		return;
 	}
 	if (output) {
@@ -39,10 +40,14 @@ export function defineModuleCell(module: Module, definition: Definition): void {
 	}
 	const cell = `cell ${id}`;
 	module.define(cell, inputs, body);
-	for (const name of outputs) module.define(name, [cell], (exports: RuntimeRecord) => exports[name]);
+	for (const name of outputs) {
+		module.define(name, [cell], (exports: RuntimeRecord) => exports[name]);
+	}
 }
 
 function unprefix(name: string, prefix: string): string {
-	if (!name.startsWith(prefix)) throw new Error(`Expected ${prefix} output`);
+	if (!name.startsWith(prefix)) {
+		throw new Error(`Expected ${prefix} output`);
+	}
 	return name.slice(prefix.length);
 }

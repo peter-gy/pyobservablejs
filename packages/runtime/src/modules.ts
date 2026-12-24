@@ -1,9 +1,12 @@
 import type { NotebookRuntime } from "@observablehq/notebook-kit/runtime";
 import type { ModuleDefinition } from "@observablehq/runtime";
-import { resolveNotebookReference, type ImportModule } from "./import-code";
+import { resolveNotebookReference } from "./import-code";
+import type { ImportModule } from "./import-code";
 import { bindRuntimeImporter } from "./module-context";
-import { createNotebookModule, type LoadedNotebook } from "./module-definition";
-import { normalizeNotebook, type NotebookOrigin, type ResolveNotebook } from "./source";
+import { createNotebookModule } from "./module-definition";
+import type { LoadedNotebook } from "./module-definition";
+import { normalizeNotebook } from "./source";
+import type { NotebookOrigin, ResolveNotebook } from "./source";
 
 export function connectNotebookImports(
 	runtime: NotebookRuntime,
@@ -15,12 +18,14 @@ export function connectNotebookImports(
 	const lifetime = new AbortController();
 	const sources = new Map<string, Promise<LoadedNotebook>>();
 	const definitions = new Map<string, ModuleDefinition>();
-	const cleanups: (() => void)[] = [];
+	const cleanups: Array<() => void> = [];
 	const loader =
 		(parent: NotebookOrigin): ImportModule =>
 		async (requested) => {
 			lifetime.signal.throwIfAborted();
-			if (!resolve) throw new Error(`Notebook import ${requested} requires a resolveNotebook source loader`);
+			if (!resolve) {
+				throw new Error(`Notebook import ${requested} requires a resolveNotebook source loader`);
+			}
 			const reference = resolveNotebookReference(requested, parent);
 			let pending = sources.get(reference);
 			if (!pending) {
@@ -34,7 +39,9 @@ export function connectNotebookImports(
 				}));
 				sources.set(reference, pending);
 				pending.catch(() => {
-					if (sources.get(reference) === pending) sources.delete(reference);
+					if (sources.get(reference) === pending) {
+						sources.delete(reference);
+					}
 				});
 			}
 			const record = await pending;
@@ -58,7 +65,9 @@ export function connectNotebookImports(
 	return () => {
 		lifetime.abort();
 		bindRuntimeImporter(runtime, undefined);
-		for (const cleanup of cleanups) cleanup();
+		for (const cleanup of cleanups) {
+			cleanup();
+		}
 		cleanups.length = 0;
 		sources.clear();
 		definitions.clear();

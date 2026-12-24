@@ -10,7 +10,9 @@ export default function createWidget() {
 	return {
 		initialize(_props: InitializeProps<WidgetModel>) {},
 		render(props: RenderProps<WidgetModel>) {
-			if (props.signal.aborted) return;
+			if (props.signal.aborted) {
+				return;
+			}
 			if (activeSignal && !activeSignal.aborted) {
 				const cause = new Error("NotebookView already has a live writable render");
 				diagnostics?.report(cause, {
@@ -26,21 +28,23 @@ export default function createWidget() {
 			props.signal.addEventListener(
 				"abort",
 				() => {
-					if (activeSignal === props.signal) activeSignal = undefined;
+					if (activeSignal === props.signal) {
+						activeSignal = undefined;
+					}
 				},
 				{ once: true },
 			);
 			diagnostics = new DiagnosticPublisher(props.model, props.signal, props.el);
 			try {
 				renderNotebookViewModel(props, diagnostics);
-			} catch (cause) {
-				diagnostics.report(cause, {
+			} catch (error) {
+				diagnostics.report(error, {
 					phase: "rendering",
 					component: "packages/widget/src/index.ts",
 					operation: "initialize view",
 				});
 				diagnostics.flush();
-				showError(props.el, cause);
+				showError(props.el, error);
 			}
 		},
 	};

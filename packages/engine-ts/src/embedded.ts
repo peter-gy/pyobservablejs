@@ -1,3 +1,4 @@
+import type { WireRecord, WireValue } from "@pyobservablejs/protocol";
 import { host } from "./prelude";
 
 // Notebook Kit reads `document` when its modules evaluate. Dynamic imports fix
@@ -17,27 +18,30 @@ const service = createService((message, buffers = []) => {
 }, evaluateNotebook);
 
 /** Dispatch requests in arrival order until Python closes the engine. */
-const served = new Promise<void>((resolve, reject) => {
-	// Each receive schedules the next one, so no promise chain outlives a request.
-	const next = () => {
-		host.receive().then((request) => {
-			if (request === null) return resolve();
-			try {
-				const message: ReturnType<typeof JSON.parse> = JSON.parse(request);
-				if (!isRecord(message)) throw new TypeError("Engine request must be an object");
-				service.receive(message);
-			} catch (cause) {
-				return reject(cause);
-			}
-			next();
-		}, reject);
-	};
-	next();
-});
+async function serve(): Promise<void> {
+	for (;;) {
+		// oxlint-disable-next-line no-await-in-loop -- Requests arrive one at a time, in order.
+		const request = await host.receive();
+		if (request === null) {
+			return;
+		}
+		const message = parseMessage(request);
+		service.receive(message);
+	}
+}
+
+function parseMessage(request: string): WireRecord {
+	// oxlint-disable-next-line typescript/no-unsafe-assignment -- JSON holds exactly the wire types.
+	const message: WireValue = JSON.parse(request);
+	if (!isRecord(message)) {
+		throw new TypeError("Engine request must be an object");
+	}
+	return message;
+}
 
 host.send(JSON.stringify({ type: "ready", protocol: 1 }), []);
 try {
-	await served;
+	await serve();
 } finally {
 	service.close();
 }

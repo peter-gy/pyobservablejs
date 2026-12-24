@@ -1,7 +1,11 @@
-import { createDiagnostic, DiagnosticError, type DiagnosticOrigin } from "@pyobservablejs/runtime/diagnostics";
+import { createDiagnostic, DiagnosticError } from "@pyobservablejs/runtime/diagnostics";
+import type { DiagnosticOrigin } from "@pyobservablejs/runtime/diagnostics";
 import type { NotebookRead, ReadSelector, ReadOptions } from "@pyobservablejs/runtime";
 import {
+	isArray,
 	javaScriptKind,
+	ownProperty,
+	prototypeOf,
 	isBigInt,
 	isBoolean,
 	isCallable,
@@ -19,41 +23,61 @@ export type WireRead = Omit<ReadResult, "data" | "format"> & { format: WireReadF
 		| { binary: true }
 		| { data: WireValue }
 	);
-type ReadResponse = { result: WireRead; buffers: DataView[] };
+type ReadResponse = { result: WireRead; buffers: Array<DataView> };
 const TYPE_KEY = "__observablejs_type__";
 export function isRecord(value: WireValue | undefined): value is WireRecord {
 	return isObjectValue(value) && !Array.isArray(value);
 }
 export function readSelector(value: WireValue | undefined): ReadSelector {
-	if (isString(value) && value) return value;
-	if (!isRecord(value)) throw new TypeError("Read selector must identify a variable, cell, or attachment");
-	if (isString(value.attachment) && value.attachment) return { attachment: value.attachment };
+	if (isString(value) && value) {
+		return value;
+	}
+	if (!isRecord(value)) {
+		throw new TypeError("Read selector must identify a variable, cell, or attachment");
+	}
+	if (isString(value.attachment) && value.attachment) {
+		return { attachment: value.attachment };
+	}
 	const path = value.path === undefined ? undefined : readPath(value.path);
 	const name = value.name;
-	if (name !== undefined && name !== null && (!isString(name) || !name))
+	if (name !== undefined && name !== null && (!isString(name) || !name)) {
 		throw new TypeError("Read name must be a non-empty string or null");
-	if (value.cell !== undefined) return { cell: nonNegativeInteger(value.cell, "cell"), name, path };
-	if (isString(name)) return { name, path };
+	}
+	if (value.cell !== undefined) {
+		return { cell: nonNegativeInteger(value.cell, "cell"), name, path };
+	}
+	if (isString(name)) {
+		return { name, path };
+	}
 	throw new TypeError("Read selector must identify a variable, cell, or attachment");
 }
 
-function readPath(value: WireValue): (string | number)[] {
-	if (!Array.isArray(value)) throw new TypeError("Read path must be an array of property names or indexes");
+function readPath(value: WireValue): Array<string | number> {
+	if (!Array.isArray(value)) {
+		throw new TypeError("Read path must be an array of property names or indexes");
+	}
 	return value.map((part) => {
-		if (isString(part) || (isNumber(part) && Number.isFinite(part))) return part;
+		if (isString(part) || (isNumber(part) && Number.isFinite(part))) {
+			return part;
+		}
 		throw new TypeError("Read path must contain property names or numeric indexes");
 	});
 }
 
 function nonNegativeInteger(value: WireValue, name: string): number {
-	if (!isNumber(value) || !Number.isSafeInteger(value) || value < 0)
+	if (!isNumber(value) || !Number.isSafeInteger(value) || value < 0) {
 		throw new TypeError(`${name} must be a non-negative integer`);
+	}
 	return value;
 }
 
 export function readOptions(value: WireValue | undefined): WireReadOptions {
-	if (value === undefined) return { format: "json" };
-	if (!isRecord(value)) throw new TypeError("Read options must be an object");
+	if (value === undefined) {
+		return { format: "json" };
+	}
+	if (!isRecord(value)) {
+		throw new TypeError("Read options must be an object");
+	}
 	const options: WireReadOptions = { format: "json" };
 	if (value.format !== undefined) {
 		if (
@@ -69,11 +93,14 @@ export function readOptions(value: WireValue | undefined): WireReadOptions {
 		options.format = value.format;
 	}
 	for (const name of ["offset", "limit", "revision"] as const) {
-		if (value[name] !== undefined) options[name] = nonNegativeInteger(value[name], name);
+		if (value[name] !== undefined) {
+			options[name] = nonNegativeInteger(value[name], name);
+		}
 	}
 	if (value.columns !== undefined) {
-		if (!Array.isArray(value.columns) || !value.columns.every(isString))
+		if (!Array.isArray(value.columns) || !value.columns.every(isString)) {
 			throw new TypeError("Read columns must be an array of names");
+		}
 		options.columns = value.columns;
 	}
 	return options;
@@ -82,7 +109,9 @@ export function readOptions(value: WireValue | undefined): WireReadOptions {
 export function readResponse(value: ReadResult, format: WireReadFormat): ReadResponse {
 	const { data, format: _format, ...metadata } = value;
 	if (format === "arrow" || format === "bytes") {
-		if (!(data instanceof Uint8Array)) throw new TypeError("Binary reads must return a Uint8Array");
+		if (!(data instanceof Uint8Array)) {
+			throw new TypeError("Binary reads must return a Uint8Array");
+		}
 		const bytes = new Uint8Array(data);
 		return { result: { ...metadata, format, binary: true }, buffers: [new DataView(bytes.buffer)] };
 	}
@@ -98,59 +127,93 @@ type ReadShapeBudget = { nodes: number; bytes: number; ancestors: WeakSet<object
 function consumeReadBudget(budget: ReadShapeBudget, nodes: number, bytes: number): void {
 	budget.nodes -= nodes;
 	budget.bytes -= bytes;
-	if (budget.nodes < 0 || budget.bytes < 0) throw readSizeError();
+	if (budget.nodes < 0 || budget.bytes < 0) {
+		throw readSizeError();
+	}
 }
 
 function taggedReadValue(budget: ReadShapeBudget, tag: string, value?: WireValue): WireRecord {
 	consumeReadBudget(budget, value === undefined ? 1 : 2, 128 + tag.length * 6);
-	if (isString(value)) consumeReadBudget(budget, 0, value.length * 6);
+	if (isString(value)) {
+		consumeReadBudget(budget, 0, value.length * 6);
+	}
 	return value === undefined ? { [TYPE_KEY]: tag } : { [TYPE_KEY]: tag, value };
 }
 
 function encodeExactValue<Value>(value: Value, budget: ReadShapeBudget, depth = 0): WireValue {
-	if (value instanceof Element || isReactElement(value))
+	if (value instanceof Element || isReactElement(value)) {
 		throw new TypeError("This value is a rendered element. Render its cell as HTML or PNG, or read its data");
+	}
 	consumeReadBudget(budget, 1, isString(value) ? 32 + value.length * 6 : 32);
-	if (depth >= 100) throw readShapeError("more than 100 levels of nesting");
-	if (isCallable(value) || isSymbol(value)) throw readShapeError(`a ${javaScriptKind(value)}`);
-	if (value === undefined) return taggedReadValue(budget, "undefined");
-	if (value === null || isString(value) || isBoolean(value)) return value;
+	if (depth >= 100) {
+		throw readShapeError("more than 100 levels of nesting");
+	}
+	if (isCallable(value) || isSymbol(value)) {
+		throw readShapeError(`a ${javaScriptKind(value)}`);
+	}
+	if (value === undefined) {
+		return taggedReadValue(budget, "undefined");
+	}
+	if (value === null || isString(value) || isBoolean(value)) {
+		return value;
+	}
 	if (isNumber(value)) {
-		if (Object.is(value, -0)) return taggedReadValue(budget, "number", "-0");
+		if (Object.is(value, -0)) {
+			return taggedReadValue(budget, "number", "-0");
+		}
 		return Number.isFinite(value) ? value : taggedReadValue(budget, "number", String(value));
 	}
-	if (isBigInt(value)) return taggedReadValue(budget, "bigint", String(value));
-	if (!isObjectValue(value)) throw readShapeError(`a ${javaScriptKind(value)}`);
-	const prototype = Object.getPrototypeOf(value);
+	if (isBigInt(value)) {
+		return taggedReadValue(budget, "bigint", String(value));
+	}
+	if (!isObjectValue(value)) {
+		throw readShapeError(`a ${javaScriptKind(value)}`);
+	}
+	const prototype = prototypeOf(value);
 	if (prototype === Date.prototype && value instanceof Date) {
-		if (Object.keys(value).length) throw readShapeError("a date with extra properties");
-		if (!Number.isFinite(value.getTime())) throw readShapeError("an invalid date");
+		if (Object.keys(value).length) {
+			throw readShapeError("a date with extra properties");
+		}
+		if (!Number.isFinite(value.getTime())) {
+			throw readShapeError("an invalid date");
+		}
 		return taggedReadValue(budget, "datetime", value.toISOString());
 	}
 	// Only the active path is cyclic. Repeated branches are encoded independently,
 	// without preview summaries or a temporary clone of the complete source value.
-	if (budget.ancestors.has(value)) throw readShapeError("a reference to itself");
+	if (budget.ancestors.has(value)) {
+		throw readShapeError("a reference to itself");
+	}
 	budget.ancestors.add(value);
 	try {
 		// Subclasses such as D3's InternMap hold their entries like the native class.
 		if (value instanceof Map) {
-			if (Object.keys(value).length) throw readShapeError("a Map with extra properties");
-			const entries: WireValue[] = [];
+			if (Object.keys(value).length) {
+				throw readShapeError("a Map with extra properties");
+			}
+			const entries: Array<WireValue> = [];
 			for (const [key, item] of Map.prototype.entries.call(value)) {
 				entries.push([encodeExactValue(key, budget, depth + 1), encodeExactValue(item, budget, depth + 1)]);
 			}
 			return taggedReadValue(budget, "map", entries);
 		}
 		if (value instanceof Set) {
-			if (Object.keys(value).length) throw readShapeError("a Set with extra properties");
-			const items: WireValue[] = [];
-			for (const item of Set.prototype.values.call(value)) items.push(encodeExactValue(item, budget, depth + 1));
+			if (Object.keys(value).length) {
+				throw readShapeError("a Set with extra properties");
+			}
+			const items: Array<WireValue> = [];
+			for (const item of Set.prototype.values.call(value)) {
+				items.push(encodeExactValue(item, budget, depth + 1));
+			}
 			return taggedReadValue(budget, "set", items);
 		}
-		const array = Array.isArray(value);
-		if (array ? prototype !== Array.prototype : prototype !== Object.prototype && prototype !== null)
+		const array = isArray(value);
+		if (array ? prototype !== Array.prototype : prototype !== Object.prototype && prototype !== null) {
 			throw readShapeError(instanceName(value));
-		if (array && value.length > budget.nodes) throw readSizeError();
+		}
+		if (array && value.length > budget.nodes) {
+			throw readSizeError();
+		}
 		const keys = Reflect.ownKeys(value);
 		if (array) {
 			const extra = keys.filter(
@@ -162,22 +225,29 @@ function encodeExactValue<Value>(value: Value, budget: ReadShapeBudget, depth = 
 						Number(key) < 0 ||
 						Number(key) >= value.length),
 			);
-			if (extra.length) throw readShapeError(`an array with extra properties (${extra.map(String).join(", ")})`);
-			const items: WireValue[] = [];
+			if (extra.length) {
+				throw readShapeError(`an array with extra properties (${extra.map(String).join(", ")})`);
+			}
+			const items: Array<WireValue> = [];
 			for (let index = 0; index < value.length; index++) {
-				const descriptor = Object.getOwnPropertyDescriptor(value, String(index));
-				if (descriptor && (!descriptor.enumerable || !("value" in descriptor)))
+				const descriptor = ownProperty(value, String(index));
+				if (descriptor && (!descriptor.enumerable || !("value" in descriptor))) {
 					throw readShapeError(`a computed property (${index})`);
+				}
 				items.push(encodeExactValue(descriptor?.value, budget, depth + 1));
 			}
 			return items;
 		}
 		const entries: WireRecord = {};
 		for (const key of keys) {
-			if (!isString(key)) throw readShapeError("an object with symbol properties");
+			if (!isString(key)) {
+				throw readShapeError("an object with symbol properties");
+			}
 			consumeReadBudget(budget, 1, key.length * 6);
-			const descriptor = Object.getOwnPropertyDescriptor(value, key);
-			if (!descriptor?.enumerable || !("value" in descriptor)) throw readShapeError(`a computed property (${key})`);
+			const descriptor = ownProperty(value, key);
+			if (!descriptor?.enumerable || !("value" in descriptor)) {
+				throw readShapeError(`a computed property (${key})`);
+			}
 			Object.defineProperty(entries, key, {
 				value: encodeExactValue(descriptor.value, budget, depth + 1),
 				enumerable: true,
@@ -191,9 +261,10 @@ function encodeExactValue<Value>(value: Value, budget: ReadShapeBudget, depth = 
 	}
 }
 
-function instanceName<Value>(value: Value): string {
-	const constructor = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(value), "constructor")?.value;
-	const name = isCallable(constructor) ? Object.getOwnPropertyDescriptor(constructor, "name")?.value : undefined;
+function instanceName(value: object): string {
+	const prototype = prototypeOf(value);
+	const constructor = prototype ? ownProperty(prototype, "constructor")?.value : undefined;
+	const name = isCallable(constructor) ? ownProperty(constructor, "name")?.value : undefined;
 	return isString(name) && name ? `an instance of ${name}` : "a class instance";
 }
 
@@ -203,6 +274,10 @@ function readShapeError(part: string): TypeError {
 
 function readSizeError(): RangeError {
 	return new RangeError("This value is too large to read as Python objects. Select a part of it, or read it as Arrow");
+}
+
+function isTypedArray<Value>(value: Value): value is Value & ArrayLike<number | bigint> {
+	return ArrayBuffer.isView(value) && !(value instanceof DataView);
 }
 
 export async function executeRead(
@@ -231,21 +306,21 @@ export async function executeRead(
 						? new Uint8Array(data)
 						: new Uint8Array(data.buffer, data.byteOffset, data.byteLength),
 			};
-		} else if (ArrayBuffer.isView(data) && "length" in data && isNumber(data.length)) {
+		} else if (isTypedArray(data)) {
 			output = "json";
-			// SAFETY: ArrayBuffer.isView excludes proxies, and DataView was handled above.
-			const array = data as typeof data & ArrayLike<number | bigint>;
-			result = { ...result, data: Array.from(array) };
+			result = { ...result, data: Array.from(data) };
 		} else if (result.dataset && result.dataset.kind !== "array") {
 			output = "rows";
 			result = await notebook.read(selector, { ...parameters, signal, revision: result.revision, format: "rows" });
-		} else output = "json";
+		} else {
+			output = "json";
+		}
 	}
 	try {
 		return readResponse(result, output);
-	} catch (cause) {
+	} catch (error) {
 		throw new DiagnosticError(
-			createDiagnostic(cause, {
+			createDiagnostic(error, {
 				origin,
 				phase: "serialization",
 				component: "packages/protocol/src/read.ts",

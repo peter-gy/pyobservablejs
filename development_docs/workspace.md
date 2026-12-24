@@ -91,8 +91,11 @@ releases at least two days old. `minimumReleaseAgeExclude` in
 | `check`                                   | Every check, test, build, and docs task except `test-floors`          |
 
 The root `vite.config.ts` configures Vite+ formatting, linting, type checks, and
-task caching for TypeScript, Markdown, and TOML. Package-local Vite configs own
-tests and build behavior.
+task caching for TypeScript, Markdown, and TOML. Lint rules extend
+[`@cloudflare/oxlint-config`](https://github.com/cloudflare/oxlint-config), and
+the config records a reason beside each rule that this repository turns off.
+Suppress one finding with `// oxlint-disable-next-line <rule> -- <reason>`.
+Package-local Vite configs own tests and build behavior.
 
 The root manifest leaves the Node module type unset. JupyterLab runs CommonJS
 helper scripts from the repository-local Python environment, and Node resolves

@@ -15,19 +15,20 @@ export function createNotebookModule(
 	record: LoadedNotebook,
 	importModule: ImportModule,
 	signal: AbortSignal,
-	cleanups: (() => void)[],
+	cleanups: Array<() => void>,
 	headless = false,
 ): ModuleDefinition {
 	const { notebook, origin, runtimeProfile, attachments: attachmentInfo = {}, baseUrl } = record;
 	const analysis = analyzeNotebook(notebook, [], runtimeProfile);
 	const failure = analysis.cells.find((cell) => cell.definition === null);
-	if (failure)
+	if (failure) {
 		throw Object.assign(
 			new Error(
 				`Unable to compile imported notebook ${origin?.id ?? "notebook"}, cell ${failure.cell.id}: ${String(failure.error)}`,
 			),
 			{ cause: failure.error },
 		);
+	}
 	const names = notebookDefinedNamesFromAnalysis(analysis);
 	return (native) => {
 		signal.throwIfAborted();
@@ -49,14 +50,17 @@ export function createNotebookModule(
 		builtins.display = () => (value: RuntimeValue) => value;
 		builtins.view = () => (value: { value: RuntimeValue }) => value.value;
 		for (const [name, value] of Object.entries(builtins)) {
-			// SAFETY: Runtime libraries contain callable variable definitions or constant values.
+			// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- Callable library entries are variable definitions.
 			main.builtin(name, [], isCallable(value) ? (value as VariableDefinition) : () => value);
 		}
 		bindDatabaseBuiltins(main, attachments);
 		const defineCell = (cell: (typeof analysis.cells)[number]) => {
-			if (!cell.definition) return;
-			for (const imported of cell.definition.importDefinitions ?? [])
+			if (!cell.definition) {
+				return;
+			}
+			for (const imported of cell.definition.importDefinitions ?? []) {
 				defineCell({ ...cell, cell: { ...cell.cell, id: nextModuleCellId(main) }, definition: imported });
+			}
 			const outputRoot = root.ownerDocument.createElement("div");
 			const definition = createRuntimeDefinition(cell.cell, cell.definition, {
 				document: scope.document,
@@ -67,7 +71,9 @@ export function createNotebookModule(
 			});
 			defineModuleCell(main, definition);
 		};
-		for (const cell of analysis.cells) defineCell(cell);
+		for (const cell of analysis.cells) {
+			defineCell(cell);
+		}
 		return main;
 	};
 }

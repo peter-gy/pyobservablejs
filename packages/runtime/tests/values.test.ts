@@ -13,6 +13,16 @@ interface NestedValue {
 	next?: NestedValue;
 }
 
+function nestedData() {
+	return {
+		when: new Date("2026-05-23"),
+		lookup: new Map([[{ id: 1 }, new Set([2, 3])]]),
+		bytes: new Uint8Array([1, 2]),
+		buffer: new Uint8Array([3, 4]).buffer,
+		values: [null, undefined, Number.NaN, 1n],
+	};
+}
+
 describe("native values", () => {
 	test("recognizes callables across realms and proxies without inspecting object properties", () => {
 		const foreignFunction = runInNewContext("() => 1");
@@ -26,7 +36,7 @@ describe("native values", () => {
 		}
 		const getter = vi.fn(() => "Function");
 		const inaccessible = Object.defineProperty({}, Symbol.toStringTag, { get: getter });
-		for (const value of [null, undefined, false, 0, NaN, "text", 1n, Symbol(), [], inaccessible, record.proxy]) {
+		for (const value of [null, undefined, false, 0, Number.NaN, "text", 1n, Symbol(), [], inaccessible, record.proxy]) {
 			expect(isCallable(value)).toBe(false);
 		}
 		expect(getter).not.toHaveBeenCalled();
@@ -34,7 +44,7 @@ describe("native values", () => {
 
 	test("preserves native variable identities through Observable builtin definitions", () => {
 		const values = {
-			format: (value: number) => String(value),
+			format: String,
 			when: new Date("2026-05-23"),
 			lookup: new Map([["a", 1]]),
 			items: new Set([1, 2]),
@@ -45,20 +55,12 @@ describe("native values", () => {
 		const builtins = createVariableBuiltins(values);
 
 		for (const [name, value] of Object.entries(values)) {
-			expect(builtins[name]!()).toBe(value);
+			expect(builtins[name]()).toBe(value);
 		}
 	});
 
 	test("compares native data structures by contents", () => {
-		const data = () => ({
-			when: new Date("2026-05-23"),
-			lookup: new Map([[{ id: 1 }, new Set([2, 3])]]),
-			bytes: new Uint8Array([1, 2]),
-			buffer: new Uint8Array([3, 4]).buffer,
-			values: [null, undefined, Number.NaN, 1n],
-		});
-
-		expect(sameValue(data(), data())).toBe(true);
+		expect(sameValue(nestedData(), nestedData())).toBe(true);
 		expect(sameValue(new Map([["a", 1]]), new Map([["a", 2]]))).toBe(false);
 		expect(sameValue(new Set([1]), new Set([2]))).toBe(false);
 		expect(sameValue(new Uint8Array([1]), new Uint8Array([2]))).toBe(false);
@@ -112,7 +114,7 @@ describe("native values", () => {
 		expect(reads).toBe(0);
 		let a: NestedValue = {};
 		let b: NestedValue = {};
-		for (let index = 0; index < 1_000; index++) {
+		for (let index = 0; index < 1000; index++) {
 			a = { next: a };
 			b = { next: b };
 		}

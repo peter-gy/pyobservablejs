@@ -351,7 +351,9 @@ class CellResult:
     errors: tuple[CellError, ...] = ()
 
 
-@dataclasses.dataclass(frozen=True)
+# Compared by identity: Python calls 1 and True equal, and traitlets would keep
+# such a change from observers.
+@dataclasses.dataclass(frozen=True, eq=False)
 class NotebookState:
     """Read-only snapshot of what Python supplies to a notebook."""
 

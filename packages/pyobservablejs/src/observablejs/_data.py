@@ -64,12 +64,18 @@ class Selection:
         if self.columns is not None or self.start or self.stop is not None:
             raise TypeError("Index into a value before selecting columns or rows")
         if type(key) is int and key < 0:
-            raise ValueError("Value indexes must be non-negative")
+            raise ValueError(
+                "Value indexes must be non-negative. Read the value with to_python() to "
+                "index from its end"
+            )
         return dataclasses.replace(self, path=(*self.path, key))
 
     def select(self, columns: tuple[str, ...]) -> Selection:
         if not columns or not all(isinstance(column, str) for column in columns):
-            raise TypeError("select() takes one or more column names")
+            raise TypeError(
+                "select() takes column names as separate arguments, such as "
+                "select('year', 'amount')"
+            )
         return dataclasses.replace(self, columns=columns)
 
     def rows(self, rows: slice) -> Selection:
@@ -123,15 +129,37 @@ class Selection:
         return {"selector": selector, "options": options}
 
 
+def _unread(action: str) -> TypeError:
+    return TypeError(
+        f"A reference has no value to {action} until it is read. Call to_python() or "
+        "another conversion first"
+    )
+
+
 class _Reference:
     """The value selection shared by synchronous and awaitable references."""
-
-    # Integer indexing would otherwise make a reference an endless iterable.
-    __iter__ = None
 
     def __init__(self, notebook: Notebook, selection: Selection) -> None:
         self._notebook = notebook
         self._selection = selection
+
+    def __iter__(self) -> Iterator[Any]:
+        raise _unread("iterate over")
+
+    def __bool__(self) -> bool:
+        raise _unread("test")
+
+    def __eq__(self, other: object) -> bool:
+        if not isinstance(other, _Reference):
+            raise _unread("compare")
+        return (
+            type(self) is type(other)
+            and self._notebook is other._notebook
+            and self._selection == other._selection
+        )
+
+    def __hash__(self) -> int:
+        return hash((type(self), id(self._notebook), self._selection))
 
     def _with(self, selection: Selection) -> Self:
         raise NotImplementedError
@@ -335,6 +363,9 @@ class DatasetCollection(Sequence[Reference_co], Generic[Reference_co]):
 
     def __iter__(self) -> Iterator[Reference_co]:
         return iter(self._values)
+
+    def __contains__(self, value: object) -> bool:
+        return value in (self.keys() if isinstance(value, str) else self._values)
 
     def keys(self) -> tuple[str, ...]:
         """Return the names of the named datasets."""
@@ -572,12 +603,16 @@ def _defining_cell(
         raise KeyError(
             f"No cell defines {name!r}. Python sets it, so read notebook.variables[{name!r}]"
         )
+    if name in notebook.cells and (error := notebook.cells[name].error):
+        raise KeyError(f"{notebook.cells[name]!r} has an error: {error}")
     if name in notebook.cells:
         raise KeyError(
             f"No cell defines {name!r}. It is a cell key, so read "
             f"notebook.cells[{name!r}].data"
         )
-    raise unknown_name("notebook variable", name, analysis.graph.defines)
+    broken = next((cell for cell in notebook.cells if cell.error), None)
+    note = f". {broken!r} has an error: {broken.error}" if broken else ""
+    raise unknown_name("notebook variable", name, analysis.graph.defines, note=note)
 
 
 def _sources(notebook: Notebook, cell: NotebookCell) -> tuple[DataSource, ...]:

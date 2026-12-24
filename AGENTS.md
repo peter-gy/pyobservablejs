@@ -106,7 +106,7 @@ browser checks.
   boolean for authored cells because Notebook Kit treats an omitted value as pinned.
 - TypeScript owns notebook import compilation, resolution, native Runtime module
   definition, library and attachment scope, caching, and disposal. Python
-  `load_import` answers every source request, from `NotebookModel.imports` or the
+  `NotebookImports` answers every source request, from `NotebookModel.imports` or the
   ObservableHQ document API, for widget sessions and engines alike.
 - `packages/runtime/src/styles/` owns notebook CSS. Runtime `themes.ts` scopes
   Notebook Kit theme variables to `.pyobservablejs-notebook` and installs styles
@@ -161,7 +161,8 @@ managers own their graphs in `pnpm-lock.yaml`, `uv.lock`, and `Cargo.lock`.
 Every resolver accepts releases at least two days old.
 
 The root `package.json` and `vite.config.ts` own JavaScript orchestration and
-shared Vite+ policy. Package manifests own dependencies, tests, and builds. Use
+shared Vite+ policy. Lint rules extend
+[`@cloudflare/oxlint-config`](https://github.com/cloudflare/oxlint-config). Package manifests own dependencies, tests, and builds. Use
 the pnpm catalog for shared external versions.
 
 The root `pyproject.toml` is a virtual uv workspace. The publishable project,

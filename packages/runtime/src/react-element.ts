@@ -11,8 +11,12 @@ export function isReactElement<Value>(value: Value): value is Value & ReactEleme
 
 /** The tag of an intrinsic element, or the name of its component. */
 export function reactElementName({ type }: ReactElement): string {
-	if (isString(type)) return type;
-	if (!isCallable(type)) return "Component";
+	if (isString(type)) {
+		return type;
+	}
+	if (!isCallable(type)) {
+		return "Component";
+	}
 	const name = "displayName" in type ? type.displayName : type.name;
 	return isString(name) && name ? name : "Component";
 }

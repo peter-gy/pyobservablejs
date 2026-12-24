@@ -1,10 +1,13 @@
 import { afterEach, expect, test, vi } from "vite-plus/test";
-import { mountNotebook, type MountedNotebook } from "../src";
+import { mountNotebook } from "../src";
+import type { MountedNotebook } from "../src";
 import { waitFor } from "./testing";
 
-const mounts: MountedNotebook[] = [];
+const mounts: Array<MountedNotebook> = [];
 afterEach(() => {
-	for (const mount of mounts.splice(0)) mount.dispose();
+	for (const mount of mounts.splice(0)) {
+		mount.dispose();
+	}
 });
 
 function mountControl(control: HTMLElement & { value: string | number }) {
@@ -73,9 +76,13 @@ test.each([false, true])("publishes native file selections with multiple=%s", as
 	control.multiple = multiple;
 	const file = new File(["sample"], "sample.txt", { type: "text/plain" });
 	const files = multiple ? control.files : Object.assign([file], { item: (index: number) => [file][index] ?? null });
-	if (!files) throw new Error("File input did not provide a FileList");
+	if (!files) {
+		throw new Error("File input did not provide a FileList");
+	}
 	// JSDOM has no DataTransfer upload setter, so supply a selection through its DOM getter.
-	if (!multiple) vi.spyOn(control, "files", "get").mockReturnValue(files);
+	if (!multiple) {
+		vi.spyOn(control, "files", "get").mockReturnValue(files);
+	}
 	const { mount, onInput } = mountControl(control);
 	await waitFor(() => (mount.state.results[0]?.status === "success" ? true : undefined));
 	control.dispatchEvent(new Event("change", { bubbles: true }));

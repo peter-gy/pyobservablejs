@@ -6,12 +6,12 @@ import docusaurusPluginLlms from "docusaurus-plugin-llms";
 const MARIMO_EXECUTION_FENCE = "python marimo echo=false server-output=false";
 const codeBlockPattern = () => /^```([^\r\n]*)\r?\n([\s\S]*?)^```[ \t]*(?:\r?\n|$)/gm;
 const normalizeRoute = (value) => {
-	const route = `/${value.replace(/^\/+|\/+$/g, "")}`;
+	const route = `/${value.replaceAll(/^\/+|\/+$/g, "")}`;
 	return route === "/" ? route : route.replace(/\/+$/, "");
 };
 
 export function validateLlmsLinks(source, baseUrl, routesPaths) {
-	const base = baseUrl === "/" ? "/" : `/${baseUrl.replace(/^\/+|\/+$/g, "")}/`;
+	const base = baseUrl === "/" ? "/" : `/${baseUrl.replaceAll(/^\/+|\/+$/g, "")}/`;
 	const routes = new Set(routesPaths.map(normalizeRoute));
 	const destinations = [...source.matchAll(/\]\(([^)]+)\)/g)].map((match) => match[1]);
 
@@ -35,7 +35,7 @@ export function cleanLlmsFullText(source) {
 		info: match[1],
 		body: match[2],
 	}));
-	const visiblePython = new Set(blocks.filter((block) => block.info === "python").map((block) => block.body));
+	const visiblePython = new Set(blocks.flatMap((block) => (block.info === "python" ? [block.body] : [])));
 	const executionBlocks = blocks.filter((block) => block.info === MARIMO_EXECUTION_FENCE);
 	const unmatched = executionBlocks.find((block) => !visiblePython.has(block.body));
 
@@ -44,10 +44,10 @@ export function cleanLlmsFullText(source) {
 	}
 
 	return source
-		.replace(/^```marimo-config\r?\n[\s\S]*?^```[ \t]*(?:\r?\n|$)/gm, "")
-		.replace(/^```python marimo echo=false server-output=false\r?\n[\s\S]*?^```[ \t]*(?:\r?\n|$)/gm, "")
-		.replace(/\[([^\]]+)\]\((?!https?:\/\/|mailto:|#)[^)\r\n]*\.mdx(?:#[^)\r\n]*)?\)/g, "$1")
-		.replace(/\n{3,}/g, "\n\n")
+		.replaceAll(/^```marimo-config\r?\n[\s\S]*?^```[ \t]*(?:\r?\n|$)/gm, "")
+		.replaceAll(/^```python marimo echo=false server-output=false\r?\n[\s\S]*?^```[ \t]*(?:\r?\n|$)/gm, "")
+		.replaceAll(/\[([^\]]+)\]\((?!https?:\/\/|mailto:|#)[^)\r\n]*\.mdx(?:#[^)\r\n]*)?\)/g, "$1")
+		.replaceAll(/\n{3,}/g, "\n\n")
 		.trimStart();
 }
 

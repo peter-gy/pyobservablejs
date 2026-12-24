@@ -1,4 +1,4 @@
 {
 	"extends": "../../tsconfig.json",
-	"include": ["playwright.config.ts", "tests", "standalone"]
+	"include": ["playwright.config.ts", "tests", "standalone", "pyodide"]
 }

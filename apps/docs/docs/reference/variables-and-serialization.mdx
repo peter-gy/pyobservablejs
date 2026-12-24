@@ -51,7 +51,7 @@ shared name. The Python value then replaces the browser value.
 
 Lookup returns a detached, read-only copy in converted form. Sequences become
 tuples, mappings become read-only mappings, bytes-like values become `bytes`, and
-dataframes become row records:
+dataframes become row records. Change a value by assigning it again:
 
 ```python
 notebook.variables["rows"]     # (mappingproxy({'x': 1}),)
@@ -69,18 +69,18 @@ notebook.observe(on_state, names="state")
 
 ## Python to browser conversion
 
-| Python input                         | Browser value              |
-| ------------------------------------ | -------------------------- |
-| `None`, `bool`, `str`                | `null`, boolean, string    |
-| Safe `int`, finite `float`           | number                     |
-| Large `int`                          | `BigInt`                   |
-| `NaN` and infinities                 | matching JavaScript number |
-| `date`, `datetime`                   | `Date`                     |
-| `bytes`, `bytearray`, `memoryview`   | `Uint8Array`               |
-| Mapping                              | plain object               |
-| Range, sequence, iterable            | array                      |
-| pandas or Polars DataFrame           | array of row objects       |
-| pandas or Polars Series, NumPy array | array                      |
+| Python input                              | Browser value              |
+| ----------------------------------------- | -------------------------- |
+| `None`, `bool`, `str`                     | `null`, boolean, string    |
+| Safe `int`, finite `float`                | number                     |
+| Large `int`                               | `BigInt`                   |
+| `NaN` and infinities                      | matching JavaScript number |
+| `date`, `datetime`                        | `Date`                     |
+| `bytes`, `bytearray`, `memoryview`        | `Uint8Array`               |
+| Mapping                                   | plain object               |
+| Range, sequence, iterable                 | array                      |
+| pandas or Polars DataFrame, PyArrow table | array of row objects       |
+| pandas or Polars Series, NumPy array      | array                      |
 
 One-shot iterators materialize once. Unsupported values raise `TypeError`
 before state changes. Use [file attachments](file-attachments.mdx) for data
@@ -101,18 +101,19 @@ file metadata.
 Cell values in `NotebookView.state` decode into detached read-only mappings.
 Readback refreshes a cell's values when that cell reevaluates.
 
-| Browser value                             | Python result value        |
-| ----------------------------------------- | -------------------------- |
-| `undefined`, `null`                       | `None`                     |
-| Number, boolean, string                   | JSON-compatible scalar     |
-| `BigInt`                                  | `int`                      |
-| Valid `Date`                              | `datetime.datetime`        |
-| Array, plain object                       | tuple or read-only mapping |
-| `Map`, `Set`                              | tuple-based records        |
-| Array buffer or typed array               | `bytes`                    |
-| `Error` returned as data                  | `BrowserErrorValue`        |
-| DOM element, function, regular expression | stable summary string      |
-| `File`, `Blob`                            | read-only metadata mapping |
+| Browser value                             | Python result value                                                 |
+| ----------------------------------------- | ------------------------------------------------------------------- |
+| `undefined`, `null`                       | `None`                                                              |
+| Number, boolean, string                   | JSON-compatible scalar                                              |
+| `BigInt`                                  | `int`                                                               |
+| Valid `Date`                              | `datetime.datetime` in UTC                                          |
+| Array, plain object                       | tuple or read-only mapping                                          |
+| `Map`                                     | read-only mapping, or key and value pairs when its keys are objects |
+| `Set`                                     | tuple                                                               |
+| Array buffer or typed array               | `bytes`                                                             |
+| `Error` returned as data                  | `BrowserErrorValue`                                                 |
+| DOM element, function, regular expression | stable summary string                                               |
+| `File`, `Blob`                            | read-only metadata mapping                                          |
 
 Readback values share a budget of 50,000 visited values and fields and 1 MB of
 conservatively estimated JSON content per view snapshot. Values deeper than

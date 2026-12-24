@@ -1,10 +1,13 @@
 import { afterEach, expect, test } from "vite-plus/test";
-import { inspectNotebook, mountNotebook, type MountedNotebook } from "../src";
+import { inspectNotebook, mountNotebook } from "../src";
+import type { MountedNotebook } from "../src";
 import { waitFor } from "./testing";
 
-const mounts: MountedNotebook[] = [];
+const mounts: Array<MountedNotebook> = [];
 afterEach(() => {
-	for (const mount of mounts.splice(0)) mount.dispose();
+	for (const mount of mounts.splice(0)) {
+		mount.dispose();
+	}
 });
 
 test("inspects classic template dependencies and imports while retaining authored source", () => {
@@ -53,7 +56,9 @@ test("renders viewof elements and applies mutable assignments inside HTML interp
 	mounts.push(mount);
 	await mount.ready();
 	const panel = (await mount.read("panel")).data;
-	if (!(panel instanceof HTMLElement)) throw new Error("The named HTML template did not produce an element");
+	if (!(panel instanceof HTMLElement)) {
+		throw new Error("The named HTML template did not produce an element");
+	}
 	expect(panel.querySelector("input")?.value).toBe("3");
 	panel.querySelector("button")!.click();
 	await waitFor(() => (mount.state.results[0]?.values.flag === true ? true : undefined));
@@ -84,8 +89,11 @@ test.each(["md", "tex"] as const)("preserves %s literal text and nested template
 	await mount.ready();
 	const result = (await mount.read("report")).data;
 	expect(result).toMatchObject({ values: ["nested 3"] });
-	if (mode === "md") expect(result).toMatchObject({ strings: ["Literal \\`tick\\`, \\alpha, ${literal}: ", ""] });
-	else expect(result).toMatchObject({ raw: ["Literal \\`tick\\`, \\alpha, \\${literal}: ", ""] });
+	expect(result).toMatchObject(
+		mode === "md"
+			? { strings: ["Literal \\`tick\\`, \\alpha, ${literal}: ", ""] }
+			: { raw: ["Literal \\`tick\\`, \\alpha, \\${literal}: ", ""] },
+	);
 });
 
 test("evaluates generator expressions inside named classic templates", async () => {

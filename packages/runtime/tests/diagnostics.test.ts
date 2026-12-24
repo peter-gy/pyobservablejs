@@ -1,11 +1,14 @@
 import { afterEach, expect, test, vi } from "vite-plus/test";
-import { DiagnosticError, mountNotebook, type MountedNotebook } from "../src";
+import { DiagnosticError, mountNotebook } from "../src";
+import type { MountedNotebook } from "../src";
 import { waitFor } from "./testing";
 import { createRuntimeViewSync } from "../src/view-inputs";
 
-const mounts: MountedNotebook[] = [];
+const mounts: Array<MountedNotebook> = [];
 afterEach(() => {
-	for (const mount of mounts.splice(0)) mount.dispose();
+	for (const mount of mounts.splice(0)) {
+		mount.dispose();
+	}
 	vi.restoreAllMocks();
 });
 function mount(source: string, options: Parameters<typeof mountNotebook>[2] = {}) {
@@ -56,7 +59,9 @@ test("input setter failures reject readiness and reads and can recover", async (
 	Object.defineProperty(control, "value", {
 		get: () => value,
 		set: (next: number) => {
-			if (fail) throw new TypeError("control setter failed");
+			if (fail) {
+				throw new TypeError("control setter failed");
+			}
 			value = next;
 		},
 	});
@@ -195,7 +200,9 @@ test("retains cleanup failures raised while replacing a runtime", async () => {
 	Object.assign(control, { value: 1 });
 	const remove = control.removeEventListener.bind(control);
 	control.removeEventListener = (type, listener, options) => {
-		if (type === "change") throw new Error("control cleanup failed");
+		if (type === "change") {
+			throw new Error("control cleanup failed");
+		}
 		remove(type, listener, options);
 	};
 	const notebook = mount("viewof result = control", { variables: { control } });

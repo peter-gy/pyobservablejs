@@ -1,7 +1,10 @@
 import { isNumber } from "@pyobservablejs/runtime/values";
-import { errorDetails, type Diagnostic, type NotebookState } from "@pyobservablejs/runtime";
-import { readCaptureState, type AnyWidgetModel, type WidgetModel } from "./model";
-import { createWireBudget, sameWireValue, encodeCellResult, type WireBudget } from "@pyobservablejs/protocol";
+import { errorDetails } from "@pyobservablejs/runtime";
+import type { Diagnostic, NotebookState } from "@pyobservablejs/runtime";
+import { readCaptureState } from "./model";
+import type { AnyWidgetModel, WidgetModel } from "./model";
+import { createWireBudget, sameWireValue, encodeCellResult } from "@pyobservablejs/protocol";
+import type { WireBudget } from "@pyobservablejs/protocol";
 
 type ReadbackState = NonNullable<WidgetModel["_readback"]>;
 type CellReadback = ReadbackState["results"][string];
@@ -12,7 +15,7 @@ type CachedCell = {
 	available: WireBudget;
 	remaining: WireBudget;
 	value: CellReadback;
-	diagnostics: readonly Diagnostic[];
+	diagnostics: ReadonlyArray<Diagnostic>;
 };
 
 export class ReadbackPublisher {
@@ -30,7 +33,7 @@ export class ReadbackPublisher {
 		model: AnyWidgetModel,
 		signal: AbortSignal,
 		private readonly diagnostics?: {
-			update(errors: readonly Diagnostic[]): void;
+			update(errors: ReadonlyArray<Diagnostic>): void;
 			fail(cause: unknown): void;
 		},
 	) {
@@ -80,7 +83,9 @@ export class ReadbackPublisher {
 			});
 		}
 		return (state) => {
-			if (this.#closed || !this.captureState || generation !== this.#generation || state.inputRevision === null) return;
+			if (this.#closed || !this.captureState || generation !== this.#generation || state.inputRevision === null) {
+				return;
+			}
 			const budget = createWireBudget();
 			const cells = new Map<string, CachedCell>();
 			const results = Object.fromEntries(
@@ -104,7 +109,9 @@ export class ReadbackPublisher {
 	}
 
 	fail<Cause>(cause: Cause): void {
-		if (this.#closed || !this.captureState) return;
+		if (this.#closed || !this.captureState) {
+			return;
+		}
 		this.#generation += 1;
 		this.#cells.clear();
 		const revision = (this.#inputRevision ?? -1) + 1;
@@ -121,7 +128,9 @@ export class ReadbackPublisher {
 	snapshot(): ReadbackState {
 		this.#flush();
 		const snapshot = this.#model.get("_readback");
-		if (!snapshot) throw new Error("View readback is unavailable");
+		if (!snapshot) {
+			throw new Error("View readback is unavailable");
+		}
 		return snapshot;
 	}
 
@@ -131,8 +140,8 @@ export class ReadbackPublisher {
 		if (pending && !this.#closed) {
 			try {
 				this.#save(pending);
-			} catch (cause) {
-				this.diagnostics?.fail(cause);
+			} catch (error) {
+				this.diagnostics?.fail(error);
 			}
 		}
 	}
@@ -140,7 +149,9 @@ export class ReadbackPublisher {
 	#enqueue(state: ReadbackState): void {
 		this.#inputRevision = state.input_revision;
 		this.#pending = state;
-		if (this.#scheduled) return;
+		if (this.#scheduled) {
+			return;
+		}
 		this.#scheduled = true;
 		// Capture native values synchronously, then publish one complete wire snapshot.
 		queueMicrotask(() => {
@@ -186,7 +197,9 @@ export class ReadbackPublisher {
 
 	#save(state: ReadbackState): void {
 		const current = this.#model.get("_readback");
-		if (current && sameWireValue({ ...current, revision: 0 }, state)) return;
+		if (current && sameWireValue({ ...current, revision: 0 }, state)) {
+			return;
+		}
 		this.#inputRevision = state.input_revision;
 		state.revision = ++this.#transportRevision;
 		this.#model.set("_readback", state);

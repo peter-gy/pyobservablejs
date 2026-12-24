@@ -1,11 +1,13 @@
 import { expect, test } from "@playwright/test";
 
 test("Jupyter raises detailed Python errors and checkpoints a corrected evaluation", async ({ page }, testInfo) => {
-	const pageErrors: string[] = [];
-	const consoleErrors: string[] = [];
+	const pageErrors: Array<string> = [];
+	const consoleErrors: Array<string> = [];
 	page.on("pageerror", (error) => pageErrors.push(error.message));
 	page.on("console", (message) => {
-		if (message.type() === "error") consoleErrors.push(message.text());
+		if (message.type() === "error") {
+			consoleErrors.push(message.text());
+		}
 	});
 	await page.goto("http://127.0.0.1:27345/lab/tree/errors.ipynb");
 	await expect(page.getByRole("button", { name: "Python 3 (pyobservablejs) | Idle", exact: true })).toBeVisible();
@@ -46,7 +48,7 @@ test("Jupyter raises detailed Python errors and checkpoints a corrected evaluati
 });
 
 test("marimo raises widget errors from a reactive checkpoint with capture disabled", async ({ page }) => {
-	const pageErrors: string[] = [];
+	const pageErrors: Array<string> = [];
 	page.on("pageerror", (error) => pageErrors.push(error.message));
 	await page.goto("http://127.0.0.1:27347");
 	await expect(page.getByText("Checkpoint healthy", { exact: true })).toBeVisible();

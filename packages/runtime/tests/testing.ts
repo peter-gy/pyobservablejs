@@ -1,5 +1,6 @@
 import { library } from "@observablehq/notebook-kit/runtime";
-import { vi, type Mock } from "vite-plus/test";
+import { vi } from "vite-plus/test";
+import type { Mock } from "vite-plus/test";
 
 export async function waitFor<T>(read: () => T | undefined, timeoutMs = 1000): Promise<T> {
 	const deadline = performance.now() + timeoutMs;
@@ -28,6 +29,14 @@ export async function waitFor<T>(read: () => T | undefined, timeoutMs = 1000): P
 export function stubDuckDBClient(methods: Record<string, Mock>): void {
 	const client: object = Object.assign(class {}, methods);
 	vi.stubGlobal("Worker", class {});
-	// SAFETY: Attachments and databases call only the static methods that the test supplies.
+	// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- The code under test calls only the supplied static methods.
 	vi.spyOn(library, "DuckDBClient").mockResolvedValue(client as Awaited<ReturnType<typeof library.DuckDBClient>>);
+}
+
+export function deferred<T>(): { promise: Promise<T>; resolve(value: T): void } {
+	let settle: ((value: T) => void) | undefined;
+	const promise = new Promise<T>((resolve) => {
+		settle = resolve;
+	});
+	return { promise, resolve: (value) => settle?.(value) };
 }

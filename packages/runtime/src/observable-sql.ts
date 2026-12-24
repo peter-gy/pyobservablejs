@@ -1,8 +1,11 @@
-import { transpile, transpileTemplate, type Cell } from "@observablehq/notebook-kit";
+import { transpile, transpileTemplate } from "@observablehq/notebook-kit";
+import type { Cell } from "@observablehq/notebook-kit";
 import type { RuntimeCellDefinition } from "./definition";
 
 export function transpileObservableSql(cell: Cell): RuntimeCellDefinition {
-	if (!cell.value) return transpile(cell, { resolveLocalImports: true });
+	if (!cell.value) {
+		return transpile(cell, { resolveLocalImports: true });
+	}
 	const database = cell.database ?? "var:db";
 	const source = databaseExpression(cell, database);
 	const query = transpileTemplate(
@@ -11,9 +14,13 @@ export function transpileObservableSql(cell: Cell): RuntimeCellDefinition {
 		true,
 	);
 	const used = new Set(transpile({ ...cell, mode: "ojs", value: query }, { resolveLocalImports: true }).inputs);
-	if (cell.output) used.add(cell.output);
+	if (cell.output) {
+		used.add(cell.output);
+	}
 	const fresh = (name: string) => {
-		while (used.has(name)) name += "_";
+		while (used.has(name)) {
+			name += "_";
+		}
 		used.add(name);
 		return name;
 	};
@@ -40,7 +47,9 @@ yield ${rows};
 }
 
 function databaseExpression(cell: Cell, database: string): string {
-	if (database.startsWith("var:")) return database.slice("var:".length);
+	if (database.startsWith("var:")) {
+		return database.slice("var:".length);
+	}
 	if (database.startsWith("file:")) {
 		return `await DatabaseClient.of(FileAttachment(${JSON.stringify(database.slice("file:".length))}))`;
 	}

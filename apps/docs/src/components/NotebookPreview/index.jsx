@@ -73,6 +73,7 @@ export default function NotebookPreview({ children, className }) {
 				{children}
 			</div>
 			{loading ? (
+				// oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- An output element cannot contain this layout.
 				<div className={styles.skeleton} role="status" aria-label="Loading notebook">
 					<span className={`${styles.placeholder} ${styles.title}`} />
 					<div className={styles.controlRow}>

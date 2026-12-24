@@ -1,6 +1,7 @@
 export type { RuntimeValue, Variables } from "./values";
-export { sameValue } from "./values";
+export { ownProperty, prototypeOf, runtimeValue, sameValue } from "./values";
 export {
+	isArray,
 	isBigInt,
 	isBoolean,
 	isCallable,

@@ -1,12 +1,15 @@
 import { afterEach, describe, expect, test } from "vite-plus/test";
-import { mountNotebook, type MountedNotebook, type MountOptions } from "../src";
+import { mountNotebook } from "../src";
+import type { MountedNotebook, MountOptions } from "../src";
 
-const mounts: MountedNotebook[] = [];
+const mounts: Array<MountedNotebook> = [];
 afterEach(() => {
-	for (const mount of mounts.splice(0)) mount.dispose();
+	for (const mount of mounts.splice(0)) {
+		mount.dispose();
+	}
 });
 
-function mount(sources: string[], options: MountOptions = { runtimeProfile: "observable" }) {
+function mount(sources: Array<string>, options: MountOptions = { runtimeProfile: "observable" }) {
 	const root = document.createElement("div");
 	const notebook = mountNotebook(root, { cells: sources.map((value, id) => ({ id, mode: "ojs", value })) }, options);
 	mounts.push(notebook);

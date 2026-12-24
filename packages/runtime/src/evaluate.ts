@@ -1,34 +1,41 @@
 import { createCellEvaluation } from "./cell-evaluation";
 import type { NotebookSpec } from "@observablehq/notebook-kit";
-import { normalizeNotebook, type NotebookOrigin, type ResolveNotebook, type RuntimeProfile } from "./source";
+import { normalizeNotebook } from "./source";
+import type { NotebookOrigin, ResolveNotebook, RuntimeProfile } from "./source";
 import {
 	analyzeNotebook,
 	notebookAffectedIndexes,
 	notebookDefinedNamesFromAnalysis,
 	notebookDependencyIndexes,
 } from "./graph";
-import { inspectAnalysis, type NotebookInspection } from "./inspection";
+import { inspectAnalysis } from "./inspection";
+import type { NotebookInspection } from "./inspection";
 import type { AttachmentInfo } from "./attachment-info";
-import { createRuntimeSession, type RuntimeSession } from "./session";
+import { createRuntimeSession } from "./session";
+import type { RuntimeSession } from "./session";
 import { assertNoRuntimeBuiltinCollisions, setRuntimeVariables } from "./environment";
 import { defineRuntimeCell } from "./execution";
 import { exposedVariableNames, runtimeOutputNames } from "./definition";
 import { hostOwnedNames, sourceRuntimeDefinition } from "./ownership";
 import { runtimeDocument } from "./scope";
 import { selectedIndexes } from "./selection";
-import { EvaluationState, type NotebookState } from "./state";
+import { EvaluationState } from "./state";
+import type { NotebookState } from "./state";
 import { createCellStateSync } from "./cell-state";
 import { displayHtml } from "./displays";
-import { NotebookValues, type DatasetInfo } from "./notebook-values";
-import { readNotebook, type ReadSelector, type ReadOptions, type NotebookRead } from "./read";
-import { DiagnosticCollector, DiagnosticError, type Diagnostic } from "./diagnostics";
+import { NotebookValues } from "./notebook-values";
+import type { DatasetInfo } from "./notebook-values";
+import { readNotebook } from "./read";
+import type { ReadSelector, ReadOptions, NotebookRead } from "./read";
+import { DiagnosticCollector, DiagnosticError } from "./diagnostics";
+import type { Diagnostic } from "./diagnostics";
 import { readyState } from "./ready";
 import type { RuntimeValue, Variables } from "./values";
 
 export type EvaluateOptions = {
 	variables?: Variables;
-	selection?: readonly number[];
-	keys?: readonly string[];
+	selection?: ReadonlyArray<number>;
+	keys?: ReadonlyArray<string>;
 	attachments?: Record<string, AttachmentInfo>;
 	baseUrl?: string;
 	runtimeProfile?: RuntimeProfile;
@@ -41,11 +48,11 @@ export type EvaluateOptions = {
 export type EvaluatedNotebook = {
 	readonly state: NotebookState;
 	readonly inspection: NotebookInspection;
-	readonly datasets: readonly DatasetInfo[];
-	readonly diagnostics: readonly Diagnostic[];
+	readonly datasets: ReadonlyArray<DatasetInfo>;
+	readonly diagnostics: ReadonlyArray<Diagnostic>;
 	discover(options?: {
 		signal?: AbortSignal;
-	}): Promise<{ datasets: readonly DatasetInfo[]; errors: readonly Diagnostic[]; pending: boolean }>;
+	}): Promise<{ datasets: ReadonlyArray<DatasetInfo>; errors: ReadonlyArray<Diagnostic>; pending: boolean }>;
 	ready(options?: { signal?: AbortSignal }): Promise<NotebookState>;
 	read(selector: ReadSelector, options?: ReadOptions): Promise<NotebookRead>;
 	updateVariables(patch: Variables): void;
@@ -77,10 +84,12 @@ export function evaluateNotebook(source: string | NotebookSpec, options: Evaluat
 	let generation = new AbortController();
 	let attempt = 0;
 	let disposed = false;
-	const variableNamesOwned = (name: string) => Object.prototype.hasOwnProperty.call(variables, name);
+	const variableNamesOwned = (name: string) => Object.hasOwn(variables, name);
 
 	const requireSession = () => {
-		if (disposed || !session) throw new Error("Notebook evaluation is closed");
+		if (disposed || !session) {
+			throw new Error("Notebook evaluation is closed");
+		}
 		return session;
 	};
 	const start = () => {
@@ -108,7 +117,9 @@ export function evaluateNotebook(source: string | NotebookSpec, options: Evaluat
 		state.begin(attempt, selected);
 		for (const entry of analysis.cells) {
 			const { index, cell, graph } = entry;
-			if (!indexes.has(index)) continue;
+			if (!indexes.has(index)) {
+				continue;
+			}
 			const capture = selected.has(index);
 			const currentAttempt = attempt;
 			const sync = createCellStateSync({
@@ -150,32 +161,56 @@ export function evaluateNotebook(source: string | NotebookSpec, options: Evaluat
 			values.register(index, [...new Set([...exposed, ...runtimeNames])], exposed);
 			const anonymous = exposed.length === 0;
 			const output = root.ownerDocument.createElement("div");
-			let displayed: RuntimeValue[] = [];
+			let displayed: Array<RuntimeValue> = [];
 			displays.set(index, async () => {
-				if (definition.rootInput !== undefined) return output.innerHTML;
+				if (definition.rootInput !== undefined) {
+					return output.innerHTML;
+				}
 				const shown = allOwned && definition.autodisplay ? owned.map((name) => variables[name]) : displayed;
 				return displayHtml(shown, cell.mode === "sql" ? "table" : "default");
 			});
-			if (capture) sync.configure(exposed, !allOwned);
+			if (capture) {
+				sync.configure(exposed, !allOwned);
+			}
 			const displayObserver = {
 				pending() {
-					if (active.aborted) return;
+					if (active.aborted) {
+						return;
+					}
 					diagnostics.clearCell(index);
 					displayed = [];
-					if (anonymous) values.pending(index, null);
-					if (capture) sync.pending("display");
+					if (anonymous) {
+						values.pending(index, null);
+					}
+					if (capture) {
+						sync.pending("display");
+					}
 				},
 				fulfilled(value: RuntimeValue) {
-					if (active.aborted) return;
-					if (definition.autodisplay) displayed = [value];
-					if (anonymous) values.fulfilled(index, null, value);
-					if (capture) sync.fulfilled("display", anonymous ? keys[index] || undefined : undefined, value);
+					if (active.aborted) {
+						return;
+					}
+					if (definition.autodisplay) {
+						displayed = [value];
+					}
+					if (anonymous) {
+						values.fulfilled(index, null, value);
+					}
+					if (capture) {
+						sync.fulfilled("display", anonymous ? keys[index] || undefined : undefined, value);
+					}
 				},
 				rejected<Cause>(cause: Cause) {
-					if (active.aborted) return;
+					if (active.aborted) {
+						return;
+					}
 					const diagnostic = report(cause);
-					if (anonymous) values.rejected(index, null, cause, diagnostic);
-					if (capture) sync.rejected("display", new DiagnosticError(diagnostic), "evaluation");
+					if (anonymous) {
+						values.rejected(index, null, cause, diagnostic);
+					}
+					if (capture) {
+						sync.rejected("display", new DiagnosticError(diagnostic), "evaluation");
+					}
 				},
 			};
 			try {
@@ -192,7 +227,7 @@ export function evaluateNotebook(source: string | NotebookSpec, options: Evaluat
 							runtimeProfile,
 							// A run that newer inputs supersede keeps its own list, which nothing reads.
 							onRun: () => {
-								const run: RuntimeValue[] = [];
+								const run: Array<RuntimeValue> = [];
 								displayed = run;
 								return (value) => run.push(value);
 							},
@@ -200,17 +235,21 @@ export function evaluateNotebook(source: string | NotebookSpec, options: Evaluat
 					);
 				}
 				evaluation.observeVariables(runtime, exposed, runtimeNames);
-			} catch (cause) {
-				const diagnostic = report(cause, "runtime");
-				values.fail(index, cause, diagnostic);
-				if (capture) sync.fail(new DiagnosticError(diagnostic), "evaluation");
+			} catch (error) {
+				const diagnostic = report(error, "runtime");
+				values.fail(index, error, diagnostic);
+				if (capture) {
+					sync.fail(new DiagnosticError(diagnostic), "evaluation");
+				}
 			}
 		}
 		// Host values take precedence over viewof and mutable derived variables too.
 		setRuntimeVariables(runtime, variables);
 	};
 	const dispose = () => {
-		if (disposed) return;
+		if (disposed) {
+			return;
+		}
 		disposed = true;
 		generation.abort();
 		lifetime.abort();
@@ -224,9 +263,9 @@ export function evaluateNotebook(source: string | NotebookSpec, options: Evaluat
 	const restart = () => {
 		try {
 			start();
-		} catch (cause) {
+		} catch (error) {
 			dispose();
-			throw cause;
+			throw error;
 		}
 	};
 	restart();
@@ -271,7 +310,9 @@ export function evaluateNotebook(source: string | NotebookSpec, options: Evaluat
 		updateVariables(patch) {
 			const { runtime } = requireSession();
 			assertNoRuntimeBuiltinCollisions(runtime, patch);
-			if (!Object.keys(patch).length) return;
+			if (!Object.keys(patch).length) {
+				return;
+			}
 			const newView = Object.keys(patch).some((name) => analysis.viewNames.has(name) && !variableNamesOwned(name));
 			if (newView) {
 				variables = { ...variables, ...patch };
@@ -280,7 +321,9 @@ export function evaluateNotebook(source: string | NotebookSpec, options: Evaluat
 				return;
 			}
 			const affected = notebookAffectedIndexes(analysis, new Set(Object.keys(patch)));
-			for (const index of affected) diagnostics.clearCell(index);
+			for (const index of affected) {
+				diagnostics.clearCell(index);
+			}
 			values.invalidate(affected);
 			state.beginInput(attempt, affected);
 			variables = { ...variables, ...patch };

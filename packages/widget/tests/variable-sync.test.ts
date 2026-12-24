@@ -7,11 +7,11 @@ import {
 	renderProps,
 	setRange,
 	setVariables,
-	type TestModel,
 	variableValue,
 	waitFor,
 	widget,
 } from "./testing";
+import type { TestModel } from "./testing";
 
 type PromiseValuedForm = HTMLFormElement & {
 	value: Promise<Element>;
@@ -567,23 +567,31 @@ viewof image = {
 
 function rangeWithValue(el: HTMLElement, value: number): HTMLInputElement | undefined {
 	const inputs = Array.from(el.querySelectorAll<HTMLInputElement>("input[type='range']"));
-	if (inputs.length === 0) return undefined;
-	if (inputs.length > 1) throw new Error(`Expected one range input, found ${inputs.length}`);
+	if (inputs.length === 0) {
+		return undefined;
+	}
+	if (inputs.length > 1) {
+		throw new Error(`Expected one range input, found ${inputs.length}`);
+	}
 	const [input] = inputs;
 	return input?.valueAsNumber === value ? input : undefined;
 }
 
 function onlySelect(el: HTMLElement): HTMLSelectElement | undefined {
 	const selects = Array.from(el.querySelectorAll<HTMLSelectElement>("select"));
-	if (selects.length === 0) return undefined;
-	if (selects.length > 1) throw new Error(`Expected one select, found ${selects.length}`);
-	return selects[0]!;
+	if (selects.length === 0) {
+		return undefined;
+	}
+	if (selects.length > 1) {
+		throw new Error(`Expected one select, found ${selects.length}`);
+	}
+	return selects[0];
 }
 
 async function waitStep<T>(label: string, read: () => T | undefined, model: TestModel): Promise<T> {
 	try {
 		return await waitFor(read);
 	} catch (error) {
-		throw new Error(`${label}: ${String(error)}; readback=${JSON.stringify(model.get("_readback"))}`);
+		throw new Error(`${label}: ${String(error)}; readback=${JSON.stringify(model.get("_readback"))}`, { cause: error });
 	}
 }

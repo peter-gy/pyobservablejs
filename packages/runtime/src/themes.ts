@@ -35,7 +35,7 @@ export const NOTEBOOK_THEMES = [
 	"slate",
 	"stark",
 	"sun-faded",
-] as const satisfies readonly NotebookTheme[];
+] as const satisfies ReadonlyArray<NotebookTheme>;
 
 const THEME_CSS = {
 	air: themeAirCss,
@@ -54,13 +54,15 @@ const THEME_CSS = {
 } satisfies Record<NotebookTheme, string>;
 
 export function installNotebookThemeStyles(root: Document | ShadowRoot = window.document): void {
-	if (root.getElementById(THEME_STYLE_ID)) return;
+	if (root.getElementById(THEME_STYLE_ID)) {
+		return;
+	}
 	const document = root instanceof Document ? root : root.ownerDocument;
 	const target = root instanceof Document ? root.head : root;
 	const style = document.createElement("style");
 	style.id = THEME_STYLE_ID;
 	style.textContent = `${notebookCss}\n.pyobservablejs-notebook { ${inspectorCss}\n${highlightCss} }\n${scopedNotebookThemeCss()}\n${notebookPlotCss.trim()}\n${plotThemeCss.trim()}`;
-	target.appendChild(style);
+	target.append(style);
 }
 
 export function applyNotebookTheme(root: HTMLElement, theme: Notebook["theme"]): void {
@@ -94,5 +96,5 @@ function scopedCssForTheme(theme: NotebookTheme, css: string): string {
 }
 
 function rewriteRootSelector(css: string, selector: string): string {
-	return css.replace(/:root/g, selector).trim();
+	return css.replaceAll(":root", selector).trim();
 }

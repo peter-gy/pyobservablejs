@@ -23,9 +23,7 @@ def test_python_variables_serialize_to_frontend_state() -> None:
     )
 
     wire = notebook_session(widget).get_state(["_variables"])["_variables"]
-    assert cast(Any, widget.variables["rows"])[0]["date"] == dt.datetime.fromisoformat(
-        "2026-05-23"
-    )
+    assert cast(Any, widget.variables["rows"])[0]["date"] == dt.date(2026, 5, 23)
     assert wire["py_answer"] == 42
     assert wire["rows"][0]["date"] == {
         "__observablejs_type__": "datetime",
@@ -243,7 +241,7 @@ def test_variable_replacement_exposes_browser_normalized_snapshot() -> None:
     }
     assert notebook.variables == {
         "rows": (1, 2),
-        "when": dt.datetime.fromisoformat("2026-07-11"),
+        "when": when,
         "raw": b"abc",
     }
     assert (
@@ -287,7 +285,7 @@ def test_variables_update_serializes_merged_frontend_state() -> None:
 
     assert widget.variables == {
         "py_value": 8,
-        "other": dt.datetime.fromisoformat("2026-05-25"),
+        "other": dt.date(2026, 5, 25),
     }
     assert notebook_session(widget).get_state(["_variables"])["_variables"] == {
         "py_value": 8,
@@ -822,3 +820,46 @@ def test_polars_like_values_serialize_when_polars_is_loaded(
         "rows": [{"x": 1}],
         "x": [1, 2],
     }
+
+
+def test_changes_between_equal_python_values_reach_views_and_observers(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    notebook = obs.Notebook(variables={"flag": 1})
+    session = notebook_session(notebook)
+    messages: list[dict[str, Any]] = []
+    monkeypatch.setattr(session.comm, "send", lambda data, **_: messages.append(data))
+    states: list[Any] = []
+    notebook.observe(lambda change: states.append(change["new"]), names="state")
+
+    notebook.variables["flag"] = True
+
+    assert session.get_state(["_variables"])["_variables"]["flag"] is True
+    sent = [
+        message["state"]["_variables"]
+        for message in messages
+        if "_variables" in message["state"]
+    ]
+    assert sent and sent[-1]["flag"] is True
+    assert [state.variables["flag"] for state in states] == [True]
+    notebook.close()
+
+
+def test_dates_survive_copying_the_variables() -> None:
+    day = dt.date(2024, 3, 1)
+    moment = dt.datetime(2024, 3, 1, 12, tzinfo=dt.UTC)
+    notebook = obs.Notebook(variables={"day": day, "moment": moment})
+    wire = notebook._controller._variables
+    assert notebook.variables == {"day": day, "moment": moment}
+    notebook.variables = {**notebook.variables}
+    assert notebook._controller._variables == wire
+
+
+def test_arrow_tables_are_rows_and_lazy_frames_ask_to_be_collected() -> None:
+    import polars as pl
+    import pyarrow as pa
+
+    notebook = obs.Notebook(variables={"rows": pa.table({"id": [1, 2]})})
+    assert notebook.variables["rows"] == ({"id": 1}, {"id": 2})
+    with pytest.raises(TypeError, match=r"collect\(\)"):
+        notebook.variables["rows"] = pl.DataFrame({"id": [1]}).lazy()

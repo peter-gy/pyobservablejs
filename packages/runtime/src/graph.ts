@@ -1,8 +1,10 @@
 import { transpileNotebookImports } from "./notebook-imports";
 import { resolveRuntimeImport } from "./import-code";
 import { parseCell } from "@observablehq/parser";
-import { transpile, type Cell, type Notebook } from "@observablehq/notebook-kit";
-import { exposedVariableNames, runtimeOutputNames, viewVariableName, type RuntimeCellDefinition } from "./definition";
+import { transpile } from "@observablehq/notebook-kit";
+import type { Cell, Notebook } from "@observablehq/notebook-kit";
+import { exposedVariableNames, runtimeOutputNames, viewVariableName } from "./definition";
+import type { RuntimeCellDefinition } from "./definition";
 import type { RuntimeProfile } from "./source";
 import { transpileObservableSql } from "./observable-sql";
 import { observableTemplateCell } from "./observable-template";
@@ -11,11 +13,11 @@ export type CellGraph = Readonly<{
 	index: number;
 	key: string;
 	mode: Cell["mode"];
-	defines: readonly string[];
-	references: readonly string[];
+	defines: ReadonlyArray<string>;
+	references: ReadonlyArray<string>;
 	output: string | null;
-	outputs: readonly string[];
-	runtimeOutputs: readonly string[];
+	outputs: ReadonlyArray<string>;
+	runtimeOutputs: ReadonlyArray<string>;
 	autodisplay: boolean;
 	autoview: boolean;
 	automutable: boolean;
@@ -29,8 +31,8 @@ export type GraphEdge = Readonly<{
 }>;
 
 export type NotebookGraph = Readonly<{
-	cells: readonly CellGraph[];
-	edges: readonly GraphEdge[];
+	cells: ReadonlyArray<CellGraph>;
+	edges: ReadonlyArray<GraphEdge>;
 }>;
 
 type Definition = RuntimeCellDefinition;
@@ -53,15 +55,15 @@ type CellAnalysis =
 	  };
 
 export type NotebookAnalysis = {
-	cells: CellAnalysis[];
+	cells: Array<CellAnalysis>;
 	graph: NotebookGraph;
 	viewNames: Set<string>;
 };
 
 type DependencyIndex = {
-	sources: Map<number, number[]>;
-	targets: Map<number, number[]>;
-	names?: Map<string, number[]>;
+	sources: Map<number, Array<number>>;
+	targets: Map<number, Array<number>>;
+	names?: Map<string, Array<number>>;
 };
 
 // Analysis survives variable replacement; its dependency topology stays fixed.
@@ -69,22 +71,24 @@ const dependencyIndexes = new WeakMap<NotebookAnalysis, DependencyIndex>();
 
 export function analyzeNotebook(
 	notebook: Notebook,
-	keys: readonly string[] = [],
+	keys: ReadonlyArray<string> = [],
 	profile?: RuntimeProfile,
 ): NotebookAnalysis {
 	const cells = notebook.cells.map((cell, index) => analyzeCell(cell, index, keys[index] ?? "", profile));
 	return analysisFromCells(cells);
 }
 
-export function createNotebookGraph(notebook: Notebook, keys: readonly string[] = []): NotebookGraph {
+export function createNotebookGraph(notebook: Notebook, keys: ReadonlyArray<string> = []): NotebookGraph {
 	return analyzeNotebook(notebook, keys).graph;
 }
 
 export function createNotebookGraphFromAnalysis(
 	analysis: NotebookAnalysis,
-	keys: readonly string[] = [],
+	keys: ReadonlyArray<string> = [],
 ): NotebookGraph {
-	if (keys.length === 0) return analysis.graph;
+	if (keys.length === 0) {
+		return analysis.graph;
+	}
 	const cells = analysis.graph.cells.map((cell, index) => ({
 		...cell,
 		key: keys[index] ?? "",
@@ -99,8 +103,12 @@ export function notebookViewNamesFromAnalysis(analysis: NotebookAnalysis): Set<s
 export function notebookDefinedNamesFromAnalysis(analysis: NotebookAnalysis): ReadonlySet<string> {
 	const names = new Set<string>();
 	for (const cell of analysis.graph.cells) {
-		for (const name of cell.defines) names.add(name);
-		for (const name of cell.runtimeOutputs) names.add(name);
+		for (const name of cell.defines) {
+			names.add(name);
+		}
+		for (const name of cell.runtimeOutputs) {
+			names.add(name);
+		}
 	}
 	return names;
 }
@@ -118,14 +126,18 @@ export function notebookAffectedIndexes(analysis: NotebookAnalysis, variableName
 
 function dependencyIndex(analysis: NotebookAnalysis): DependencyIndex {
 	const cached = dependencyIndexes.get(analysis);
-	if (cached) return cached;
-	const sources = new Map<number, number[]>();
-	const targets = new Map<number, number[]>();
+	if (cached) {
+		return cached;
+	}
+	const sources = new Map<number, Array<number>>();
+	const targets = new Map<number, Array<number>>();
 	const indexById = new Map(analysis.graph.cells.map((cell) => [cell.id, cell.index]));
 	for (const edge of analysis.graph.edges) {
 		const source = indexById.get(edge.from);
 		const target = indexById.get(edge.to);
-		if (source === undefined || target === undefined) continue;
+		if (source === undefined || target === undefined) {
+			continue;
+		}
 		appendIndex(sources, target, source);
 		appendIndex(targets, source, target);
 	}
@@ -134,29 +146,36 @@ function dependencyIndex(analysis: NotebookAnalysis): DependencyIndex {
 	return index;
 }
 
-function variableIndex(analysis: NotebookAnalysis): Map<string, number[]> {
-	const names = new Map<string, number[]>();
+function variableIndex(analysis: NotebookAnalysis): Map<string, Array<number>> {
+	const names = new Map<string, Array<number>>();
 	for (const cell of analysis.graph.cells) {
-		for (const name of new Set([...cell.references, ...cell.defines, ...cell.runtimeOutputs]))
+		for (const name of new Set([...cell.references, ...cell.defines, ...cell.runtimeOutputs])) {
 			appendIndex(names, name, cell.index);
+		}
 	}
 	return names;
 }
 
-function appendIndex<Key>(map: Map<Key, number[]>, key: Key, index: number): void {
+function appendIndex<Key>(map: Map<Key, Array<number>>, key: Key, index: number): void {
 	const indexes = map.get(key);
-	if (indexes) indexes.push(index);
-	else map.set(key, [index]);
+	if (indexes) {
+		indexes.push(index);
+	} else {
+		map.set(key, [index]);
+	}
 }
 
-function reachableIndexes(roots: Iterable<number>, neighbors: ReadonlyMap<number, readonly number[]>): Set<number> {
+function reachableIndexes(roots: Iterable<number>, neighbors: ReadonlyMap<number, ReadonlyArray<number>>): Set<number> {
 	const visited = new Set<number>();
 	const pending = Array.from(roots);
-	while (pending.length) {
-		const index = pending.pop()!;
-		if (visited.has(index)) continue;
+	for (let index = pending.pop(); index !== undefined; index = pending.pop()) {
+		if (visited.has(index)) {
+			continue;
+		}
 		visited.add(index);
-		for (const neighbor of neighbors.get(index) ?? []) pending.push(neighbor);
+		for (const neighbor of neighbors.get(index) ?? []) {
+			pending.push(neighbor);
+		}
 	}
 	return visited;
 }
@@ -184,8 +203,12 @@ function analyzeCell(cell: Cell, index: number, key: string, profile?: RuntimePr
 }
 
 function transpileNotebookCell(cell: Cell, profile?: RuntimeProfile): RuntimeCellDefinition {
-	if (profile === "observable" && cell.mode === "sql") return transpileObservableSql(cell);
-	if (profile === "observable") cell = observableTemplateCell(cell);
+	if (profile === "observable" && cell.mode === "sql") {
+		return transpileObservableSql(cell);
+	}
+	if (profile === "observable") {
+		cell = observableTemplateCell(cell);
+	}
 	return addObservableImportWithInputs(
 		cell,
 		transpileNotebookImports(cell) ??
@@ -193,21 +216,24 @@ function transpileNotebookCell(cell: Cell, profile?: RuntimeProfile): RuntimeCel
 	);
 }
 
-function analysisFromCells(cells: CellAnalysis[]): NotebookAnalysis {
+function analysisFromCells(cells: Array<CellAnalysis>): NotebookAnalysis {
 	return {
 		cells,
 		graph: createGraphFromCells(cells.map((cell) => cell.graph)),
-		viewNames: new Set(cells.map((cell) => cell.viewName).filter((name): name is string => name !== null)),
+		viewNames: new Set(cells.flatMap((cell) => cell.viewName ?? [])),
 	};
 }
 
-function createGraphFromCells(cells: readonly CellGraph[]): NotebookGraph {
-	const definitions = new Map<string, CellGraph[]>();
+function createGraphFromCells(cells: ReadonlyArray<CellGraph>): NotebookGraph {
+	const definitions = new Map<string, Array<CellGraph>>();
 	for (const cell of cells) {
 		for (const name of definedNames(cell)) {
 			const existing = definitions.get(name);
-			if (existing) existing.push(cell);
-			else definitions.set(name, [cell]);
+			if (existing) {
+				existing.push(cell);
+			} else {
+				definitions.set(name, [cell]);
+			}
 		}
 	}
 
@@ -273,12 +299,14 @@ function cellGraphFromError(
 	};
 }
 
-function definedNames(cell: CellGraph): string[] {
+function definedNames(cell: CellGraph): Array<string> {
 	return Array.from(new Set([...cell.defines, ...cell.runtimeOutputs]));
 }
 
 function addObservableImportWithInputs(cell: Cell, definition: RuntimeCellDefinition): RuntimeCellDefinition {
-	if (cell.mode !== "ojs" || !definition.inputs?.includes("@variable")) return definition;
+	if (cell.mode !== "ojs" || !definition.inputs?.includes("@variable")) {
+		return definition;
+	}
 	const inputs = Array.from(
 		new Set([...(definition.inputs ?? []), ...parseCell(cell.value).references.map(({ name }) => name)]),
 	);

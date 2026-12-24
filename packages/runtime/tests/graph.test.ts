@@ -212,7 +212,7 @@ from "./module.js"`,
 	});
 });
 
-function expectMembers(actual: readonly string[] | undefined, expected: string[]): void {
+function expectMembers(actual: ReadonlyArray<string> | undefined, expected: Array<string>): void {
 	expect(actual).toHaveLength(expected.length);
 	expect(actual).toEqual(expect.arrayContaining(expected));
 }

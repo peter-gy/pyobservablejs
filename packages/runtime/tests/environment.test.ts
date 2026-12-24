@@ -1,7 +1,8 @@
 import type { RuntimeValue } from "@observablehq/runtime";
 import { afterEach, describe, expect, test, vi } from "vite-plus/test";
 import { registerAttachments } from "../src/attachments";
-import { createRuntime, createRuntimeCleanup, type NotebookOptions } from "../src/environment";
+import { createRuntime, createRuntimeCleanup } from "../src/environment";
+import type { NotebookOptions } from "../src/environment";
 import { isNumber, isString } from "../src/value-kind";
 import { waitFor } from "./testing";
 
@@ -74,7 +75,7 @@ describe("runtime environment", () => {
 					.define(
 						"checkbox",
 						["html"],
-						(html: (strings: TemplateStringsArray, ...values: RuntimeValue[]) => HTMLElement) => () =>
+						(html: (strings: TemplateStringsArray, ...values: Array<RuntimeValue>) => HTMLElement) => () =>
 							html` <form><input name="input" type="checkbox" /></form> `,
 					);
 				return main;
@@ -83,9 +84,13 @@ describe("runtime environment", () => {
 			runtime.main.define("checkboxFormProbe", ["checkbox"], (checkbox: () => HTMLFormElement) => checkbox());
 
 			const rendered = await runtime.main.value("checkboxFormProbe");
-			if (!(rendered instanceof HTMLFormElement)) throw new TypeError("Checkbox probe must render a form");
+			if (!(rendered instanceof HTMLFormElement)) {
+				throw new TypeError("Checkbox probe must render a form");
+			}
 			const input = rendered.elements.namedItem("input");
-			if (!(input instanceof HTMLInputElement)) throw new TypeError("Checkbox probe must render an input");
+			if (!(input instanceof HTMLInputElement)) {
+				throw new TypeError("Checkbox probe must render an input");
+			}
 			const value = () => input.checked;
 			expect(value()).toBe(false);
 			input.checked = true;
@@ -107,7 +112,7 @@ describe("runtime environment", () => {
 			runtime.main.define(
 				"htmlProbe",
 				["html"],
-				(html: (strings: TemplateStringsArray, ...values: RuntimeValue[]) => HTMLElement) =>
+				(html: (strings: TemplateStringsArray, ...values: Array<RuntimeValue>) => HTMLElement) =>
 					html`<table>
 						<tbody>
 							${row}
@@ -116,7 +121,9 @@ describe("runtime environment", () => {
 			);
 
 			const table = await runtime.main.value("htmlProbe");
-			if (!(table instanceof HTMLTableElement)) throw new TypeError("HTML probe must render a table");
+			if (!(table instanceof HTMLTableElement)) {
+				throw new TypeError("HTML probe must render a table");
+			}
 			expect(table.querySelectorAll("tbody > tr")).toHaveLength(1);
 			expect(table.querySelector("a")?.getAttribute("href")).toBe("/story");
 		} finally {
@@ -164,7 +171,7 @@ describe("runtime environment", () => {
 			registry,
 		);
 		const dispose = vi.fn();
-		const values: string[] = [];
+		const values: Array<string> = [];
 		const cleanup = createRuntimeCleanup(runtime, registry);
 
 		try {
@@ -172,7 +179,9 @@ describe("runtime environment", () => {
 				.variable({
 					pending() {},
 					fulfilled(value: RuntimeValue) {
-						if (!isString(value)) throw new TypeError("Generator probe must publish a string");
+						if (!isString(value)) {
+							throw new TypeError("Generator probe must publish a string");
+						}
 						values.push(value);
 					},
 					rejected(cause: RuntimeValue) {
@@ -196,7 +205,7 @@ describe("runtime environment", () => {
 	});
 	test("updates the Observable width builtin when the root resizes", async () => {
 		class TestResizeObserver {
-			static instances: TestResizeObserver[] = [];
+			static instances: Array<TestResizeObserver> = [];
 			observing = false;
 			observe = vi.fn(() => {
 				this.observing = true;
@@ -210,7 +219,9 @@ describe("runtime environment", () => {
 			}
 
 			emit(width: number): void {
-				if (!this.observing) return;
+				if (!this.observing) {
+					return;
+				}
 				this.callback([resizeEntry(width)], this);
 			}
 
@@ -220,13 +231,15 @@ describe("runtime environment", () => {
 		const root = document.createElement("div");
 		const registry = registerAttachments({});
 		const runtime = createRuntime(root, baseOptions, registry);
-		const values: number[] = [];
+		const values: Array<number> = [];
 
 		runtime.main
 			.variable({
 				pending() {},
 				fulfilled(value: RuntimeValue) {
-					if (!isNumber(value)) throw new TypeError("Width probe must publish a number");
+					if (!isNumber(value)) {
+						throw new TypeError("Width probe must publish a number");
+					}
 					values.push(value);
 				},
 				rejected(cause: RuntimeValue) {
@@ -282,8 +295,8 @@ describe("runtime environment", () => {
 	});
 });
 
-function last<T>(values: T[]): T | undefined {
-	return values[values.length - 1];
+function last<T>(values: Array<T>): T | undefined {
+	return values.at(-1);
 }
 
 function resizeEntry(width: number): ResizeObserverEntry {

@@ -1,21 +1,23 @@
-import { transpile, type Cell } from "@observablehq/notebook-kit";
+import type { Cell, transpile } from "@observablehq/notebook-kit";
 import type { Definition as RuntimeDefinition } from "@observablehq/notebook-kit/runtime";
 import type { RuntimeProfile } from "./source";
-import { bindNotebookImports, type ImportModule } from "./import-code";
+import { bindNotebookImports } from "./import-code";
+import type { ImportModule } from "./import-code";
 import { isCallable, isString } from "./value-kind";
+import { runtimeValue } from "./values";
 import type { RuntimeValue } from "./values";
 
 type NotebookKitDefinition = ReturnType<typeof transpile>;
 type RuntimeBody = RuntimeDefinition["body"];
 type RuntimeReceiver = ThisParameterType<RuntimeBody>;
-type RuntimeArguments = Parameters<RuntimeBody>;
+type RuntimeArguments = Array<RuntimeValue>;
 
 export type RuntimeCellDefinition = Omit<NotebookKitDefinition, "body"> & {
 	body: NotebookKitDefinition["body"] | RuntimeBody;
 	display?: RuntimeDefinition["display"];
 	rootInput?: number;
 	/** Definitions of the notebook imports lowered out of this cell. */
-	importDefinitions?: RuntimeCellDefinition[];
+	importDefinitions?: Array<RuntimeCellDefinition>;
 };
 
 interface DisplayOverride {
@@ -44,10 +46,14 @@ export function createRuntimeDefinition(
 	const override = observableDisplayOverride(definition, notebookNames, runtimeProfile);
 	let body = compileRuntimeBody(definition.body, globals);
 	if (definition.rootInput !== undefined) {
-		if (!root) throw new Error("A compiled cell renderer requires its output root");
+		if (!root) {
+			throw new Error("A compiled cell renderer requires its output root");
+		}
 		body = bindOutputRoot(body, definition.rootInput, root);
 	}
-	if (onRun && override.display !== false) body = observeDisplays(body, definition.inputs ?? [], onRun);
+	if (onRun && override.display !== false) {
+		body = observeDisplays(body, definition.inputs ?? [], onRun);
+	}
 	return {
 		id: cell.id,
 		body,
@@ -73,15 +79,18 @@ function bindOutputRoot(body: RuntimeBody, index: number, root: HTMLDivElement):
 
 function observeDisplays(
 	body: RuntimeBody,
-	inputs: readonly string[],
+	inputs: ReadonlyArray<string>,
 	onRun: () => (value: RuntimeValue) => void,
 ): RuntimeBody {
-	const indexes = ["display", "view"].map((name) => inputs.indexOf(name)).filter((index) => index >= 0);
-	if (!indexes.length) return body;
+	const indexes = ["display", "view"].flatMap((name) => (inputs.includes(name) ? [inputs.indexOf(name)] : []));
+	if (!indexes.length) {
+		return body;
+	}
 	return function (this: RuntimeReceiver, ...values: RuntimeArguments) {
 		const record = onRun();
 		for (const index of indexes) {
-			const builtin = values[index];
+			// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- The display and view builtins take one value.
+			const builtin = values[index] as (value: RuntimeValue) => RuntimeValue;
 			values[index] = (value: RuntimeValue): RuntimeValue => {
 				record(value);
 				return builtin(value);
@@ -91,17 +100,23 @@ function observeDisplays(
 	};
 }
 
-export function exposedVariableNames(definition: RuntimeCellDefinition): string[] {
+export function exposedVariableNames(definition: RuntimeCellDefinition): Array<string> {
 	if (definition.output) {
-		if (definition.autoview) return [unprefix(definition.output, "viewof$")];
-		if (definition.automutable) return [unprefix(definition.output, "initial ")];
+		if (definition.autoview) {
+			return [unprefix(definition.output, "viewof$")];
+		}
+		if (definition.automutable) {
+			return [unprefix(definition.output, "initial ")];
+		}
 		return [definition.output];
 	}
 	return definition.outputs ?? [];
 }
 
-export function runtimeOutputNames(definition: RuntimeCellDefinition): string[] {
-	if (!definition.output) return definition.outputs ?? [];
+export function runtimeOutputNames(definition: RuntimeCellDefinition): Array<string> {
+	if (!definition.output) {
+		return definition.outputs ?? [];
+	}
 	if (definition.automutable) {
 		return [definition.output, `mutable$${unprefix(definition.output, "initial ")}`];
 	}
@@ -109,7 +124,9 @@ export function runtimeOutputNames(definition: RuntimeCellDefinition): string[] 
 }
 
 export function viewVariableName(definition: RuntimeCellDefinition): string | null {
-	if (!definition.autoview || !definition.output) return null;
+	if (!definition.autoview || !definition.output) {
+		return null;
+	}
 	return unprefix(definition.output, "viewof$");
 }
 
@@ -121,9 +138,11 @@ function compileRuntimeBody(
 	source: RuntimeCellDefinition["body"],
 	globals: { document?: Document; importModule?: ImportModule },
 ): RuntimeBody {
-	if (!isString(source)) return source;
-	const names: string[] = [];
-	const values: (Document | ImportModule)[] = [];
+	if (!isString(source)) {
+		return source;
+	}
+	const names: Array<string> = [];
+	const values: Array<Document | ImportModule> = [];
 	if (source.includes("import")) {
 		const imports = bindNotebookImports(source, globals.importModule);
 		source = imports.source;
@@ -134,9 +153,13 @@ function compileRuntimeBody(
 		names.push("document");
 		values.push(globals.document);
 	}
-	const body: unknown = new Function(...names, `"use strict"; return (${source});`)(...values);
-	if (!isCallable(body)) throw new TypeError("Notebook cell body must compile to a function");
-	// SAFETY: Notebook Kit supplies a cell function whose inputs and result are JavaScript runtime values.
+	const factory = new Function(...names, `"use strict"; return (${source});`);
+	// oxlint-disable-next-line typescript/no-unsafe-call -- Notebook Kit compiled this source.
+	const body = runtimeValue(factory(...values));
+	if (!isCallable(body)) {
+		throw new TypeError("Notebook cell body must compile to a function");
+	}
+	// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- Notebook Kit compiles cells to functions of runtime values.
 	return body as RuntimeBody;
 }
 
@@ -145,7 +168,9 @@ function observableDisplayOverride(
 	notebookNames: ReadonlySet<string> | undefined,
 	profile: RuntimeProfile | undefined,
 ): DisplayOverride {
-	if (profile !== "observable" || !notebookNames) return {};
+	if (profile !== "observable" || !notebookNames) {
+		return {};
+	}
 	const ownNames = definitionNames(definition);
 	const usesNotebookDisplayName = (definition.inputs ?? []).some(
 		(name) => (name === "display" || name === "view") && notebookNames.has(name) && !ownNames.has(name),
@@ -155,9 +180,13 @@ function observableDisplayOverride(
 
 function definitionNames(definition: RuntimeCellDefinition): Set<string> {
 	const names = new Set(definition.outputs ?? []);
-	if (!definition.output) return names;
+	if (!definition.output) {
+		return names;
+	}
 	names.add(definition.output);
-	if (definition.autoview) names.add(unprefix(definition.output, "viewof$"));
+	if (definition.autoview) {
+		names.add(unprefix(definition.output, "viewof$"));
+	}
 	if (definition.automutable) {
 		const name = unprefix(definition.output, "initial ");
 		names.add(name);

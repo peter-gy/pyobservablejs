@@ -1,8 +1,10 @@
 import type { Notebook } from "@observablehq/notebook-kit";
-import { notebookDefinedNamesFromAnalysis, notebookDependencyIndexes, type NotebookAnalysis } from "./graph";
-import { renderCellTarget, type CellRenderContext, type CellRenderTarget } from "./cell-renderer";
+import { notebookDefinedNamesFromAnalysis, notebookDependencyIndexes } from "./graph";
+import type { NotebookAnalysis } from "./graph";
+import { renderCellTarget } from "./cell-renderer";
+import type { CellRenderContext, CellRenderTarget } from "./cell-renderer";
 import { appendCellWrapper } from "./dom";
-import { type EvaluationAttempt, type EvaluationState } from "./state";
+import type { EvaluationAttempt, EvaluationState } from "./state";
 import type { NotebookRuntime } from "@observablehq/notebook-kit/runtime";
 import type { NotebookOptions } from "./environment";
 import type { RuntimeInputs } from "./inputs";
@@ -34,7 +36,7 @@ type RenderNotebookViewOptions = {
 	session: RenderSession;
 	readback: EvaluationState;
 	attempt: EvaluationAttempt;
-	cellKeys: readonly string[];
+	cellKeys: ReadonlyArray<string>;
 };
 
 /** Render selected cells and their hidden dependency closure in one view runtime. */
@@ -49,7 +51,9 @@ export function renderNotebookView({
 	cellKeys,
 }: RenderNotebookViewOptions): void {
 	readback.begin(attempt, selectedIndexes);
-	if (session.signal.aborted) return;
+	if (session.signal.aborted) {
+		return;
+	}
 	const { options, root } = session;
 	const cells = notebook.cells;
 	const context: CellRenderContext = {
@@ -64,11 +68,15 @@ export function renderNotebookView({
 		diagnostics: session.diagnostics,
 		displays: session.displays,
 	};
-	const targets: CellRenderTarget[] = [];
+	const targets: Array<CellRenderTarget> = [];
 	for (let index = 0; index < cells.length; index += 1) {
-		if (!renderIndexes.has(index)) continue;
+		if (!renderIndexes.has(index)) {
+			continue;
+		}
 		const cell = cells[index];
-		if (!cell) continue;
+		if (!cell) {
+			continue;
+		}
 		const selected = selectedIndexes.has(index);
 		const metadata = analysis.graph.cells[index];
 		session.values.register(
@@ -92,7 +100,9 @@ export function renderNotebookView({
 			cellName: selected ? cellKeys[index] || undefined : undefined,
 		});
 	}
-	for (const target of targets) renderCellTarget(target, context);
+	for (const target of targets) {
+		renderCellTarget(target, context);
+	}
 	session.variablesSync.applyInitialViews();
 }
 

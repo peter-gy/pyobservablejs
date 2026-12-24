@@ -1,11 +1,14 @@
 import { afterEach, expect, test } from "vite-plus/test";
-import { mountNotebook, type MountOptions } from "../src";
+import { mountNotebook } from "../src";
+import type { MountOptions } from "../src";
 import { evaluateNotebook } from "../src/headless-api";
 import type { NotebookSpec } from "@observablehq/notebook-kit";
 
-const notebooks: { dispose(): void }[] = [];
+const notebooks: Array<{ dispose(): void }> = [];
 afterEach(() => {
-	for (const notebook of notebooks.splice(0)) notebook.dispose();
+	for (const notebook of notebooks.splice(0)) {
+		notebook.dispose();
+	}
 });
 
 const hosts = {
@@ -57,8 +60,8 @@ for (const [name, create] of Object.entries(hosts)) {
 	});
 
 	test(`${name} cancels pending reads and ignores late values after disposal`, async () => {
-		let resolve!: (value: number[]) => void;
-		const deferred = new Promise<number[]>((done) => {
+		let resolve!: (value: Array<number>) => void;
+		const deferred = new Promise<Array<number>>((done) => {
 			resolve = done;
 		});
 		const notebook = create({ cells: [{ id: 1, mode: "ojs", value: "rows = deferred" }] }, { variables: { deferred } });
@@ -67,11 +70,11 @@ for (const [name, create] of Object.entries(hosts)) {
 		const ready = notebook.ready();
 		notebook.dispose();
 		resolve([1]);
-		await expect(read).rejects.toThrow();
-		await expect(ready).rejects.toThrow();
+		await expect(read).rejects.toThrow(/cancelled|closed|disposed/);
+		await expect(ready).rejects.toThrow(/cancelled|closed|disposed/);
 		expect(notebook.datasets).toEqual([]);
-		await expect(notebook.read("rows")).rejects.toThrow();
-		await expect(notebook.ready()).rejects.toThrow();
+		await expect(notebook.read("rows")).rejects.toThrow(/cancelled|closed|disposed/);
+		await expect(notebook.ready()).rejects.toThrow(/cancelled|closed|disposed/);
 	});
 }
 
@@ -85,7 +88,9 @@ test("headless variable ownership changes close failed replacement attempts", as
 		},
 		{
 			get attachments() {
-				if (unavailable) throw new Error("Attachment registry unavailable");
+				if (unavailable) {
+					throw new Error("Attachment registry unavailable");
+				}
 				return {};
 			},
 		},

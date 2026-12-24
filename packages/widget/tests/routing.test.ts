@@ -74,7 +74,9 @@ describe("widget routing", () => {
 		controller.abort();
 		resolveSession(session);
 		await pendingSession;
-		await new Promise<void>((resolve) => window.setTimeout(resolve, 0));
+		await new Promise<void>((resolve) => {
+			window.setTimeout(resolve, 0);
+		});
 
 		expect(el.childElementCount).toBe(0);
 		expect(hasRendered(view)).toBe(false);

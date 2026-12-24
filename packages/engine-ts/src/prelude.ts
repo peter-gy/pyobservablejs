@@ -12,7 +12,7 @@ Object.assign(globalThis, {
 	Response: EngineResponse,
 	// Happy DOM binds Node's immediate timers when its window module loads. The
 	// embedded host schedules them as zero-delay web timers.
-	setImmediate: <Args extends unknown[]>(callback: (...args: Args) => void, ...args: Args) =>
+	setImmediate: <Args extends Array<unknown>>(callback: (...args: Args) => void, ...args: Args) =>
 		setTimeout(callback, 0, ...args),
 	clearImmediate: (id: number) => clearTimeout(id),
 });

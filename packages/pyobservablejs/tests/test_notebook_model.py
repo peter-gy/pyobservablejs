@@ -114,7 +114,7 @@ def test_html_cells_without_ids_match_notebook_kit() -> None:
         try:
             reply = engine.request("inspect", **_parameters(notebook))
         finally:
-            _shared.release(engine)
+            _shared.release()
 
     # Notebook Kit parses the same source inside the engine.
     assert [cell["id"] for cell in reply.message["result"]["cells"]] == ids

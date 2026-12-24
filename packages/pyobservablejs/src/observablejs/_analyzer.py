@@ -21,8 +21,7 @@ def _refuse_source(specifier: str) -> dict[str, Any]:
 class _SharedEngine:
     """Lease an engine that closes after ``_IDLE`` seconds without a lease.
 
-    A timed-out or cancelled analysis closes it, and the next lease starts a
-    fresh one.
+    A timed-out analysis closes it, and the next lease starts a fresh one.
     """
 
     _IDLE = 30.0
@@ -43,10 +42,11 @@ class _SharedEngine:
             self._leases += 1
             return self._engine
 
-    def release(self, engine: EmbeddedEngine) -> None:
+    def release(self) -> None:
         with self._lock:
             self._leases -= 1
-            if self._leases or self._engine is not engine or engine.closed:
+            engine = self._engine
+            if self._leases or engine is None or engine.closed:
                 return
             self._timer = threading.Timer(self._IDLE, self._expire, (engine,))
             self._timer.daemon = True
@@ -72,22 +72,18 @@ def analyze(notebook: Notebook, *, timeout: float | None = 30) -> NotebookAnalys
     try:
         reply = engine.request("inspect", timeout=timeout, **parameters)
     finally:
-        _shared.release(engine)
+        _shared.release()
     return _result(reply, notebook)
 
 
-async def analyze_async(
-    notebook: Notebook, *, timeout: float | None = 30
-) -> NotebookAnalysis:
-    """Analyze without blocking the event loop. Cancellation closes the engine."""
+async def analyze_async(notebook: Notebook) -> NotebookAnalysis:
+    """Analyze without blocking the event loop.
 
-    parameters = _parameters(notebook)
-    engine = await asyncio.to_thread(_shared.acquire)
-    try:
-        reply = await engine.request_async("inspect", timeout=timeout, **parameters)
-    finally:
-        _shared.release(engine)
-    return _result(reply, notebook)
+    Cancellation leaves the short analysis running, because closing the engine
+    would fail the notebooks that share it.
+    """
+
+    return await asyncio.to_thread(analyze, notebook)
 
 
 def _parameters(notebook: Notebook) -> dict[str, Any]:
