@@ -1,0 +1,148 @@
+/*
+ * Notebook Kit's stylesheet refines the browser's defaults, which hosts such as
+ * Tailwind's preflight remove. Restore them for the elements that cells write.
+ * `revert` also discards presentational attributes, so each group names only the
+ * properties that hosts reset and leaves out what attributes such as `align` and
+ * `bgcolor` set.
+ */
+:where(.pyobservablejs-notebook) {
+	:is(
+		a,
+		abbr,
+		address,
+		article,
+		aside,
+		b,
+		blockquote,
+		cite,
+		code,
+		dd,
+		del,
+		details,
+		dialog,
+		dfn,
+		dl,
+		dt,
+		em,
+		fieldset,
+		figcaption,
+		figure,
+		footer,
+		h1,
+		h2,
+		h3,
+		h4,
+		h5,
+		h6,
+		header,
+		hr,
+		i,
+		ins,
+		kbd,
+		label,
+		legend,
+		li,
+		main,
+		mark,
+		menu,
+		nav,
+		ol,
+		p,
+		pre,
+		s,
+		samp,
+		section,
+		small,
+		strong,
+		sub,
+		summary,
+		sup,
+		u,
+		ul
+	) {
+		border: revert;
+		box-sizing: revert;
+		color: revert;
+		display: revert;
+		font: revert;
+		margin: revert;
+		padding: revert;
+		text-decoration: revert;
+		vertical-align: revert;
+	}
+
+	:is(button, input, meter, optgroup, option, progress, select, textarea) {
+		background: revert;
+		border: revert;
+		border-radius: revert;
+		box-sizing: revert;
+		color: revert;
+		font: revert;
+		letter-spacing: revert;
+		margin: revert;
+		opacity: revert;
+		padding: revert;
+		vertical-align: revert;
+	}
+
+	:is(caption, table, tbody, td, tfoot, th, thead, tr) {
+		box-sizing: revert;
+		margin: revert;
+		padding: revert;
+	}
+
+	:is(audio, canvas, iframe, img, video):not([align]) {
+		display: revert;
+		vertical-align: revert;
+	}
+
+	:is(menu, ol, ul):not([type]) {
+		list-style: revert;
+	}
+
+	/* Chromium implements this attribute as a style that `display: revert` discards. */
+	[hidden]:not([hidden="until-found" i]) {
+		display: none;
+	}
+
+	::placeholder {
+		color: revert;
+		opacity: revert;
+	}
+
+	::file-selector-button {
+		all: revert;
+	}
+}
+
+/* Charts and formulas style their own SVG with rules that must win. */
+:where(.pyobservablejs-notebook svg:not([display])) {
+	display: revert;
+	vertical-align: revert;
+}
+
+/* The resets of a shadow host such as marimo also discard the list markers that `type` sets. */
+:host :where(.pyobservablejs-notebook) {
+	ol[type="1"] {
+		list-style-type: decimal;
+	}
+
+	ol[type="a"] {
+		list-style-type: lower-alpha;
+	}
+
+	ol[type="i"] {
+		list-style-type: lower-roman;
+	}
+}
+
+/* JupyterLab styles these elements in every output with the weight of a class. */
+.jp-ThemedContainer :where(.pyobservablejs-notebook) button {
+	border-radius: revert;
+}
+
+.jp-ThemedContainer :where(.pyobservablejs-notebook) pre {
+	overflow-wrap: normal;
+	white-space: pre;
+	word-break: normal;
+}

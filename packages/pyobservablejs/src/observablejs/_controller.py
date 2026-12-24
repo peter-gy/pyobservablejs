@@ -41,7 +41,7 @@ class NotebookController(traitlets.HasTraits):
 
     _source = traitlets.Unicode("")
     _spec = traitlets.Dict()
-    theme = traitlets.Any(default_value="air")
+    theme = traitlets.Any(default_value=None)
     _attachments = traitlets.Dict()
     _variables = traitlets.Dict(default_value={})
     _variable_update = traitlets.Dict(default_value={})
@@ -67,7 +67,6 @@ class NotebookController(traitlets.HasTraits):
         self.revision = VariableRevision(0, "replace", variable_wire, variable_wire)
         spec = dict(model.spec)
         if not model.source:
-            spec["theme"] = model.theme
             spec["cells"] = [
                 {**node.to_spec(), "pinned": node.pinned} for node in model.nodes
             ]
@@ -86,7 +85,7 @@ class NotebookController(traitlets.HasTraits):
             self._initializing_notebook = False
 
     @traitlets.validate("theme")
-    def _validate_theme(self, proposal: Any) -> Theme:
+    def _validate_theme(self, proposal: Any) -> Theme | None:
         self._require_open()
         theme = normalize_theme(proposal["value"])
         if (
@@ -98,14 +97,6 @@ class NotebookController(traitlets.HasTraits):
                 "source-backed notebook themes are defined by the source HTML"
             )
         return theme
-
-    @traitlets.observe("theme")
-    def _sync_theme_to_spec(self, change: Any) -> None:
-        if getattr(self, "_initializing_notebook", False) or self._source:
-            return
-        spec = dict(self._spec)
-        spec["theme"] = change["new"]
-        self.set_trait("_spec", spec)
 
     @property
     def variables(self) -> dict[str, Any]:
@@ -201,7 +192,7 @@ class NotebookController(traitlets.HasTraits):
             )
 
     def to_html(self) -> str:
-        return self._source or serialize(self._spec)
+        return self._source or serialize({**self._spec, "theme": self.theme})
 
     def close(self) -> None:
         if getattr(self, "_notebook_closed", False):

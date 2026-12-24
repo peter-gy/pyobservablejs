@@ -2,76 +2,49 @@ import { describe, expect, test } from "vite-plus/test";
 import { createNotebookFixture, renderProps, waitFor, widget } from "./testing";
 
 describe("widget themes", () => {
-	test("installs theme styles once in the widget owner root", async () => {
+	test("shares one set of styles between the views of a shadow root", async () => {
 		const host = document.createElement("div");
 		const shadow = host.attachShadow({ mode: "open" });
 		const first = document.createElement("div");
 		const second = document.createElement("div");
 		shadow.append(first, second);
-		const firstController = new AbortController();
-		const secondController = new AbortController();
-		const headStyles = Array.from(document.head.querySelectorAll("style"));
-		const modelState = {
-			_spec: { cells: [] },
-		};
-		const firstFixture = createNotebookFixture(modelState);
-		const secondFixture = createNotebookFixture(modelState);
-
-		widget.render(renderProps(firstFixture.view, first, firstController.signal, firstFixture.host));
-		const themeStyle = await waitFor(() => shadow.querySelector("style") ?? undefined);
-
-		widget.render(renderProps(secondFixture.view, second, secondController.signal, secondFixture.host));
-
-		await waitFor(() => (second.firstElementChild ? second.firstElementChild : undefined));
-		expect(Array.from(shadow.querySelectorAll("style"))).toEqual([themeStyle]);
-		expect(Array.from(document.head.querySelectorAll("style"))).toEqual(headStyles);
-		firstController.abort();
-		secondController.abort();
-	});
-
-	test("rerenders the scoped notebook root when the theme trait changes", async () => {
-		const { session, view, host } = createNotebookFixture({
-			_spec: { theme: "air", cells: [] },
-			theme: "air",
-		});
 		const controller = new AbortController();
-		const el = document.createElement("div");
+		const headStyles = Array.from(document.head.querySelectorAll("style"));
+		const fixtures = [first, second].map((el) => {
+			const fixture = createNotebookFixture({ _spec: { cells: [] } });
+			widget.render(renderProps(fixture.view, el, controller.signal, fixture.host));
+			return el;
+		});
 
-		widget.render(renderProps(view, el, controller.signal, host));
+		await Promise.all(fixtures.map((el) => waitFor(() => notebookRoot(el))));
 
-		expect(await waitFor(() => notebookRoot(el))).toHaveProperty("dataset.theme", "air");
-
-		session.set("theme", "slate");
-
-		expect(
-			await waitFor(() => {
-				const root = notebookRoot(el);
-				return root?.dataset.theme === "slate" ? root : undefined;
-			}),
-		).toHaveProperty("dataset.theme", "slate");
+		const names = Array.from(shadow.querySelectorAll("style"), (style) => style.dataset.pyobservablejs);
+		expect(names).toHaveLength(2);
+		expect(new Set(names)).toEqual(new Set(["host", "notebook"]));
+		expect(Array.from(document.head.querySelectorAll("style"))).toEqual(headStyles);
 		controller.abort();
 	});
 
-	test("uses source-backed themes from Notebook Kit HTML", async () => {
-		const { view, host } = createNotebookFixture({
-			_source: '<!doctype html><notebook theme="air"></notebook>',
-			theme: { light: "cotton", dark: "slate" },
-		});
+	test("restyles a live view without evaluating it again", async () => {
+		const { session, view, host } = createNotebookFixture({ _spec: { cells: [] }, theme: null });
 		const controller = new AbortController();
 		const el = document.createElement("div");
 
 		widget.render(renderProps(view, el, controller.signal, host));
-
 		const root = await waitFor(() => notebookRoot(el));
+		expect(root.dataset.theme).toBe("host");
 
-		expect(root.dataset.theme).toBe("air");
-		expect(root.dataset.themeLight).toBeUndefined();
-		expect(root.dataset.themeDark).toBeUndefined();
+		session.set("theme", "slate");
+		expect(root.dataset.theme).toBe("slate");
+		session.set("theme", { light: "cotton", dark: "slate" });
+		expect(root.dataset.theme).toBe("light-dark(cotton, slate)");
+		session.set("theme", null);
+		expect(root.dataset.theme).toBe("host");
+		expect(notebookRoot(el)).toBe(root);
 		controller.abort();
 	});
 });
 
 function notebookRoot(el: HTMLElement): HTMLElement | undefined {
-	const root = el.firstElementChild;
-	return root instanceof HTMLElement ? root : undefined;
+	return el.querySelector<HTMLElement>(".pyobservablejs-notebook") ?? undefined;
 }

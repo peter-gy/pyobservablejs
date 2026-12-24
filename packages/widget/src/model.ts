@@ -9,6 +9,7 @@ import type {
 	DatasetInfo,
 	MountOptions,
 	NotebookSpec,
+	Theme,
 	Variables,
 } from "@pyobservablejs/runtime";
 import { revivePythonValue } from "@pyobservablejs/protocol";
@@ -47,7 +48,6 @@ export type AnyWidgetModel = RenderProps<WidgetModel>["model"];
 export const SESSION_MODEL_CHANGE_EVENTS = [
 	"change:_source",
 	"change:_spec",
-	"change:theme",
 	"change:_attachments",
 	"change:_options",
 	"change:_cell_keys",
@@ -97,23 +97,16 @@ function isNotebookTheme<Value>(value: Value): value is Value & (typeof NOTEBOOK
 	return isString(value) && NOTEBOOK_THEMES.some((theme) => theme === value);
 }
 
-function readNotebookTheme(model: AnyWidgetModel): MountOptions["theme"] {
-	if (model.get("_source")?.trim()) {
-		return undefined;
-	}
+/** The notebook's theme, or null for one that continues the page around it. */
+export function readNotebookTheme(model: AnyWidgetModel): Theme | null {
 	const theme = model.get("theme");
 	if (isNotebookTheme(theme)) {
 		return theme;
 	}
-	if (!isRecord(theme)) {
-		return undefined;
+	if (isRecord(theme) && isNotebookTheme(theme.light) && isNotebookTheme(theme.dark)) {
+		return { light: theme.light, dark: theme.dark };
 	}
-	const light = theme.light;
-	const dark = theme.dark;
-	if (isNotebookTheme(light) && isNotebookTheme(dark)) {
-		return { light, dark };
-	}
-	return undefined;
+	return null;
 }
 
 export function readNotebookSessionRef(model: AnyWidgetModel): string {

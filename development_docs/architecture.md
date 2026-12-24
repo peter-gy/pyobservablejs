@@ -109,8 +109,8 @@ prepared source and compiled metadata describe the executed notebook.
 
 The widget resolves the session referenced by its view model, validates traits,
 decodes Python values, and calls `mountNotebook`. Model changes either invoke a
-mount method or replace the mount when its source, selection, theme, attachments,
-or runtime options change.
+mount method or replace the mount when its source, selection, attachments, or
+runtime options change.
 
 `protocol/src/values.ts` owns the Python wire codec shared by the widget and engine. `ReadbackPublisher` serializes
 native runtime results and publishes one revisioned `_readback` mapping. It owns transport revisions and

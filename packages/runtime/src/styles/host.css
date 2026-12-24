@@ -1,0 +1,9 @@
+/* `followHost` measures the host's text and background. The system colors cover a host without them. */
+:root {
+	--theme-background: var(--pyobservablejs-host-background, Canvas);
+	--theme-background-a: var(--theme-background);
+	--theme-background-b: var(--theme-background);
+	--theme-background-alt: color-mix(in srgb, var(--theme-foreground) 5%, var(--theme-background));
+	--theme-foreground: var(--pyobservablejs-host-foreground, CanvasText);
+	color: inherit;
+}

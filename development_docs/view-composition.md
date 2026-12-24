@@ -9,28 +9,29 @@ definitions and controller values through its private session model.
 
 Paths are relative to their package's `src/` directory.
 
-| Package and component                                        | Ownership                                                                        |
-| ------------------------------------------------------------ | -------------------------------------------------------------------------------- |
-| `pyobservablejs/observablejs/_notebook.py`                   | Owns the public notebook, its variables, and cell selection.                     |
-| `pyobservablejs/observablejs/_notebook_cells.py`             | Owns canonical cell handles and their static analysis.                           |
-| `pyobservablejs/observablejs/_view.py`                       | Owns the renderable widget, browser read requests, and detached view state.      |
-| `pyobservablejs/observablejs/_observable_model.py`           | Adapts loaded classic or native Observable records to Notebook Kit HTML.         |
-| `pyobservablejs/observablejs/_readback.py`                   | Validates wire snapshots and builds detached Python state.                       |
-| `widget/model.ts`                                            | Reads session references, selection traits, source, and mount options.           |
-| `widget/view.ts`                                             | Resolves models, subscribes to changes, and forwards values to the mount.        |
-| `protocol/values.ts`                                         | Encodes browser values and decodes Python wire values.                           |
-| `widget/readback.ts`                                         | Publishes complete wire snapshots with monotonic transport revisions.            |
-| `widget/imports.ts`                                          | Correlates dependency source requests over the anywidget custom-message channel. |
-| `runtime/mount.ts`                                           | Owns notebook preparation, render attempts, variable methods, and disposal.      |
-| `runtime/source.ts`                                          | Parses Notebook Kit source profile, identity, and dependency resolutions.        |
-| `runtime/notebook-imports.ts`                                | Lowers notebook imports before Notebook Kit compiles modern cells.               |
-| `runtime/modules.ts` and `runtime/module-definition.ts`      | Resolve source and define lazy native Runtime modules.                           |
-| `runtime/composition.ts`                                     | Expands dependencies and maps selected and hidden cell targets.                  |
-| `runtime/cell-evaluation.ts`                                 | Observes native named values and owns shared cell diagnostic attribution.        |
-| `runtime/cell-renderer.ts`                                   | Defines browser cells and wraps display observers with DOM and input behavior.   |
-| `runtime/inputs.ts` and `runtime/view-inputs.ts`             | Apply injected variables and coordinate named controls and interaction events.   |
-| `runtime/cell-state.ts` and `runtime/state.ts`               | Aggregate observer channels into native cell results and evaluation snapshots.   |
-| `runtime/dom.ts`, `runtime/themes.ts`, and `runtime/styles/` | Render cell containers and source, and install scoped notebook styles.           |
+| Package and component                                   | Ownership                                                                        |
+| ------------------------------------------------------- | -------------------------------------------------------------------------------- |
+| `pyobservablejs/observablejs/_notebook.py`              | Owns the public notebook, its variables, and cell selection.                     |
+| `pyobservablejs/observablejs/_notebook_cells.py`        | Owns canonical cell handles and their static analysis.                           |
+| `pyobservablejs/observablejs/_view.py`                  | Owns the renderable widget, browser read requests, and detached view state.      |
+| `pyobservablejs/observablejs/_observable_model.py`      | Adapts loaded classic or native Observable records to Notebook Kit HTML.         |
+| `pyobservablejs/observablejs/_readback.py`              | Assembles changed cell results into detached Python state.                       |
+| `widget/model.ts`                                       | Reads session references, selection traits, source, and mount options.           |
+| `widget/view.ts`                                        | Resolves models, subscribes to changes, and forwards values to the mount.        |
+| `protocol/values.ts`                                    | Encodes browser values and decodes Python wire values.                           |
+| `widget/readback.ts`                                    | Publishes complete wire snapshots with monotonic transport revisions.            |
+| `widget/imports.ts`                                     | Correlates dependency source requests over the anywidget custom-message channel. |
+| `runtime/mount.ts`                                      | Owns notebook preparation, render attempts, variable methods, and disposal.      |
+| `runtime/source.ts`                                     | Parses Notebook Kit source profile, identity, and dependency resolutions.        |
+| `runtime/notebook-imports.ts`                           | Lowers notebook imports before Notebook Kit compiles modern cells.               |
+| `runtime/modules.ts` and `runtime/module-definition.ts` | Resolve source and define lazy native Runtime modules.                           |
+| `runtime/composition.ts`                                | Expands dependencies and maps selected and hidden cell targets.                  |
+| `runtime/cell-evaluation.ts`                            | Observes native named values and owns shared cell diagnostic attribution.        |
+| `runtime/cell-renderer.ts`                              | Defines browser cells and wraps display observers with DOM and input behavior.   |
+| `runtime/inputs.ts` and `runtime/view-inputs.ts`        | Apply injected variables and coordinate named controls and interaction events.   |
+| `runtime/cell-state.ts` and `runtime/state.ts`          | Aggregate observer channels into native cell results and evaluation snapshots.   |
+| `runtime/dom.ts` and `runtime/highlight.ts`             | Render cell containers, errors, and highlighted source.                          |
+| `runtime/themes.ts` and `runtime/styles/`               | Install scoped notebook styles and match the page around the notebook.           |
 
 ## Model boundary
 
@@ -87,8 +88,8 @@ the hidden dependency can evaluate while a selected cell waits for its value.
 7. Runtime observers publish native results. The widget serializes snapshots
    and sends them to Python.
 
-Changes to selection, source, spec, theme, attachments, render options, or cell
-keys replace the mount. Python `set` patches call
+Changes to selection, source, spec, attachments, render options, or cell keys
+replace the mount. A theme change calls `setTheme`. Python `set` patches call
 `updateVariables`. Replacement calls `replaceVariables`, rebuilding evaluation
 with the new injected environment while retaining the mount's prepared source,
 selection, and read-only graph in pending and settled snapshots.

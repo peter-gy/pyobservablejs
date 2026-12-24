@@ -76,7 +76,7 @@ def notebook_model_from_observablehq_document(
     resolved_title = title or body.get("title") or document.get("title") or "Untitled"
     if not isinstance(resolved_title, str):
         raise TypeError("Observable notebook title must be a string")
-    theme = normalize_theme(body.get("theme", "air"))
+    theme = normalize_theme(body.get("theme"))
     spec = {"title": resolved_title, "theme": theme, "cells": cells}
     pinned = {
         record["specifier"]: record["value"]

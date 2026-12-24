@@ -23,14 +23,17 @@
 		"test": "vp test"
 	},
 	"dependencies": {
+		"@lezer/common": "catalog:",
+		"@lezer/highlight": "catalog:",
+		"@lezer/html": "catalog:",
+		"@lezer/javascript": "catalog:",
+		"@lezer/markdown": "catalog:",
+		"@lezer/python": "catalog:",
+		"@observablehq/inputs": "catalog:",
 		"@observablehq/notebook-kit": "catalog:",
 		"@observablehq/parser": "catalog:",
 		"@observablehq/runtime": "catalog:",
 		"@observablehq/stdlib": "catalog:",
-		"@shikijs/core": "catalog:",
-		"@shikijs/engine-javascript": "catalog:",
-		"@shikijs/langs": "catalog:",
-		"@shikijs/themes": "catalog:",
 		"@uwdata/flechette": "catalog:",
 		"acorn-walk": "catalog:",
 		"apache-arrow": "catalog:"

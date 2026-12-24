@@ -123,6 +123,69 @@ test("installs complete notebook and source styles within a shadow root", async 
 	await expect(page.locator(".pyobservablejs-notebook")).toHaveCSS("box-sizing", "border-box");
 });
 
+test("keeps notebook typography and follows a page that resets browser defaults", async ({ page }) => {
+	await page.goto("/?scenario=reset-host");
+	const root = page.locator(".pyobservablejs-notebook");
+	const heading = page.getByRole("heading", { name: "Report", exact: true });
+	await expect(heading).toHaveCSS("font-size", "32px");
+	await expect(heading).toHaveCSS("font-weight", "700");
+	await expect(heading).toHaveCSS("font-family", "Verdana");
+	await expect(page.getByRole("list").first()).toHaveCSS("list-style-type", "disc");
+	await expect(page.getByRole("list").last()).toHaveCSS("list-style-type", "lower-alpha");
+	await expect(page.getByText("Hidden note", { exact: true })).toBeHidden();
+	await expect(page.getByRole("cell", { name: "Red cell", exact: true })).toHaveCSS(
+		"background-color",
+		"rgb(255, 0, 0)",
+	);
+	await expect(page.getByText("inline", { exact: true })).toHaveCSS("font-family", /monospace/);
+	await expect(page.getByRole("button", { name: "Plain", exact: true })).not.toHaveCSS("border-top-width", "0px");
+	await expect(page.getByRole("heading", { name: "Author heading", exact: true })).toHaveCSS("color", "rgb(1, 2, 3)");
+	await expect(page.locator(".pyobservablejs-cell").nth(1)).toHaveCSS("margin-top", "-16px");
+	await expect(page.getByRole("alert")).toHaveCSS("color", "rgb(255, 128, 128)");
+
+	await expect(root).toHaveCSS("color-scheme", "dark");
+	await expect(root).toHaveCSS("color", "rgb(230, 230, 230)");
+	await expect(root).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+	await expect(root).toHaveCSS("--theme-background", "rgb(24, 28, 26)");
+	await page.getByRole("button", { name: "Lighten page", exact: true }).click();
+	await expect(root).toHaveCSS("color-scheme", "light");
+	await expect(root).toHaveCSS("--theme-background", "rgb(250, 250, 250)");
+	await expect(page.getByRole("alert")).toHaveCSS("color", "rgb(200, 16, 46)");
+
+	await page.getByRole("button", { name: "Use midnight", exact: true }).click();
+	await expect(root).toHaveCSS("color-scheme", "dark");
+	await expect(root).not.toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+	await expect(heading).toBeVisible();
+});
+
+test("matches a page whose colors changed while the notebook was hidden", async ({ page }) => {
+	await page.goto("/?scenario=hidden-host");
+	const root = page.locator(".pyobservablejs-notebook");
+	await expect(root).toHaveCSS("color-scheme", "light");
+	await page.getByRole("button", { name: "Darken and show", exact: true }).click();
+	await expect(root).toHaveCSS("color-scheme", "dark");
+	await expect(root).toHaveCSS("--theme-background", "rgb(24, 28, 26)");
+});
+
+test("reads any page color and waits for one that fades", async ({ page }) => {
+	await page.goto("/?scenario=hidden-host");
+	const host = page.getByRole("region", { name: "Hidden host", includeHidden: true });
+	const root = page.locator(".pyobservablejs-notebook");
+	await host.evaluate((element) => {
+		element.style.cssText = "background: rgb(0, 0, 0); color: oklch(0.95 0 0)";
+		element.removeAttribute("hidden");
+	});
+	await expect(root).toHaveCSS("color-scheme", "dark");
+	await expect(root).toHaveCSS("--theme-background", "rgb(0, 0, 0)");
+	await host.evaluate((element) => {
+		element.style.transition = "background-color 300ms";
+		element.style.backgroundColor = "rgb(250, 250, 250)";
+		element.style.color = "rgb(20, 20, 20)";
+	});
+	await expect(root).toHaveCSS("color-scheme", "light");
+	await expect(root).toHaveCSS("--theme-background", "rgb(250, 250, 250)");
+});
+
 test("cancels pending work, permits remount, and keeps sibling disposal independent", async ({ page }) => {
 	await page.goto("/?scenario=lifecycle");
 	await expect(page.getByLabel("Async evaluation")).toHaveText("Started");

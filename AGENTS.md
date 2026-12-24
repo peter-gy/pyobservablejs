@@ -108,10 +108,13 @@ browser checks.
   definition, library and attachment scope, caching, and disposal. Python
   `NotebookImports` answers every source request, from `NotebookModel.imports` or the
   ObservableHQ document API, for widget sessions and engines alike.
-- `packages/runtime/src/styles/` owns notebook CSS. Runtime `themes.ts` scopes
-  Notebook Kit theme variables to `.pyobservablejs-notebook` and installs styles
-  in the owning document or shadow root. Keep selectors scoped to pyobservablejs
-  root classes so standalone and widget mounts share the same rendering path.
+- `packages/runtime/src/styles/` owns notebook CSS. Runtime `themes.ts` combines
+  it with the Notebook Kit and Inputs stylesheets and installs the result in the
+  owning document or shadow root. `base.css` restores the browser defaults that
+  hosts reset. Keep element rules at the weight of a bare element, so the styles
+  of a cell override them. Scope component rules to pyobservablejs root classes so
+  standalone and widget mounts share the same rendering path. A notebook without a
+  theme follows its host's font, colors, and color scheme.
 - Each headless execution owns one engine. A timeout or cancelled asynchronous
   read closes it, which bounds synchronous JavaScript. The embedded engine stops
   one isolate on heap exhaustion and refuses use after `fork`. Both engines apply

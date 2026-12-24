@@ -1,5 +1,6 @@
 import type { InitializeProps, RenderProps } from "@anywidget/types";
-import { DiagnosticPublisher, showError } from "./errors";
+import { showNotebookError } from "@pyobservablejs/runtime";
+import { DiagnosticPublisher } from "./errors";
 import type { WidgetModel } from "./model";
 import { renderNotebookViewModel } from "./view";
 
@@ -21,7 +22,7 @@ export default function createWidget() {
 					operation: "render view",
 				});
 				diagnostics?.flush();
-				showError(props.el, cause);
+				showNotebookError(props.el, cause, props.signal);
 				return;
 			}
 			activeSignal = props.signal;
@@ -44,7 +45,7 @@ export default function createWidget() {
 					operation: "initialize view",
 				});
 				diagnostics.flush();
-				showError(props.el, error);
+				showNotebookError(props.el, error, props.signal);
 			}
 		},
 	};

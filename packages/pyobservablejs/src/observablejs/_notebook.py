@@ -129,7 +129,7 @@ class Notebook(traitlets.HasTraits):
         self,
         *cells: NotebookCellInput,
         title: str = "Untitled",
-        theme: Theme = "air",
+        theme: Theme | None = None,
         variables: Mapping[str, object] | None = None,
         files: Mapping[str, FileInput] | None = None,
         imports: Mapping[str, Notebook] | None = None,
@@ -138,6 +138,8 @@ class Notebook(traitlets.HasTraits):
     ) -> None:
         """Create a notebook from cells written in Python.
 
+        A notebook without a ``theme`` matches the colors and font of the page
+        around it.
         ``variables`` sets JavaScript names from Python. ``files`` provides
         ``FileAttachment`` names, with relative paths resolved against
         ``base_path``. ``imports`` provides notebooks by the specifier that a cell
@@ -339,13 +341,16 @@ class Notebook(traitlets.HasTraits):
         return self._source_document
 
     @property
-    def theme(self) -> ThemeSnapshot:
-        """Notebook Kit theme. Assign it to restyle every open view."""
+    def theme(self) -> ThemeSnapshot | None:
+        """Notebook Kit theme, or ``None`` to match the page around the notebook.
+
+        Assign it to restyle every open view.
+        """
 
         return self.state.theme
 
     @theme.setter
-    def theme(self, value: Theme) -> None:
+    def theme(self, value: Theme | None) -> None:
         previous = self._controller.theme
         self._controller.theme = value
         if previous != self._controller.theme:

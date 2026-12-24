@@ -43,8 +43,9 @@ def serialize(
 ) -> str:
     """Render a Notebook Kit HTML document from the Python cell spec."""
 
-    theme_value = serialize_theme(spec.get("theme", "air"))
-    notebook_attrs = [f'theme="{_html.escape(theme_value, quote=True)}"']
+    notebook_attrs = []
+    if (theme := spec.get("theme")) is not None:
+        notebook_attrs.append(f'theme="{serialize_theme(theme)}"')
     if runtime_profile == "observable":
         notebook_attrs.append(f'{RUNTIME_PROFILE_ATTRIBUTE}="observable"')
     if origin:
@@ -53,7 +54,7 @@ def serialize(
         )
     parts = [
         "<!doctype html>",
-        f"<notebook {' '.join(notebook_attrs)}>",
+        f"<{' '.join(['notebook', *notebook_attrs])}>",
         f"  <title>{_html.escape(str(spec.get('title', 'Untitled')))}</title>",
     ]
     for item in spec.get("cells", []):

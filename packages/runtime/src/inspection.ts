@@ -1,4 +1,5 @@
 import { normalizeNotebook } from "./source";
+import type { Theme } from "./themes";
 import { parseJavaScript, resolveImportDefault, transpileTemplate } from "@observablehq/notebook-kit";
 import type { Cell, Notebook, NotebookSpec } from "@observablehq/notebook-kit";
 import type { NotebookOrigin } from "./source";
@@ -50,7 +51,8 @@ export type InspectOptions = {
 };
 export type NotebookInspection = Readonly<{
 	title: string;
-	theme: Notebook["theme"];
+	/** The theme that the source names. */
+	theme: Theme | null;
 	runtimeProfile: RuntimeProfile;
 	cells: ReadonlyArray<CellInspection>;
 	graph: NotebookGraph;
@@ -60,18 +62,19 @@ export type NotebookInspection = Readonly<{
 
 export function inspectNotebook(source: string | NotebookSpec, options: InspectOptions = {}): NotebookInspection {
 	const normalized = normalizeNotebook(source, options);
-	options = { ...options, runtimeProfile: normalized.runtimeProfile, origin: normalized.origin };
-	return inspectAnalysis(
-		normalized.notebook,
-		analyzeNotebook(normalized.notebook, options.keys, options.runtimeProfile),
-		options,
-	);
+	const { notebook, theme, runtimeProfile, origin } = normalized;
+	return inspectAnalysis(notebook, analyzeNotebook(notebook, options.keys, runtimeProfile), {
+		...options,
+		theme,
+		runtimeProfile,
+		origin,
+	});
 }
 
 export function inspectAnalysis(
 	notebook: Notebook,
 	analysis: NotebookAnalysis,
-	options: InspectOptions = {},
+	options: InspectOptions & Pick<NotebookInspection, "theme">,
 ): NotebookInspection {
 	const imports: Array<NotebookImport> = [];
 	const cells = analysis.cells.map(({ cell, definition, graph }, index) => {
@@ -123,7 +126,7 @@ export function inspectAnalysis(
 	);
 	return Object.freeze({
 		title: notebook.title,
-		theme: isString(notebook.theme) ? notebook.theme : Object.freeze({ ...notebook.theme }),
+		theme: isObjectValue(options.theme) ? Object.freeze({ ...options.theme }) : options.theme,
 		runtimeProfile: options.runtimeProfile ?? "notebook-kit",
 		cells: Object.freeze(cells),
 		graph: Object.freeze({

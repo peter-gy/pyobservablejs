@@ -47,6 +47,7 @@ class _NotebookHTMLParser(HTMLParser):
     def __init__(self) -> None:
         super().__init__(convert_charrefs=True)
         self.cells: list[Cell] = []
+        self.found_notebook = False
         self.theme: Theme | None = None
         self.runtime_profile: RuntimeProfile = "notebook-kit"
         self.resolutions: Mapping[str, str] = {}
@@ -61,7 +62,8 @@ class _NotebookHTMLParser(HTMLParser):
         tag = tag.lower()
         if tag == "notebook":
             attrs_by_name = {name.lower(): value for name, value in attrs}
-            if self.theme is None:
+            if not self.found_notebook:
+                self.found_notebook = True
                 self.theme = deserialize_theme_attribute(attrs_by_name.get("theme"))
                 self.runtime_profile = _runtime_profile(
                     attrs_by_name.get(RUNTIME_PROFILE_ATTRIBUTE)
@@ -156,7 +158,7 @@ class _NotebookHTMLParser(HTMLParser):
 @dataclasses.dataclass(frozen=True)
 class ParsedNotebook:
     title: str
-    theme: Theme
+    theme: Theme | None
     cells: tuple[Cell, ...]
     runtime_profile: RuntimeProfile
     resolutions: Mapping[str, str]
@@ -165,7 +167,7 @@ class ParsedNotebook:
 def parse_html(source: str) -> ParsedNotebook:
     parser = _NotebookHTMLParser()
     parser.feed(source)
-    if parser.theme is None:
+    if not parser.found_notebook:
         raise ValueError(
             "The source has no <notebook> element. Pass Notebook Kit HTML text, "
             "or read a file with Notebook.from_file()."

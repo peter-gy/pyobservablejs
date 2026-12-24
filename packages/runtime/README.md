@@ -28,8 +28,9 @@ const notebook = mountNotebook(
 ```
 
 The cell displays `21` and its captured `answer` is `21`. Mounting installs
-notebook, inspector, theme, and source styles in the owning document or shadow
-root. The browser executes notebook code with the page's permissions. Use
+typography, input, inspector, theme, and source styles in the owning document or
+shadow root. A notebook without a theme takes its font, text color, and background
+from the page around it. The browser executes notebook code with the page's permissions. Use
 trusted source. Cell compilation requires a
 [Content Security Policy](https://developer.mozilla.org/en-US/docs/Web/HTTP/Guides/CSP),
 the browser's resource and script permissions, that permits dynamic JavaScript
@@ -65,6 +66,7 @@ names such as `FileAttachment` and `width` are reserved.
 | `updateVariables(patch)`   | Merges injected variables and updates live evaluation. Clears stored input values for patched names.           |
 | `replaceVariables(values)` | Replaces the injected environment and rebuilds evaluation. Omitted names return to their authored definitions. |
 | `setInputs(values)`        | Replaces stored named input values and applies them to registered `viewof` controls.                           |
+| `setTheme(theme)`          | Restyles the notebook without evaluating it. `null` matches the page around it.                                |
 
 `inputs`, defaulting to `{}`, initializes the stored input mapping. Stored values
 apply when a control registers, including after variable replacement. Omitting a
@@ -80,7 +82,7 @@ until a representable write reconnects the control.
 
 Source, selection, and graph structure remain fixed for a mount. Variable
 replacement preserves the read-only graph in pending and settled snapshots.
-Dispose and mount again to change the notebook definition or display options.
+Dispose and mount again to change the notebook definition or other display options.
 
 ## Evaluation checkpoints
 
@@ -127,7 +129,7 @@ rendering and input callbacks continue.
 
 | Option           | Default and behavior                                                                                                                |
 | ---------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
-| `theme`          | Uses the source theme. Accepts a Notebook Kit theme or `{ light, dark }`.                                                           |
+| `theme`          | Uses the source theme. Accepts a Notebook Kit theme, `{ light, dark }`, or `null` to match the page around the notebook.            |
 | `showSource`     | `false`. Shows source panels for selected pinned cells.                                                                             |
 | `runtimeProfile` | Uses HTML metadata or `"notebook-kit"` for a `NotebookSpec`. Set it for a `NotebookSpec` that needs the classic Observable library. |
 | `attachments`    | `{}`. Maps names to `{ url, mimeType?, lastModified?, size? }` for `FileAttachment`.                                                |

@@ -46,7 +46,7 @@ notebook.variables["rows"] = [{"amount": 7}]
 Notebook(
     *cells,
     title="Untitled",
-    theme="air",
+    theme=None,
     variables=None,
     files=None,
     imports=None,
@@ -59,7 +59,7 @@ Notebook(
 | -------------------- | ----------------------------------------------------------------------------------------------------------- |
 | `*cells`             | `Cell` objects from the [cell helpers](cell-helpers.mdx) or direct `Cell` construction                      |
 | `title`              | Notebook Kit document title                                                                                 |
-| `theme`              | Theme name, or a light and dark pair                                                                        |
+| `theme`              | Theme name, or a light and dark pair. `None` matches the page around the notebook                           |
 | `variables`          | Python values by JavaScript name                                                                            |
 | `files`              | Attachment names mapped to URLs, paths, or [file records](file-attachments.mdx#accepted-files-values)       |
 | `imports`            | Notebooks by the specifier that a cell imports. See [Supply imported notebooks](#supply-imported-notebooks) |

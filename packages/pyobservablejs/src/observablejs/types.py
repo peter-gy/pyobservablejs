@@ -359,7 +359,7 @@ class NotebookState:
 
     variables: Mapping[str, object]
     files: Mapping[str, FileSnapshot]
-    theme: ThemeSnapshot
+    theme: ThemeSnapshot | None
 
 
 @dataclasses.dataclass(frozen=True)

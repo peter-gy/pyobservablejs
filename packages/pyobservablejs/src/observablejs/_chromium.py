@@ -138,7 +138,7 @@ class ChromiumEngine(EngineHost):
     async def _serve(self, page: Page, context: BrowserContext) -> None:
         while (message := await self._commands.get()) is not None:
             if message.get("operation") == "screenshot":
-                png = await page.screenshot(full_page=True, animations="disabled")
+                png = await page.locator("main").screenshot(animations="disabled")
                 self._deliver(
                     {
                         "type": "response",

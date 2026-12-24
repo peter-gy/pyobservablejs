@@ -1,1 +1,146 @@
-@import "./dom.css";
+.pyobservablejs {
+	font: inherit;
+	width: 100%;
+}
+
+.pyobservablejs-probe {
+	animation: pyobservablejs-appear 1ms;
+	position: absolute;
+	transition: color 1ms;
+}
+
+@keyframes pyobservablejs-appear {
+	from {
+		opacity: 1;
+	}
+}
+
+.pyobservablejs-notebook {
+	--monospace: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+	--monospace-font: 13px/1.5 var(--monospace);
+	--pyobservablejs-gap: 1rem;
+	box-sizing: border-box;
+	color: var(--theme-foreground);
+	container-type: inline-size;
+	display: flex;
+	flex-direction: column;
+	gap: var(--pyobservablejs-gap);
+	max-width: 100%;
+	overflow-wrap: break-word;
+}
+
+/* A notebook that names a theme brings its own page. */
+.pyobservablejs-notebook:not([data-theme="host"]) {
+	background: var(--theme-background);
+	border-radius: 8px;
+	padding: 1.25rem;
+}
+
+.pyobservablejs-cell {
+	max-width: 100%;
+	min-width: 0;
+}
+
+/* Cells that only define values keep their element, which `visibility` observes. */
+.pyobservablejs-cell:has(> .observablehq--cell:empty:only-child) {
+	margin-top: calc(-1 * var(--pyobservablejs-gap));
+}
+
+/* Wide output scrolls within its cell. The bleed keeps labels at a chart's edge whole. */
+.pyobservablejs-notebook .observablehq--cell {
+	margin: -0.5rem;
+	overflow-x: auto;
+	padding: 0.5rem;
+}
+
+.pyobservablejs-notebook .observablehq--cell:empty {
+	margin: 0;
+	padding: 0;
+}
+
+:where(.pyobservablejs-notebook .observablehq--cell) > :first-child,
+:where(.pyobservablejs-notebook .observablehq--cell > :is(div, span):first-child) > :first-child {
+	margin-top: 0;
+}
+
+:where(.pyobservablejs-notebook .observablehq--cell) > :last-child,
+:where(.pyobservablejs-notebook .observablehq--cell > :is(div, span):last-child) > :last-child {
+	margin-bottom: 0;
+}
+
+.pyobservablejs-notebook .observablehq--caret {
+	display: inline-block;
+}
+
+/* marimo styles bare `pre` and `code` elements inside its shadow roots. */
+.pyobservablejs-notebook :is(pre, code, kbd, samp, tt) {
+	font-family: var(--monospace);
+	line-height: 1.5;
+}
+
+:where(.pyobservablejs-notebook) pre {
+	margin: 1rem 0;
+	padding: 0.75rem 1rem;
+}
+
+/* A float moves a long first line below the language label. */
+:where(.pyobservablejs-notebook) pre[data-language]::before {
+	float: right;
+	height: auto;
+	line-height: inherit;
+	margin: 0 0 0 1rem;
+	position: static;
+}
+
+:where(.pyobservablejs-notebook) pre[data-language] > code:only-child {
+	display: flow-root;
+}
+
+.pyobservablejs-notebook .pyobservablejs-source {
+	font-size: 13px;
+	margin: 0.75rem 0 0;
+	max-height: 22rem;
+	overflow: auto;
+	tab-size: 2;
+}
+
+.pyobservablejs-notebook .observablehq--cell:empty + .pyobservablejs-source {
+	margin-top: 0;
+}
+
+.pyobservablejs-notebook .pyobservablejs-source:focus-visible {
+	outline: 2px solid var(--theme-foreground-focus);
+	outline-offset: -2px;
+}
+
+.pyobservablejs-notebook :is(.pyobservablejs-error, .observablehq--error) {
+	--pyobservablejs-error: light-dark(#c8102e, #ff8080);
+	background: color-mix(in srgb, var(--pyobservablejs-error) 8%, transparent);
+	border: 0;
+	border-left: 3px solid var(--pyobservablejs-error);
+	border-radius: 4px;
+	box-sizing: border-box;
+	color: var(--pyobservablejs-error);
+	font:
+		13px/1.5 ui-monospace,
+		SFMono-Regular,
+		Menlo,
+		Consolas,
+		monospace;
+	margin: 0;
+	max-height: 22rem;
+	overflow: auto;
+	padding: 0.5rem 0.75rem;
+	white-space: pre-wrap;
+}
+
+.pyobservablejs-notebook .observablehq--error .observablehq--inspect {
+	font: inherit;
+	padding: 0;
+	word-break: normal;
+	overflow-wrap: anywhere;
+}
+
+.pyobservablejs-notebook .plot-d6a7b5 [aria-label="tip"] {
+	color: var(--theme-foreground);
+}

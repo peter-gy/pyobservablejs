@@ -18,7 +18,7 @@ class _NotebookSession(anywidget.AnyWidget):
     _model_role = traitlets.Unicode("session").tag(sync=True)
     _source = traitlets.Unicode("").tag(sync=True)
     _spec = traitlets.Dict().tag(sync=True)
-    theme = traitlets.Any(default_value="air").tag(sync=True)
+    theme = traitlets.Any(default_value=None).tag(sync=True)
     _attachments = traitlets.Dict().tag(sync=True)
     _variables = traitlets.Dict().tag(sync=True)
     _variable_update = traitlets.Dict().tag(sync=True)

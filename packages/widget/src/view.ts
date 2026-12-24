@@ -1,13 +1,14 @@
 import { connectNotebookSources } from "./imports";
 import { isNumber } from "@pyobservablejs/runtime/values";
 import type { RenderProps } from "@anywidget/types";
-import { mountNotebook } from "@pyobservablejs/runtime";
+import { mountNotebook, showNotebookError } from "@pyobservablejs/runtime";
 import type { MountedNotebook, RuntimeValue, Variables } from "@pyobservablejs/runtime";
 import {
 	decodeVariables,
 	isRecord,
 	readNotebookOptions,
 	readNotebookSource,
+	readNotebookTheme,
 	readNotebookSessionRef,
 	readSelectedCellIndexes,
 	readWireValues,
@@ -20,7 +21,6 @@ import { connectRequests } from "./requests";
 import type { ReadySnapshot } from "./requests";
 import { isWritableSyncedViewValue, reviveSyncedValue, sameWireValue, toWireValue } from "@pyobservablejs/protocol";
 import type { WireValues } from "@pyobservablejs/protocol";
-import { showError } from "./errors";
 import type { DiagnosticContext, DiagnosticPublisher, DiagnosticScope } from "./errors";
 
 export function renderNotebookViewModel(props: RenderProps<WidgetModel>, diagnostics: DiagnosticPublisher): void {
@@ -42,7 +42,7 @@ export function renderNotebookViewModel(props: RenderProps<WidgetModel>, diagnos
 		diagnostics.flush();
 		publisher?.fail(cause);
 		current.abort();
-		showError(props.el, cause);
+		showNotebookError(props.el, cause, props.signal);
 	};
 	try {
 		publisher = new ReadbackPublisher(props.model, props.signal, {
@@ -208,6 +208,7 @@ async function mountView(
 		sharedValues = readWireValues(incoming);
 		mounted?.setInputs(decodeInputs(sharedValues));
 	}, "apply shared inputs");
+	const onTheme = guard(() => mounted?.setTheme(readNotebookTheme(model)), "apply theme", "rendering");
 	const clearInputs = (names: ReadonlyArray<string>) => {
 		const next = { ...sharedValues };
 		for (const name of names) {
@@ -239,6 +240,7 @@ async function mountView(
 	for (const event of SESSION_MODEL_CHANGE_EVENTS) {
 		model.on(event, onDefinitionChange);
 	}
+	model.on("change:theme", onTheme);
 	model.on("change:_view_values", onSharedInputs);
 	model.on("change:_variable_update", onVariables);
 	signal.addEventListener(
@@ -248,6 +250,7 @@ async function mountView(
 				for (const event of SESSION_MODEL_CHANGE_EVENTS) {
 					model.off(event, onDefinitionChange);
 				}
+				model.off("change:theme", onTheme);
 				model.off("change:_view_values", onSharedInputs);
 				model.off("change:_variable_update", onVariables);
 			} catch (error) {
