@@ -124,7 +124,9 @@ static library. `packages/pyobservablejs/native-archives.json` pins the archive
 and its generated bindings for each target by URL, byte size, and SHA-256
 digest. `native_build.py` checks the locked V8 version and features, downloads
 and verifies the files into `CARGO_HOME/pyobservablejs-v8`, and remaps build
-paths in the extension. Pixi's Rust tasks run Cargo through it:
+paths in the extension. The engine passes V8 the locale data of
+`deno_core_icudata`, whose version must match the ICU release inside V8. Pixi's
+Rust tasks run Cargo through `native_build.py`:
 
 ```sh
 pixi run python packages/pyobservablejs/native_build.py cargo test --workspace --locked --exclude pyobservablejs-engine-python
@@ -168,7 +170,7 @@ The Python workspace package runs `vp build`, writes the deployable widget to
 
 `wheels.yml` builds native wheels for Linux x86_64 and aarch64 in manylinux 2.28
 containers with the Rust release locked in `pixi.lock`, macOS arm64 and x86_64
-with a macOS 12 deployment target, and Windows x86_64. It verifies each
+with a macOS 13 deployment target, and Windows x86_64. It verifies each
 installed wheel on Python 3.11 and 3.14, the pure wheel in an isolated
 environment and in Pyodide, and a native wheel rebuilt from the sdist. CI and
 the publish workflow both call it.

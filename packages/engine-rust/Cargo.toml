@@ -12,6 +12,7 @@ include = ["/Cargo.toml", "/build.rs", "/src/**", "/bundle/*.js", "/tests/**"]
 [dependencies]
 base64.workspace = true
 deno_core.workspace = true
+deno_core_icudata.workspace = true
 deno_error.workspace = true
 deno_web.workspace = true
 deno_webidl.workspace = true

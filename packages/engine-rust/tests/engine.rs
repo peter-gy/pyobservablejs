@@ -128,3 +128,34 @@ fn streamed_webassembly_compiles_and_reports_invalid_responses() {
     );
     engine.close().unwrap();
 }
+
+#[test]
+fn intl_formats_and_sorts_with_locale_data() {
+    let engine = offline();
+    let opened = request(
+        &engine,
+        "1",
+        "open",
+        json!({
+            "source": notebook(
+                "const number = new Intl.NumberFormat('de-DE').format(1234567.5);
+                const month = new Intl.DateTimeFormat('hu-HU', {month: 'long', timeZone: 'UTC'}).format(new Date(0));
+                const letters = ['z', 'ő', 'o', 'p'].sort(new Intl.Collator('hu').compare).join('');
+                const result = [number, month, letters];"
+            ),
+            "options": {"selection": [0]},
+        }),
+    );
+    assert!(opened.get("result").is_some(), "{opened}");
+    let read = request(
+        &engine,
+        "2",
+        "read",
+        json!({"selector": {"name": "result"}, "options": {"format": "python"}}),
+    );
+    assert_eq!(
+        read["result"]["data"],
+        json!(["1.234.567,5", "január", "oőpz"])
+    );
+    engine.close().unwrap();
+}

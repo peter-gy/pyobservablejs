@@ -38,8 +38,8 @@ Issues = "https://github.com/peter-gy/pyobservablejs/issues"
 pyobservablejs = "observablejs.agent"
 
 [dependency-groups]
-dev = ["hatchling==1.31.0", "maturin>=1.15,<2", "watchfiles"]
-release = ["agent-plugins>=0.2", "hatchling==1.31.0"]
+dev = ["hatchling==1.33.0", "maturin>=1.15,<2", "watchfiles"]
+release = ["agent-plugins>=0.2", "hatchling==1.33.0"]
 
 [tool.maturin]
 manifest-path = "../engine-python/Cargo.toml"
