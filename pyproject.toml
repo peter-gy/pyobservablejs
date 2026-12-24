@@ -1,5 +1,6 @@
 [tool.uv]
 exclude-newer = "2 days"
+exclude-newer-package = { anywidget-bundle = false }
 
 [tool.uv.workspace]
 members = ["packages/pyobservablejs"]

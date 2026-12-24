@@ -12,19 +12,22 @@ resolution-markers = [
     "python_full_version == '3.14.*' and sys_platform == 'emscripten'",
     "python_full_version == '3.14.*' and sys_platform != 'emscripten' and sys_platform != 'win32'",
     "python_full_version >= '3.12' and python_full_version < '3.14' and sys_platform == 'win32'",
-    "python_full_version >= '3.11.5' and python_full_version < '3.12' and sys_platform == 'win32'",
-    "python_full_version < '3.11.5' and sys_platform == 'win32'",
     "python_full_version >= '3.12' and python_full_version < '3.14' and sys_platform == 'emscripten'",
-    "python_full_version >= '3.11.5' and python_full_version < '3.12' and sys_platform == 'emscripten'",
-    "python_full_version < '3.11.5' and sys_platform == 'emscripten'",
     "python_full_version >= '3.12' and python_full_version < '3.14' and sys_platform != 'emscripten' and sys_platform != 'win32'",
+    "python_full_version >= '3.11.5' and python_full_version < '3.12' and sys_platform == 'win32'",
+    "python_full_version >= '3.11.5' and python_full_version < '3.12' and sys_platform == 'emscripten'",
     "python_full_version >= '3.11.5' and python_full_version < '3.12' and sys_platform != 'emscripten' and sys_platform != 'win32'",
+    "python_full_version < '3.11.5' and sys_platform == 'win32'",
+    "python_full_version < '3.11.5' and sys_platform == 'emscripten'",
     "python_full_version < '3.11.5' and sys_platform != 'emscripten' and sys_platform != 'win32'",
 ]
 
 [options]
 exclude-newer = "0001-01-01T00:00:00Z" # This has no effect and is included for backwards compatibility when using relative exclude-newer values.
 exclude-newer-span = "P2D"
+
+[options.exclude-newer-package]
+anywidget-bundle = false
 
 [manifest]
 members = [
@@ -107,14 +110,14 @@ wheels = [
 
 [[package]]
 name = "anywidget-bundle"
-version = "0.1.1"
+version = "0.2.1"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "anywidget" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/1a/f5/91dc12039712a63a7937e9fcf79c200776781a42d1718dbcadb40f78e7eb/anywidget_bundle-0.1.1.tar.gz", hash = "sha256:186dbdf694da0429cc989cd51408fe43e896f73ef6f9665a183caf1924380df6", size = 7164, upload-time = "2026-09-15T16:27:26.781Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/b9/98/81e8d98b399e49442dca589f9bc2605087d81fcefd32892aad583f13f9d7/anywidget_bundle-0.2.1.tar.gz", hash = "sha256:b02895fe25009a7defd9a7edd3e3a70ee7e35171ba3e306a9b87dfab21b022ae", size = 8512, upload-time = "2026-12-23T22:22:41.162Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/3d/97/b061e70494f85a2f92becf3e820d4087c22cf8a77b5cad6626bf56292c97/anywidget_bundle-0.1.1-py3-none-any.whl", hash = "sha256:f2e46d31cc2c69e9d6abb9efe6bbd4884c901280bb0b1e75cdcb79f8941ca237", size = 8642, upload-time = "2026-09-15T16:27:25.675Z" },
+    { url = "https://files.pythonhosted.org/packages/97/c4/631729cb14b6a960898a23deafdeab9298eb9819f956fef91867f334b42a/anywidget_bundle-0.2.1-py3-none-any.whl", hash = "sha256:de3bf37a79a75a026d54eec61e7d8b28ed09bf08846793ebdcaf88154c40270a", size = 10048, upload-time = "2026-12-23T22:22:40.235Z" },
 ]
 
 [[package]]
@@ -1824,10 +1827,10 @@ version = "2.4.6"
 source = { registry = "https://pypi.org/simple" }
 resolution-markers = [
     "python_full_version >= '3.11.5' and python_full_version < '3.12' and sys_platform == 'win32'",
-    "python_full_version < '3.11.5' and sys_platform == 'win32'",
     "python_full_version >= '3.11.5' and python_full_version < '3.12' and sys_platform == 'emscripten'",
-    "python_full_version < '3.11.5' and sys_platform == 'emscripten'",
     "python_full_version >= '3.11.5' and python_full_version < '3.12' and sys_platform != 'emscripten' and sys_platform != 'win32'",
+    "python_full_version < '3.11.5' and sys_platform == 'win32'",
+    "python_full_version < '3.11.5' and sys_platform == 'emscripten'",
     "python_full_version < '3.11.5' and sys_platform != 'emscripten' and sys_platform != 'win32'",
 ]
 sdist = { url = "https://files.pythonhosted.org/packages/d0/ad/fed0499ce6a338d2a03ebae59cd15093910c8875328855781952abf6c2fe/numpy-2.4.6.tar.gz", hash = "sha256:f3a3570c4a2a16746ac2c31a7c7c7b0c186b95ce902e33db6f28094ed7387dda", size = 20735807, upload-time = "2026-05-18T23:37:14.07Z" }
@@ -2632,7 +2635,7 @@ release = [
 requires-dist = [
     { name = "agent-plugins", specifier = ">=0.2" },
     { name = "anywidget", specifier = ">=0.11.0" },
-    { name = "anywidget-bundle", specifier = ">=0.1.1" },
+    { name = "anywidget-bundle", specifier = ">=0.2.1" },
     { name = "playwright", marker = "extra == 'chromium'", specifier = ">=1.56" },
     { name = "traitlets", specifier = ">=5" },
 ]
@@ -3279,10 +3282,10 @@ resolution-markers = [
     "python_full_version == '3.14.*' and sys_platform == 'emscripten'",
     "python_full_version == '3.14.*' and sys_platform != 'emscripten' and sys_platform != 'win32'",
     "python_full_version >= '3.12' and python_full_version < '3.14' and sys_platform == 'win32'",
-    "python_full_version >= '3.11.5' and python_full_version < '3.12' and sys_platform == 'win32'",
     "python_full_version >= '3.12' and python_full_version < '3.14' and sys_platform == 'emscripten'",
-    "python_full_version >= '3.11.5' and python_full_version < '3.12' and sys_platform == 'emscripten'",
     "python_full_version >= '3.12' and python_full_version < '3.14' and sys_platform != 'emscripten' and sys_platform != 'win32'",
+    "python_full_version >= '3.11.5' and python_full_version < '3.12' and sys_platform == 'win32'",
+    "python_full_version >= '3.11.5' and python_full_version < '3.12' and sys_platform == 'emscripten'",
     "python_full_version >= '3.11.5' and python_full_version < '3.12' and sys_platform != 'emscripten' and sys_platform != 'win32'",
 ]
 sdist = { url = "https://files.pythonhosted.org/packages/57/81/cca525e61310a48ce0e1e52e91e6decd9dbdf3c2c349ff650a97fb401378/soupsieve-4.1.6.tar.gz", hash = "sha256:7bf8e1f92ffd3fffa5ed6e6bea5522ffebb7ea54e1d50e53552f3f5973bd6290", size = 206795, upload-time = "2026-12-19T16:47:36.533Z" }
