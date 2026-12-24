@@ -215,8 +215,10 @@ An async application can await reads instead:
 
 ```python
 frame = await notebook.data.aio["sales"].to_polars()
-raw = await notebook.files.aio["sales.csv"].read_bytes()
 ```
+
+`notebook.files.aio[name]` reads [attachments](../reference/data-access.mdx#files)
+the same way.
 
 `view.data` reads the values of a displayed view, including its current inputs.
 See [Inspect notebooks](connect/inspect-notebooks.mdx).

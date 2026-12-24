@@ -7,9 +7,10 @@ import {
 	registerAttachments,
 	SQLiteDatabaseClient,
 } from "../src/attachments";
-import { createRuntime, createRuntimeCleanup, type NotebookOptions } from "../src/environment";
+import { createRuntime, createRuntimeCleanup } from "../src/environment";
+import type { NotebookOptions } from "../src/environment";
 import { isCallable, isObjectValue } from "../src/value-kind";
-import { stubDuckDBClient } from "./testing";
+import { deferred, stubDuckDBClient } from "./testing";
 
 const baseOptions: NotebookOptions = {
 	attachments: {},
@@ -30,12 +31,12 @@ test("shares concurrent DuckDB blob URL creation", async () => {
 	Object.defineProperty(URL, "createObjectURL", { configurable: true, value: createObjectURL });
 	Object.defineProperty(URL, "revokeObjectURL", { configurable: true, value: revokeObjectURL });
 	const registry = registerAttachments({});
-	let resolveBlob: (blob: Blob) => void = () => {};
+	const pendingBlob = deferred<Blob>();
 	const file = {
 		name: "data.csv",
 		href: "https://static.example/data.csv",
 		url: vi.fn(async () => "https://static.example/data.csv"),
-		blob: vi.fn(() => new Promise<Blob>((resolve) => (resolveBlob = resolve))),
+		blob: vi.fn(() => pendingBlob.promise),
 	};
 	const DuckDBClient = createDuckDBIdentityClient();
 
@@ -45,7 +46,7 @@ test("shares concurrent DuckDB blob URL creation", async () => {
 		const second = sources.data.url();
 		expect(file.blob).toHaveBeenCalledOnce();
 
-		resolveBlob(new Blob(["x"], { type: "text/csv" }));
+		pendingBlob.resolve(new Blob(["x"], { type: "text/csv" }));
 		await expect(Promise.all([first, second])).resolves.toEqual(["blob:first", "blob:first"]);
 		expect(createObjectURL).toHaveBeenCalledOnce();
 	} finally {
@@ -65,7 +66,7 @@ describe("runtime attachments", () => {
 		const revokeObjectURL = vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => {});
 		const terminate = vi.fn(async () => {});
 		const DuckDBClient = {
-			from: vi.fn(async (files: { name: string; href: string }[]) => ({ files, terminate })),
+			from: vi.fn(async (files: Array<{ name: string; href: string }>) => ({ files, terminate })),
 		};
 		const first = registerAttachments({ "sales.csv": { url: "data:text/csv,a%0A1" } });
 		const second = registerAttachments({ "other.csv": { url: "data:text/csv,b%0A22" } });
@@ -199,7 +200,9 @@ describe("runtime attachments", () => {
 					? createFileAttachment("", registry)
 					: runtime.runtime.fileAttachments((name: string) => ({ name, url }));
 			const client = await FileAttachment("chinook.db").sqlite();
-			if (!(client instanceof SQLiteDatabaseClient)) throw new TypeError("Attachments must open the notebook client");
+			if (!(client instanceof SQLiteDatabaseClient)) {
+				throw new TypeError("Attachments must open the notebook client");
+			}
 			await expect(client.queryRow("SELECT 7 AS amount")).resolves.toEqual({ amount: 7 });
 			expect(opened).toHaveBeenCalledExactlyOnceWith(new Uint8Array([1, 2]));
 		} finally {
@@ -210,8 +213,12 @@ describe("runtime attachments", () => {
 	test("exposes native SQLite schema records and renderable descriptions", async () => {
 		const db: ConstructorParameters<typeof SQLiteDatabaseClient>[0] = {
 			exec: vi.fn((query: string) => {
-				if (query.includes("pragma_table_list")) return [{ columns: ["schema", "name"], values: [[null, "tracks"]] }];
-				if (query.includes("sqlite_master")) return [{ columns: ["name"], values: [["tracks"]] }];
+				if (query.includes("pragma_table_list")) {
+					return [{ columns: ["schema", "name"], values: [[null, "tracks"]] }];
+				}
+				if (query.includes("sqlite_master")) {
+					return [{ columns: ["name"], values: [["tracks"]] }];
+				}
 				return [{ columns: ["name", "type", "notnull"], values: [["TrackId", "INTEGER", 1]] }];
 			}),
 		};
@@ -316,12 +323,12 @@ describe("runtime attachments", () => {
 		Object.defineProperty(URL, "createObjectURL", { configurable: true, value: createObjectURL });
 		Object.defineProperty(URL, "revokeObjectURL", { configurable: true, value: revokeObjectURL });
 		const registry = registerAttachments({});
-		let resolveBlob: (value: Blob) => void = () => {};
+		const pendingBlob = deferred<Blob>();
 		const file = {
 			name: "stores@1.csv",
 			href: "https://static.example/stores.csv",
 			url: vi.fn(async () => "https://static.example/stores.csv"),
-			blob: vi.fn(() => new Promise<Blob>((resolve) => (resolveBlob = resolve))),
+			blob: vi.fn(() => pendingBlob.promise),
 		};
 		const DuckDBClient = createDuckDBIdentityClient();
 		const wrappedDuckDBClient = createDuckDBClient(DuckDBClient, registry);
@@ -330,7 +337,7 @@ describe("runtime attachments", () => {
 			const sources = wrappedDuckDBClient.of({ stores: file });
 			const url = sources.stores.url();
 			registry.cleanup();
-			resolveBlob(new Blob(["x"], { type: "text/csv" }));
+			pendingBlob.resolve(new Blob(["x"], { type: "text/csv" }));
 
 			await expect(url).resolves.toBe("https://static.example/stores.csv");
 			expect(createObjectURL).not.toHaveBeenCalled();
@@ -389,7 +396,9 @@ describe("runtime attachments", () => {
 		};
 		const DuckDBClient = {
 			of: vi.fn((sources: RuntimeValue) => {
-				if (!isRuntimeRecord(sources)) throw new TypeError("DuckDB sources must be a named record");
+				if (!isRuntimeRecord(sources)) {
+					throw new TypeError("DuckDB sources must be a named record");
+				}
 				return sources;
 			}),
 		};
@@ -400,7 +409,9 @@ describe("runtime attachments", () => {
 			const named = requireUrlSource(sources.named);
 			const papers = requireUrlSource(sources.papers);
 			const custom = sources.custom;
-			if (!isRuntimeRecord(custom)) throw new TypeError("Custom DuckDB source must be a record");
+			if (!isRuntimeRecord(custom)) {
+				throw new TypeError("Custom DuckDB source must be a record");
+			}
 
 			await expect(named.url()).resolves.toBe("blob:imported-data");
 			await expect(papers.url()).resolves.toBe("blob:imported-data");
@@ -429,7 +440,9 @@ function isRuntimeRecord(value: RuntimeValue): value is Record<string, RuntimeVa
 }
 
 function requireUrlSource(value: RuntimeValue | undefined): UrlSource {
-	if (value !== undefined && isUrlSource(value)) return value;
+	if (value !== undefined && isUrlSource(value)) {
+		return value;
+	}
 	throw new TypeError("DuckDB source must provide url()");
 }
 

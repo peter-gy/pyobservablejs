@@ -10,6 +10,7 @@ import traitlets
 from ._controller import NotebookController
 from ._imports import ImportChannel
 from ._model import NotebookModel
+from ._variables import same_wire_value
 
 
 class _NotebookSession(anywidget.AnyWidget):
@@ -43,12 +44,20 @@ class _NotebookSession(anywidget.AnyWidget):
         changed = {
             name: getattr(self._controller, name)
             for name in self._names
-            if getattr(self, name) != getattr(self._controller, name)
+            if not same_wire_value(getattr(self, name), getattr(self._controller, name))
         }
-        if changed:
-            with self.hold_sync():
-                for name, value in changed.items():
-                    self.set_trait(name, value)
+        if not changed:
+            return
+        # Traitlets sends no update for a change that Python calls equal, such as
+        # 1 to True. JavaScript tells these values apart.
+        unnoticed = [
+            name for name, value in changed.items() if getattr(self, name) == value
+        ]
+        with self.hold_sync():
+            for name, value in changed.items():
+                self.set_trait(name, value)
+        if unnoticed:
+            self.send_state(unnoticed)
 
     def _inputs(self, change: Any) -> None:
         if not self._closed:

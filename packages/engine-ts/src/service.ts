@@ -1,13 +1,7 @@
 import { source, options, variables, resolvedSource } from "./request";
 import { isNumber, isString } from "@pyobservablejs/runtime/values";
-import {
-	inspectNotebook,
-	createDiagnostic,
-	DiagnosticError,
-	type EvaluatedNotebook,
-	type Diagnostic,
-	type EvaluateOptions,
-} from "@pyobservablejs/runtime/headless";
+import { inspectNotebook, createDiagnostic, DiagnosticError } from "@pyobservablejs/runtime/headless";
+import type { EvaluatedNotebook, Diagnostic, EvaluateOptions } from "@pyobservablejs/runtime/headless";
 import {
 	revivePythonValue,
 	readSelector,
@@ -16,11 +10,11 @@ import {
 	describeResponse,
 	encodeCellResult,
 	createWireBudget,
-	type WireValues,
 } from "@pyobservablejs/protocol";
+import type { WireValues } from "@pyobservablejs/protocol";
 import type { WireRecord } from "@pyobservablejs/protocol";
 type Message = WireRecord;
-type Send = <Message extends object>(message: Message, buffers?: readonly DataView[]) => void;
+type Send = <Message extends object>(message: Message, buffers?: ReadonlyArray<DataView>) => void;
 type CreateNotebook = (
 	source: Parameters<typeof inspectNotebook>[0],
 	options: EvaluateOptions,
@@ -33,7 +27,7 @@ export function createService(send: Send, createNotebook: CreateNotebook) {
 	let generation = 0;
 	let revision = 0;
 	let sourceId = 0;
-	const backgroundErrors: Diagnostic[] = [];
+	const backgroundErrors: Array<Diagnostic> = [];
 	const pending = new Map<string, AbortController>();
 	const sources = new Map<string, { resolve(value: ResolvedSource): void; reject(cause: Error): void }>();
 
@@ -65,7 +59,9 @@ export function createService(send: Send, createNotebook: CreateNotebook) {
 	}
 
 	function snapshot(includeInspection = false) {
-		if (!notebook) throw new Error("Engine has no notebook");
+		if (!notebook) {
+			throw new Error("Engine has no notebook");
+		}
 		const native = notebook.state;
 		const budget = createWireBudget();
 		const serialized = Object.fromEntries(
@@ -104,18 +100,24 @@ export function createService(send: Send, createNotebook: CreateNotebook) {
 	}
 
 	async function execute(message: Message, controller: AbortController): Promise<void> {
-		if (!isString(message.id)) throw new TypeError("Request id must be a string");
+		if (!isString(message.id)) {
+			throw new TypeError("Request id must be a string");
+		}
 		const id = message.id;
-		if (!isString(message.operation)) throw new TypeError("Request operation must be a string");
+		if (!isString(message.operation)) {
+			throw new TypeError("Request operation must be a string");
+		}
 		const operation = message.operation;
 		const phase: Diagnostic["phase"] = "transport";
 		try {
 			let result: unknown;
-			let buffers: DataView[] = [];
+			let buffers: Array<DataView> = [];
 			if (operation === "inspect") {
 				result = inspectNotebook(source(message.source), options(message.options));
 			} else if (operation === "open") {
-				if (notebook) throw new Error("Engine already has a notebook");
+				if (notebook) {
+					throw new Error("Engine already has a notebook");
+				}
 				const settings = options(message.options);
 				notebook = createNotebook(source(message.source), {
 					...settings,
@@ -125,7 +127,9 @@ export function createService(send: Send, createNotebook: CreateNotebook) {
 				generation++;
 				result = snapshot(true);
 			} else {
-				if (!notebook) throw new Error("Engine has no notebook");
+				if (!notebook) {
+					throw new Error("Engine has no notebook");
+				}
 				switch (operation) {
 					case "update":
 						notebook.updateVariables(decodeVariables(variables(message.variables)));
@@ -137,9 +141,13 @@ export function createService(send: Send, createNotebook: CreateNotebook) {
 						result = snapshot();
 						break;
 					case "ready":
-						if (backgroundErrors.length) throw new DiagnosticError(backgroundErrors);
+						if (backgroundErrors.length) {
+							throw new DiagnosticError(backgroundErrors);
+						}
 						await notebook.ready({ signal: controller.signal });
-						if (backgroundErrors.length) throw new DiagnosticError(backgroundErrors);
+						if (backgroundErrors.length) {
+							throw new DiagnosticError(backgroundErrors);
+						}
 						result = snapshot();
 						break;
 
@@ -159,8 +167,10 @@ export function createService(send: Send, createNotebook: CreateNotebook) {
 							: controller.signal;
 						try {
 							await notebook.discover({ signal });
-						} catch (cause) {
-							if (!signal.aborted || controller.signal.aborted) throw cause;
+						} catch (error) {
+							if (!signal.aborted || controller.signal.aborted) {
+								throw error;
+							}
 						}
 						result = snapshot();
 						break;
@@ -179,9 +189,11 @@ export function createService(send: Send, createNotebook: CreateNotebook) {
 						throw new Error(`Unknown engine operation: ${operation}`);
 				}
 			}
-			if (!controller.signal.aborted) send({ type: "response", id, result }, buffers);
-		} catch (cause) {
-			const failure = controller.signal.reason instanceof DiagnosticError ? controller.signal.reason : cause;
+			if (!controller.signal.aborted) {
+				send({ type: "response", id, result }, buffers);
+			}
+		} catch (error) {
+			const failure = controller.signal.reason instanceof DiagnosticError ? controller.signal.reason : error;
 			const diagnostics =
 				failure instanceof DiagnosticError
 					? failure.diagnostics
@@ -193,8 +205,9 @@ export function createService(send: Send, createNotebook: CreateNotebook) {
 								operation,
 							}),
 						];
-			if (!controller.signal.aborted || controller.signal.reason instanceof DiagnosticError)
+			if (!controller.signal.aborted || controller.signal.reason instanceof DiagnosticError) {
 				send({ type: "response", id, error: diagnostics, snapshot: notebook ? snapshot() : undefined });
+			}
 		} finally {
 			pending.delete(id);
 		}
@@ -207,7 +220,9 @@ export function createService(send: Send, createNotebook: CreateNotebook) {
 			component: "packages/engine-ts/src/service.ts",
 			operation,
 		});
-		if (backgroundErrors.length < 32) backgroundErrors.push(diagnostic);
+		if (backgroundErrors.length < 32) {
+			backgroundErrors.push(diagnostic);
+		}
 	};
 	const unhandled = (event: PromiseRejectionEvent) => {
 		event.preventDefault();
@@ -217,27 +232,35 @@ export function createService(send: Send, createNotebook: CreateNotebook) {
 		// The embedded host stops its event loop on an unhandled error event.
 		event.preventDefault();
 		// Browser scheduling notifications have no thrown value and are not notebook failures.
-		if (event.error == null) return;
+		if (event.error === null || event.error === undefined) {
+			return;
+		}
 		reportUnhandled(event.error ?? new Error(event.message), "unhandled exception");
 	};
 	globalThis.addEventListener("error", uncaught);
 	globalThis.addEventListener("unhandledrejection", unhandled);
 
 	const receive = (message: Message) => {
-		if (!isString(message.id)) throw new TypeError("Request id must be a string");
+		if (!isString(message.id)) {
+			throw new TypeError("Request id must be a string");
+		}
 		const id = message.id;
 		if (message.type === "source") {
 			const pendingSource = sources.get(id);
-			if (isString(message.error)) pendingSource?.reject(new Error(message.error));
-			else pendingSource?.resolve(resolvedSource(message.result));
+			if (isString(message.error)) {
+				pendingSource?.reject(new Error(message.error));
+			} else {
+				pendingSource?.resolve(resolvedSource(message.result));
+			}
 			return;
 		}
 		if (message.type === "cancel") {
 			pending.get(id)?.abort();
 			return;
 		}
-		if (message.type !== "request" || !isString(message.id) || pending.has(id))
+		if (message.type !== "request" || !isString(message.id) || pending.has(id)) {
 			throw new Error("Invalid engine request envelope");
+		}
 		const controller = new AbortController();
 		pending.set(id, controller);
 		void execute(message, controller);
@@ -246,9 +269,13 @@ export function createService(send: Send, createNotebook: CreateNotebook) {
 	const close = () => {
 		globalThis.removeEventListener("unhandledrejection", unhandled);
 		globalThis.removeEventListener("error", uncaught);
-		for (const controller of pending.values()) controller.abort();
+		for (const controller of pending.values()) {
+			controller.abort();
+		}
 		notebook?.dispose();
-		for (const source of sources.values()) source.reject(new Error("Engine closed"));
+		for (const source of sources.values()) {
+			source.reject(new Error("Engine closed"));
+		}
 	};
 	return { receive, close };
 }

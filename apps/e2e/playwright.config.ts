@@ -25,7 +25,7 @@ export default defineConfig({
 			url: "http://127.0.0.1:27347",
 			reuseExistingServer: false,
 			timeout: 60_000,
-			gracefulShutdown: { signal: "SIGTERM", timeout: 5_000 },
+			gracefulShutdown: { signal: "SIGTERM", timeout: 5000 },
 		},
 		{
 			command: "vp exec -F @pyobservablejs/e2e vp dev --config standalone/vite.config.ts",
@@ -33,7 +33,7 @@ export default defineConfig({
 			url: "http://127.0.0.1:27346",
 			reuseExistingServer: false,
 			timeout: 60_000,
-			gracefulShutdown: { signal: "SIGTERM", timeout: 5_000 },
+			gracefulShutdown: { signal: "SIGTERM", timeout: 5000 },
 		},
 		{
 			command: "uv run --no-sync --package pyobservablejs python apps/e2e/serve_jupyter.py",
@@ -50,7 +50,7 @@ export default defineConfig({
 			url: "http://127.0.0.1:27344",
 			reuseExistingServer: false,
 			timeout: 60_000,
-			gracefulShutdown: { signal: "SIGTERM", timeout: 5_000 },
+			gracefulShutdown: { signal: "SIGTERM", timeout: 5000 },
 		},
 	],
 });

@@ -23,8 +23,12 @@ export class EngineHeaders {
 	readonly #values = new Map<string, string>();
 
 	constructor(init: HeaderInput | null = null) {
-		if (init === null) return;
-		for (const [name, value] of isHeaderPairs(init) ? init : Object.entries(init)) this.append(name, value);
+		if (init === null) {
+			return;
+		}
+		for (const [name, value] of isHeaderPairs(init) ? init : Object.entries(init)) {
+			this.append(name, value);
+		}
 	}
 
 	append(name: string, value: string): void {
@@ -50,7 +54,9 @@ export class EngineHeaders {
 	}
 
 	forEach(callback: (value: string, name: string, headers: EngineHeaders) => void): void {
-		for (const [name, value] of this) callback(value, name, this);
+		for (const [name, value] of this) {
+			callback(value, name, this);
+		}
 	}
 
 	*entries(): IterableIterator<[string, string]> {
@@ -58,11 +64,15 @@ export class EngineHeaders {
 	}
 
 	*keys(): IterableIterator<string> {
-		for (const [name] of this.entries()) yield name;
+		for (const [name] of this.entries()) {
+			yield name;
+		}
 	}
 
 	*values(): IterableIterator<string> {
-		for (const [, value] of this.entries()) yield value;
+		for (const [, value] of this.entries()) {
+			yield value;
+		}
 	}
 
 	[Symbol.iterator](): IterableIterator<[string, string]> {
@@ -71,11 +81,13 @@ export class EngineHeaders {
 }
 
 async function collect(stream: ReadableStream<Uint8Array>): Promise<Uint8Array> {
-	const chunks: Uint8Array[] = [];
+	const chunks: Array<Uint8Array> = [];
 	const reader = stream.getReader();
 	const read = (): Promise<void> =>
 		reader.read().then((chunk) => {
-			if (chunk.done) return;
+			if (chunk.done) {
+				return;
+			}
 			chunks.push(chunk.value);
 			return read();
 		});
@@ -92,7 +104,9 @@ async function collect(stream: ReadableStream<Uint8Array>): Promise<Uint8Array> 
 /** Normalize a body and set the content type its representation implies. */
 async function encodeBody(body: BodyInput, headers: EngineHeaders): Promise<Uint8Array> {
 	const implied = (type: string) => {
-		if (type && !headers.has("content-type")) headers.set("content-type", type);
+		if (type && !headers.has("content-type")) {
+			headers.set("content-type", type);
+		}
 	};
 	if (isString(body)) {
 		implied("text/plain;charset=UTF-8");
@@ -106,7 +120,9 @@ async function encodeBody(body: BodyInput, headers: EngineHeaders): Promise<Uint
 		implied(body.type);
 		return new Uint8Array(await body.arrayBuffer());
 	}
-	if (body instanceof ReadableStream) return collect(body);
+	if (body instanceof ReadableStream) {
+		return collect(body);
+	}
 	return bytesOf(body).slice();
 }
 
@@ -124,7 +140,9 @@ class Body {
 		} else if (isString(body) || body instanceof ArrayBuffer || ArrayBuffer.isView(body)) {
 			this.#source = isString(body) ? encoder.encode(body) : bytesOf(body);
 			this.#pending = null;
-			if (isString(body) && !headers.has("content-type")) headers.set("content-type", "text/plain;charset=UTF-8");
+			if (isString(body) && !headers.has("content-type")) {
+				headers.set("content-type", "text/plain;charset=UTF-8");
+			}
 		} else {
 			this.#source = null;
 			this.#pending = encodeBody(body, headers);
@@ -146,11 +164,15 @@ class Body {
 				},
 			});
 		}
-		if (this.#source === null || this.#source instanceof ReadableStream) return this.#source;
+		if (this.#source === null || this.#source instanceof ReadableStream) {
+			return this.#source;
+		}
 		const bytes = this.#source;
 		this.#source = new ReadableStream({
 			start(controller) {
-				if (bytes.byteLength) controller.enqueue(bytes);
+				if (bytes.byteLength) {
+					controller.enqueue(bytes);
+				}
 				controller.close();
 			},
 		});
@@ -159,10 +181,16 @@ class Body {
 
 	/** Read the whole body once. */
 	async bytes(): Promise<Uint8Array> {
-		if (this.#used) throw new TypeError("Body has already been consumed");
+		if (this.#used) {
+			throw new TypeError("Body has already been consumed");
+		}
 		this.#used = true;
-		if (this.#pending !== null) return this.#pending;
-		if (this.#source === null) return new Uint8Array();
+		if (this.#pending !== null) {
+			return this.#pending;
+		}
+		if (this.#source === null) {
+			return new Uint8Array();
+		}
 		return this.#source instanceof ReadableStream ? collect(this.#source) : this.#source;
 	}
 
@@ -184,10 +212,14 @@ class Body {
 
 	/** Detach a copy of the unread body for `clone()`. */
 	protected cloneBody(): StoredBody {
-		if (this.#used) throw new TypeError("Body has already been consumed");
+		if (this.#used) {
+			throw new TypeError("Body has already been consumed");
+		}
 		// Reading `body` turns an encoding that is still pending into a stream.
 		const source = this.#pending === null ? this.#source : this.body;
-		if (!(source instanceof ReadableStream)) return source;
+		if (!(source instanceof ReadableStream)) {
+			return source;
+		}
 		const [left, right] = source.tee();
 		this.#source = left;
 		return right;
@@ -255,7 +287,9 @@ export class EngineResponse extends Body {
 
 	static json(data: ReturnType<typeof JSON.parse>, init: ResponseOptions = {}): EngineResponse {
 		const headers = new EngineHeaders(init.headers ?? null);
-		if (!headers.has("content-type")) headers.set("content-type", "application/json");
+		if (!headers.has("content-type")) {
+			headers.set("content-type", "application/json");
+		}
 		return new EngineResponse(JSON.stringify(data), { ...init, headers });
 	}
 
@@ -267,9 +301,10 @@ export class EngineResponse extends Body {
 }
 
 function hostResponse(result: HostResponse, requested: string): EngineResponse {
-	const headers: [string, string][] = [];
-	for (let index = 0; index + 1 < result.headers.length; index += 2)
-		headers.push([result.headers[index]!, result.headers[index + 1]!]);
+	const headers: Array<[string, string]> = [];
+	for (let index = 0; index + 1 < result.headers.length; index += 2) {
+		headers.push([result.headers[index], result.headers[index + 1]]);
+	}
 	const response = new EngineResponse(result.body, {
 		status: result.status,
 		statusText: result.statusText,
@@ -288,7 +323,9 @@ export function createFetch(host: Pick<EngineHost, "fetch" | "blob">) {
 		signal.throwIfAborted();
 		if (request.url.startsWith("blob:")) {
 			const blob = host.blob(request.url);
-			if (blob === null) throw new TypeError(`Blob URL is unavailable: ${request.url}`);
+			if (blob === null) {
+				throw new TypeError(`Blob URL is unavailable: ${request.url}`);
+			}
 			const response = new EngineResponse(blob, { headers: [["content-type", blob.type]] });
 			response.url = request.url;
 			return response;

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import dataclasses
 import weakref
 from collections.abc import Iterable, Mapping
 from typing import Any, Literal, Protocol
@@ -23,6 +24,16 @@ _MISSING_VARIABLE = object()
 
 class Closable(Protocol):
     def close(self) -> None: ...
+
+
+@dataclasses.dataclass(frozen=True)
+class VariableRevision:
+    """The variables after one change, published to other threads as a unit."""
+
+    sequence: int
+    kind: Literal["set", "replace"]
+    variables: Mapping[str, Any]
+    changes: Mapping[str, Any]
 
 
 class NotebookController(traitlets.HasTraits):
@@ -53,7 +64,7 @@ class NotebookController(traitlets.HasTraits):
         self._variable_values, variable_wire = self._prepare_variables(variables)
         self._resources: weakref.WeakSet[Closable] = weakref.WeakSet()
         self._notebook_closed = False
-        self._variable_update_seq = 0
+        self.revision = VariableRevision(0, "replace", variable_wire, variable_wire)
         spec = dict(model.spec)
         if not model.source:
             spec["theme"] = model.theme
@@ -167,13 +178,14 @@ class NotebookController(traitlets.HasTraits):
         update: Mapping[str, Any],
         python_names: Iterable[str],
     ) -> None:
-        self._variable_update_seq += 1
+        sequence = self.revision.sequence + 1
+        self.revision = VariableRevision(sequence, kind, variables, update)
         with self.hold_trait_notifications():
             self._clear_view_values(python_names)
             self.set_trait("_variables", variables)
             self.set_trait(
                 "_variable_update",
-                {"seq": self._variable_update_seq, "kind": kind, "values": update},
+                {"seq": sequence, "kind": kind, "values": update},
             )
 
     def _clear_view_values(self, names: Iterable[str]) -> None:

@@ -1,4 +1,5 @@
 import { isBigInt, isBoolean, isNumber, isObjectValue, isString } from "./value-kind";
+import { ownProperty, prototypeOf, runtimeValue } from "./values";
 import type { RuntimeValue } from "./values";
 
 export type DiagnosticOrigin = "notebook" | "runtime" | "widget" | "engine";
@@ -19,12 +20,14 @@ export type DiagnosticContext = Omit<Diagnostic, keyof ErrorDetail>;
 
 export class DiagnosticError extends Error {
 	readonly diagnostic: Diagnostic;
-	readonly diagnostics: readonly Diagnostic[];
+	readonly diagnostics: ReadonlyArray<Diagnostic>;
 	readonly cause?: RuntimeValue;
-	constructor(diagnostic: Diagnostic | readonly Diagnostic[], cause?: RuntimeValue) {
+	constructor(diagnostic: Diagnostic | ReadonlyArray<Diagnostic>, cause?: RuntimeValue) {
 		const diagnostics = "message" in diagnostic ? [diagnostic] : diagnostic;
 		const first = diagnostics[0];
-		if (!first) throw new TypeError("DiagnosticError requires a diagnostic");
+		if (!first) {
+			throw new TypeError("DiagnosticError requires a diagnostic");
+		}
 		super(first.message);
 		this.name = "DiagnosticError";
 		this.diagnostic = first;
@@ -38,8 +41,12 @@ export function errorDetails<Cause>(cause: Cause): ErrorDetail {
 	if (existing) {
 		const { name, message, stack, cause: nested } = existing;
 		const details: MutableErrorDetail = { name, message };
-		if (stack !== undefined) details.stack = stack;
-		if (nested !== undefined) details.cause = nested;
+		if (stack !== undefined) {
+			details.stack = stack;
+		}
+		if (nested !== undefined) {
+			details.cause = nested;
+		}
 		return Object.freeze(details);
 	}
 	return detail(cause, new WeakSet(), 0);
@@ -47,9 +54,13 @@ export function errorDetails<Cause>(cause: Cause): ErrorDetail {
 
 export function createDiagnostic<Cause>(cause: Cause, context: DiagnosticContext): Diagnostic {
 	const existing = diagnosticOf(cause);
-	if (existing) return existing;
+	if (existing) {
+		return existing;
+	}
 	const diagnostic = { ...errorDetails(cause), ...context };
-	if (context.cell) diagnostic.cell = Object.freeze({ ...context.cell, source: clip(context.cell.source, 32768) });
+	if (context.cell) {
+		diagnostic.cell = Object.freeze({ ...context.cell, source: clip(context.cell.source, 32_768) });
+	}
 	return Object.freeze(diagnostic);
 }
 
@@ -61,8 +72,12 @@ export function failedInput<Cause>(cause: Cause): string | undefined {
 
 function diagnosticOf<Value>(value: Value): Diagnostic | undefined {
 	try {
-		if (value instanceof DiagnosticError) return value.diagnostic;
-	} catch {}
+		if (value instanceof DiagnosticError) {
+			return value.diagnostic;
+		}
+	} catch {
+		// A revoked proxy has no class.
+	}
 	return undefined;
 }
 
@@ -74,45 +89,56 @@ function detail<Value>(value: Value, seen: WeakSet<object>, depth: number): Erro
 		message: isString(rawMessage) ? clip(rawMessage, 8192) : thrownMessage(value),
 	};
 	const stack = property(value, "stack");
-	if (isString(stack)) error.stack = clip(stack, 16384);
+	if (isString(stack)) {
+		error.stack = clip(stack, 16_384);
+	}
 	if (isObjectValue(value) && !seen.has(value) && depth < 5) {
 		seen.add(value);
 		const cause = property(value, "cause");
-		if (cause !== undefined && (!isObjectValue(cause) || !seen.has(cause)))
+		if (cause !== undefined && (!isObjectValue(cause) || !seen.has(cause))) {
 			error.cause = detail(cause, seen, depth + 1);
+		}
 	}
 	return Object.freeze(error);
 }
 
-function property<Value>(
-	value: Value,
-	key: string,
-): object | string | number | boolean | bigint | symbol | null | undefined {
+function property<Value>(value: Value, key: string): RuntimeValue {
 	try {
 		let current: object | null = isObjectValue(value) ? value : null;
 		for (let depth = 0; current && depth < 10; depth++) {
-			const descriptor = Object.getOwnPropertyDescriptor(current, key);
+			const descriptor = ownProperty(current, key);
 			if (descriptor) {
-				if ("value" in descriptor) return descriptor.value;
+				if ("value" in descriptor) {
+					return descriptor.value;
+				}
 				if (
 					key === "stack" &&
 					value instanceof Error &&
 					descriptor.get &&
 					Function.prototype.toString.call(descriptor.get).includes("[native code]")
-				)
-					return descriptor.get.call(value);
+				) {
+					return runtimeValue(descriptor.get.call(value));
+				}
 				return undefined;
 			}
-			current = Object.getPrototypeOf(current);
+			current = prototypeOf(current);
 		}
-	} catch {}
+	} catch {
+		// Hostile values can throw from any reflection.
+	}
 	return undefined;
 }
 
 function thrownMessage<Value>(value: Value): string {
-	if (isString(value)) return clip(value, 8192);
-	if (value === null || value === undefined || isNumber(value) || isBoolean(value)) return String(value);
-	if (isBigInt(value) && value > -(1n << 256n) && value < 1n << 256n) return String(value);
+	if (isString(value)) {
+		return clip(value, 8192);
+	}
+	if (value === null || value === undefined || isNumber(value) || isBoolean(value)) {
+		return String(value);
+	}
+	if (isBigInt(value) && value > -(1n << 256n) && value < 1n << 256n) {
+		return String(value);
+	}
 	return "A non-Error value was thrown";
 }
 
@@ -123,18 +149,18 @@ function clip(value: string, limit: number): string {
 export class DiagnosticCollector {
 	#cells = new Map<number, Map<string, Diagnostic>>();
 	#global = new Map<string, Diagnostic>();
-	#snapshot: readonly Diagnostic[] = Object.freeze([]);
+	#snapshot: ReadonlyArray<Diagnostic> = Object.freeze([]);
 	#dirty = false;
 	#scheduled = false;
 	#closed = false;
 	#listeners = new Set<() => void>();
 	#callbackFailed = false;
-	constructor(private readonly onDiagnostics?: (errors: readonly Diagnostic[]) => void) {}
-	get errors(): readonly Diagnostic[] {
+	constructor(private readonly onDiagnostics?: (errors: ReadonlyArray<Diagnostic>) => void) {}
+	get errors(): ReadonlyArray<Diagnostic> {
 		if (this.#dirty) {
 			this.#snapshot = Object.freeze([
 				...this.#global.values(),
-				...[...this.#cells.values()].flatMap((cells) => [...cells.values()]),
+				...Array.from(this.#cells.values(), (cells) => Array.from(cells.values())).flat(),
 			]);
 			this.#dirty = false;
 		}
@@ -148,20 +174,31 @@ export class DiagnosticCollector {
 		return this.#cells.get(index)?.get(channel);
 	}
 	report(diagnostic: Diagnostic, channel = diagnostic.operation): Diagnostic {
-		if (this.#closed) return diagnostic;
+		if (this.#closed) {
+			return diagnostic;
+		}
 		if (diagnostic.cell) {
 			let cells = this.#cells.get(diagnostic.cell.index);
-			if (!cells) this.#cells.set(diagnostic.cell.index, (cells = new Map()));
+			if (!cells) {
+				cells = new Map<string, Diagnostic>();
+				this.#cells.set(diagnostic.cell.index, cells);
+			}
 			cells.set(channel, diagnostic);
-		} else this.#global.set(channel, diagnostic);
+		} else {
+			this.#global.set(channel, diagnostic);
+		}
 		this.#changed();
 		return diagnostic;
 	}
 	clearCell(index: number): void {
-		if (this.#cells.delete(index)) this.#changed();
+		if (this.#cells.delete(index)) {
+			this.#changed();
+		}
 	}
 	clear(): void {
-		if (!this.#cells.size && !this.#global.size) return;
+		if (!this.#cells.size && !this.#global.size) {
+			return;
+		}
 		this.#cells.clear();
 		this.#global.clear();
 		this.#callbackFailed = false;
@@ -173,18 +210,24 @@ export class DiagnosticCollector {
 	}
 	#changed(): void {
 		this.#dirty = true;
-		for (const listener of this.#listeners) listener();
-		if (!this.onDiagnostics || this.#scheduled || this.#callbackFailed) return;
+		for (const listener of this.#listeners) {
+			listener();
+		}
+		if (!this.onDiagnostics || this.#scheduled || this.#callbackFailed) {
+			return;
+		}
 		this.#scheduled = true;
 		queueMicrotask(() => {
 			this.#scheduled = false;
-			if (this.#closed) return;
+			if (this.#closed) {
+				return;
+			}
 			try {
 				this.onDiagnostics?.(this.errors);
-			} catch (cause) {
+			} catch (error) {
 				this.#callbackFailed = true;
 				this.report(
-					createDiagnostic(cause, {
+					createDiagnostic(error, {
 						origin: "runtime",
 						phase: "transport",
 						component: "packages/runtime/src/diagnostics.ts",

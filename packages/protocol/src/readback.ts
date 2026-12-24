@@ -1,13 +1,8 @@
 import type { NotebookState } from "@pyobservablejs/runtime";
-import {
-	createDiagnostic,
-	errorDetails,
-	type Diagnostic,
-	type DiagnosticCell,
-	type DiagnosticOrigin,
-	type ErrorDetail,
-} from "@pyobservablejs/runtime/diagnostics";
-import { toWireValue, type WireBudget, type WireValues } from "./values";
+import { createDiagnostic, errorDetails } from "@pyobservablejs/runtime/diagnostics";
+import type { Diagnostic, DiagnosticCell, DiagnosticOrigin, ErrorDetail } from "@pyobservablejs/runtime/diagnostics";
+import { toWireValue } from "./values";
+import type { WireBudget, WireValues } from "./values";
 
 export type WireCell = {
 	revision: number;
@@ -31,7 +26,7 @@ export function encodeCellResult(
 ) {
 	const values: WireValues = {};
 	const errors: WireCell["errors"] = [...result.errors];
-	const diagnostics: Diagnostic[] = [];
+	const diagnostics: Array<Diagnostic> = [];
 	for (const [name, value] of Object.entries(result.values)) {
 		try {
 			Object.defineProperty(values, name, {
@@ -40,8 +35,8 @@ export function encodeCellResult(
 				configurable: true,
 				writable: true,
 			});
-		} catch (cause) {
-			const diagnostic = createDiagnostic(cause, {
+		} catch (error) {
+			const diagnostic = createDiagnostic(error, {
 				origin: context.origin,
 				phase: "serialization",
 				component: "packages/protocol/src/values.ts",
@@ -50,7 +45,7 @@ export function encodeCellResult(
 				cell: context.cell,
 			});
 			diagnostics.push(diagnostic);
-			errors.push({ ...errorDetails(cause), phase: "serialization", variable: name });
+			errors.push({ ...errorDetails(error), phase: "serialization", variable: name });
 		}
 	}
 	const value: WireCell = {

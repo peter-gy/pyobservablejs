@@ -46,11 +46,20 @@ class Diagnostic:
 class ObservableError(RuntimeError):
     """A notebook operation failed with structured diagnostic context."""
 
+    # A rejected request describes itself. Its stack shows only runtime internals,
+    # and stays available on the diagnostic.
+    _concise = False
+
     def __init__(
         self, message: str = "", *, diagnostics: Sequence[Diagnostic] = ()
     ) -> None:
         self.diagnostics = tuple(diagnostics)
-        details = "\n\n".join(_format_diagnostic(item) for item in self.diagnostics)
+        details = "\n\n".join(
+            item.message
+            if self._concise and item.cell is None
+            else _format_diagnostic(item)
+            for item in self.diagnostics
+        )
         super().__init__("\n\n".join(part for part in (message, details) if part))
 
 
@@ -98,11 +107,15 @@ class WidgetError(ObservableError):
 
 
 class SerializationError(ObservableError):
-    """A browser value could not be serialized for Python."""
+    """A notebook value has no exact Python equivalent."""
+
+    _concise = True
 
 
 class ReadError(ObservableError):
-    """An explicit browser data read failed."""
+    """A read selected something that the notebook value does not have."""
+
+    _concise = True
 
 
 class ProtocolError(WidgetError, traitlets.TraitError, ValueError):
@@ -114,7 +127,7 @@ class ViewClosedError(ObservableError):
 
 
 class StaleViewError(ObservableError):
-    """The runtime changed while an operation or descriptor was pending."""
+    """The value or runtime changed since it was selected."""
 
 
 class NotebookTimeoutError(ObservableError, TimeoutError):
@@ -150,10 +163,10 @@ def _exception_for(
         exception = SerializationError
     elif primary.phase == "transport" and primary.name in named:
         exception = named[primary.name]
-    elif primary.origin == "engine":
-        exception = EngineError
     elif read:
         exception = ReadError
+    elif primary.origin == "engine":
+        exception = EngineError
     else:
         exception = WidgetError
     return exception(diagnostics=entries)

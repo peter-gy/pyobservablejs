@@ -105,8 +105,10 @@ def normalize_files(
 ) -> dict[str, FileAttachment]:
     """Normalize explicit attachment inputs for the frontend registry."""
 
-    if not files:
+    if files is None:
         return {}
+    if not isinstance(files, Mapping):
+        raise TypeError("files must map attachment names to URLs, paths, or records")
     base = pathlib.Path(base_path).expanduser().resolve() if base_path else None
     attachments: dict[str, FileAttachment] = {}
     for key, value in files.items():

@@ -69,7 +69,7 @@ class _NotebookHTMLParser(HTMLParser):
                 self.resolutions = _resolutions(attrs_by_name.get(ORIGIN_ATTRIBUTE))
             self._inside_notebook = True
             return
-        if tag == "title" and self._inside_notebook and self.title is None:
+        if tag == "title" and self._script_attrs is None and self.title is None:
             self._title_parts = []
             return
         if tag != "script" or not self._inside_notebook:

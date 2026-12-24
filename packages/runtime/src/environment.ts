@@ -7,12 +7,13 @@ import {
 	extendRuntimeFileAttachments,
 	loadDuckDBClient,
 	SQLiteDatabaseClient,
-	type AttachmentRegistry,
 } from "./attachments";
+import type { AttachmentRegistry } from "./attachments";
 import type { NotebookOrigin, ResolveNotebook, RuntimeProfile } from "./source";
 import type { AttachmentInfo } from "./attachment-info";
 import { bindRuntimeScope, cleanupRuntimeScope, createRuntimeScope, createScopedGenerators } from "./scope";
-import { createVariableBuiltins, type Variables, type RuntimeValue } from "./values";
+import { createVariableBuiltins, runtimeValue } from "./values";
+import type { Variables, RuntimeValue } from "./values";
 
 export type RuntimeOptions = {
 	origin?: NotebookOrigin;
@@ -48,7 +49,9 @@ export function createRuntime(
 	// Module builtins shadow the runtime builtins that carry variables.
 	for (const name of DATABASE_NAMES) {
 		const variable = variableBuiltins[name];
-		if (variable) runtime.main.builtin(name, [], variable);
+		if (variable) {
+			runtime.main.builtin(name, [], variable);
+		}
 	}
 	builtinNamesByRuntime.set(runtime, builtinNames);
 	extendRuntimeFileAttachments(runtime, attachmentRegistry);
@@ -64,7 +67,9 @@ export function createRuntime(
 export function bindDatabaseBuiltins(module: Module, registry: AttachmentRegistry): void {
 	module.builtin("db", ...kitRuntime.fileDatabase(registry.files.values()));
 	const vg = kit._builtins.get("vg");
-	if (vg) module.builtin("vg", ...vg);
+	if (vg) {
+		module.builtin("vg", ...vg);
+	}
 }
 
 export function createRuntimeBuiltins(
@@ -81,25 +86,31 @@ export function createRuntimeBuiltins(
 		SQLite: library.SQLite,
 		SQLiteDatabaseClient: () => SQLiteDatabaseClient,
 		document: () => scope.document,
-		width: options.headless ? () => 640 : () => library.Generators().width(root),
-		dark: options.headless ? () => false : () => scopedGenerators.dark(),
+		width: options.headless ? () => 640 : () => runtimeValue(library.Generators().width(root)),
+		dark: options.headless ? () => false : () => runtimeValue(scopedGenerators.dark()),
 	};
 	if (options.headless) {
 		builtins.display = () => (value: RuntimeValue) => value;
 		builtins.view = () => library.Generators().input;
 	}
-	if (options.runtimeProfile !== "observable") Object.assign(builtins, { Generators: () => scopedGenerators });
+	if (options.runtimeProfile !== "observable") {
+		Object.assign(builtins, { Generators: () => scopedGenerators });
+	}
 	return { builtins, scope };
 }
 
 export function assertNoRuntimeBuiltinCollisions(runtime: NotebookRuntime, variables: Variables): void {
 	const builtinNames = builtinNamesByRuntime.get(runtime);
-	if (!builtinNames) throw new Error("Runtime builtin metadata is unavailable");
+	if (!builtinNames) {
+		throw new Error("Runtime builtin metadata is unavailable");
+	}
 	assertNoBuiltinCollisions(variables, builtinNames);
 }
 
 function selectRuntimeLibrary(profile: RuntimeProfile = "notebook-kit", headless = false): RuntimeLibrary {
-	if (profile !== "observable") return library;
+	if (profile !== "observable") {
+		return library;
+	}
 	if (headless) {
 		const previous = Library.require;
 		try {
@@ -118,7 +129,7 @@ function selectRuntimeLibrary(profile: RuntimeProfile = "notebook-kit", headless
 }
 
 function toNotebookRuntimeBuiltins(builtins: RuntimeLibrary): NotebookRuntimeBuiltins {
-	// SAFETY: NotebookRuntime forwards builtins to Observable Runtime, which accepts definitions and constant values.
+	// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- Observable Runtime accepts definitions and constant values.
 	return builtins as NotebookRuntimeBuiltins;
 }
 
@@ -136,8 +147,10 @@ export function setRuntimeVariables(runtime: NotebookRuntime, variables: Variabl
 	for (const [name, define] of Object.entries(definitions)) {
 		try {
 			runtime.main.redefine(name, [], define);
-		} catch (cause) {
-			if (!isUnknownRuntimeVariable(cause, name)) throw cause;
+		} catch (error) {
+			if (!isUnknownRuntimeVariable(error, name)) {
+				throw error;
+			}
 			runtime.main.define(name, [], define);
 		}
 	}
@@ -150,7 +163,9 @@ function isUnknownRuntimeVariable(cause: unknown, name: string): boolean {
 export function createRuntimeCleanup(runtime: NotebookRuntime, attachmentRegistry: AttachmentRegistry): () => void {
 	let disposed = false;
 	return () => {
-		if (disposed) return;
+		if (disposed) {
+			return;
+		}
 		disposed = true;
 		cleanupRuntimeScope(runtime);
 		runtime.runtime.dispose();

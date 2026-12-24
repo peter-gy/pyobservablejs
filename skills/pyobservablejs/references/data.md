@@ -14,7 +14,8 @@ notebook.cells["chart"].data.describe()  # value of a cell
 Conversions are `to_python()`, `to_polars()`, `to_pandas()`, and `to_arrow()`.
 Install the target library, and PyArrow for pandas. The selection applies before
 data moves to Python, so bound large reads with `select()` and a row slice. A
-conversion returns the complete value or raises.
+conversion returns the complete value or raises. `Map` results, such as those of
+`d3.rollup()`, become dictionaries.
 
 An unknown name raises `KeyError` and names the closest match, or tells where the
 value lives. A rendered element has no Python value. Use

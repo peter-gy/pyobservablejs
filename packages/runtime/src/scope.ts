@@ -1,4 +1,5 @@
-import { library, type NotebookRuntime } from "@observablehq/notebook-kit/runtime";
+import { library } from "@observablehq/notebook-kit/runtime";
+import type { NotebookRuntime } from "@observablehq/notebook-kit/runtime";
 import { isCallable, isString } from "./value-kind";
 
 export type RuntimeScope = {
@@ -28,7 +29,9 @@ export function runtimeDocument(runtime: NotebookRuntime): Document | undefined 
 
 export function cleanupRuntimeScope(runtime: NotebookRuntime): void {
 	const scope = runtimeScopes.get(runtime);
-	if (!scope) return;
+	if (!scope) {
+		return;
+	}
 	scope.cleanup();
 	runtimeScopes.delete(runtime);
 }
@@ -39,6 +42,7 @@ export function createScopedGenerators(root: HTMLElement): RuntimeGenerators {
 	const generators = library.Generators();
 	return {
 		...generators,
+		// oxlint-disable-next-line typescript/no-unsafe-return -- Notebook Kit leaves the type of its generators undeclared.
 		dark: () => observeDark(root, generators),
 	};
 }
@@ -47,7 +51,9 @@ function observeDark(root: HTMLElement, generators: RuntimeGenerators): ReturnTy
 	return generators.observe<boolean>((notify) => {
 		let dark: boolean | undefined;
 		const view = root.ownerDocument.defaultView;
-		if (!view) throw new Error("Notebook root must belong to a window");
+		if (!view) {
+			throw new Error("Notebook root must belong to a window");
+		}
 		const media = view.matchMedia("(prefers-color-scheme: dark)");
 		const probe = root.ownerDocument.createElement("div");
 		probe.style.transitionProperty = "color, background-color";
@@ -55,10 +61,12 @@ function observeDark(root: HTMLElement, generators: RuntimeGenerators): ReturnTy
 		const changed = () => {
 			const schemes = view.getComputedStyle(root).getPropertyValue("color-scheme").split(/\s+/);
 			const next = schemes.includes("light") && schemes.includes("dark") ? media.matches : schemes.includes("dark");
-			if (dark === next) return;
+			if (dark === next) {
+				return;
+			}
 			notify((dark = next));
 		};
-		root.appendChild(probe);
+		root.append(probe);
 		changed();
 		probe.addEventListener("transitionstart", changed);
 		media.addEventListener("change", changed);
@@ -74,28 +82,60 @@ function createScopedDocument(root: HTMLElement, baseUrl: string): Document {
 	const ownerDocument = root.ownerDocument;
 	const scoped: Document = new Proxy(ownerDocument, {
 		get(target, property) {
-			if (customProperties.has(property)) return customProperties.get(property);
-			if (property === "baseURI") return baseUrl;
-			if (property === "querySelector") return (selectors: string) => scopedQuerySelector(root, selectors);
-			if (property === "querySelectorAll") return (selectors: string) => scopedQuerySelectorAll(root, selectors);
-			if (property === "getElementById") return (id: string) => scopedGetElementById(root, id);
+			if (customProperties.has(property)) {
+				return customProperties.get(property);
+			}
+			if (property === "baseURI") {
+				return baseUrl;
+			}
+			if (property === "querySelector") {
+				return (selectors: string) => scopedQuerySelector(root, selectors);
+			}
+			if (property === "querySelectorAll") {
+				return (selectors: string) => scopedQuerySelectorAll(root, selectors);
+			}
+			if (property === "getElementById") {
+				return (id: string) => scopedGetElementById(root, id);
+			}
 			if (property === "getElementsByClassName") {
 				return (classNames: string) => scopedGetElementsByClassName(root, classNames);
 			}
-			if (property === "getElementsByTagName") return (name: string) => scopedGetElementsByTagName(root, name);
+			if (property === "getElementsByTagName") {
+				return (name: string) => scopedGetElementsByTagName(root, name);
+			}
 			if (property === "getElementsByTagNameNS") {
 				return (namespace: string | null, name: string) => scopedGetElementsByTagNameNS(root, namespace, name);
 			}
-			if (property === "getElementsByName") return (name: string) => scopedGetElementsByName(root, name);
-			if (property === "forms") return scopedCollection(root, "form");
-			if (property === "images") return scopedCollection(root, "img");
-			if (property === "links") return scopedCollection(root, "a[href], area[href]");
-			if (property === "activeElement") return scopedActiveElement(root);
-			if (property === "body" || property === "head" || property === "documentElement") return root;
-			if (property === "addEventListener") return root.addEventListener.bind(root);
-			if (property === "removeEventListener") return root.removeEventListener.bind(root);
-			if (property === "dispatchEvent") return root.dispatchEvent.bind(root);
-			if (!isKeyOf(target, property)) return undefined;
+			if (property === "getElementsByName") {
+				return (name: string) => scopedGetElementsByName(root, name);
+			}
+			if (property === "forms") {
+				return scopedCollection(root, "form");
+			}
+			if (property === "images") {
+				return scopedCollection(root, "img");
+			}
+			if (property === "links") {
+				return scopedCollection(root, "a[href], area[href]");
+			}
+			if (property === "activeElement") {
+				return scopedActiveElement(root);
+			}
+			if (property === "body" || property === "head" || property === "documentElement") {
+				return root;
+			}
+			if (property === "addEventListener") {
+				return root.addEventListener.bind(root);
+			}
+			if (property === "removeEventListener") {
+				return root.removeEventListener.bind(root);
+			}
+			if (property === "dispatchEvent") {
+				return root.dispatchEvent.bind(root);
+			}
+			if (!isKeyOf(target, property)) {
+				return undefined;
+			}
 			const value = target[property];
 			return isCallable(value) ? value.bind(target) : value;
 		},
@@ -114,7 +154,9 @@ function scopedActiveElement(root: HTMLElement): Element | null {
 }
 
 function scopedQuerySelector(root: HTMLElement, selectors: string): Element | null {
-	if (root.matches(selectors)) return root;
+	if (root.matches(selectors)) {
+		return root;
+	}
 	return root.querySelector(selectors);
 }
 
@@ -124,9 +166,13 @@ function scopedQuerySelectorAll(root: HTMLElement, selectors: string): NodeListO
 }
 
 function scopedGetElementById(root: HTMLElement, id: string): Element | null {
-	if (root.id === id) return root;
+	if (root.id === id) {
+		return root;
+	}
 	for (const element of root.querySelectorAll("[id]")) {
-		if (element.id === id) return element;
+		if (element.id === id) {
+			return element;
+		}
 	}
 	return null;
 }
@@ -170,7 +216,7 @@ function scopedCollection(root: HTMLElement, selectors: string): HTMLCollectionO
 	);
 }
 
-function scopedElements(root: HTMLElement): Element[] {
+function scopedElements(root: HTMLElement): Array<Element> {
 	return [root, ...root.querySelectorAll("*")];
 }
 
@@ -181,22 +227,34 @@ function matchesClassNames(element: Element, classNames: string): boolean {
 
 type CollectionCallbackReceiver<T extends Element> = Parameters<NodeListOf<T>["forEach"]>[1];
 
-function nodeListLike<T extends Element>(document: Document, resolve: () => T[]): NodeListOf<T> {
+function nodeListLike<T extends Element>(document: Document, resolve: () => Array<T>): NodeListOf<T> {
 	const target = document.createDocumentFragment().querySelectorAll<T>("*");
 	const collection: NodeListOf<T> = new Proxy(target, {
 		get(_target, property) {
-			if (property === "length") return resolve().length;
-			if (property === "item") return (index: number) => resolve()[index] ?? null;
-			if (property === "entries") return () => resolve().entries();
-			if (property === "keys") return () => resolve().keys();
-			if (property === "values" || property === Symbol.iterator) return () => resolve().values();
+			if (property === "length") {
+				return resolve().length;
+			}
+			if (property === "item") {
+				return (index: number) => resolve()[index] ?? null;
+			}
+			if (property === "entries") {
+				return () => resolve().entries();
+			}
+			if (property === "keys") {
+				return () => resolve().keys();
+			}
+			if (property === "values" || property === Symbol.iterator) {
+				return () => resolve().values();
+			}
 			if (property === "forEach") {
 				return (
 					callback: (value: T, index: number, list: NodeListOf<T>) => void,
 					thisArg?: CollectionCallbackReceiver<T>,
 				) => resolve().forEach((value, index) => callback.call(thisArg, value, index, collection));
 			}
-			if (property === Symbol.toStringTag) return "NodeList";
+			if (property === Symbol.toStringTag) {
+				return "NodeList";
+			}
 			const index = collectionIndex(property);
 			return index === undefined ? undefined : resolve()[index];
 		},
@@ -210,20 +268,28 @@ function nodeListLike<T extends Element>(document: Document, resolve: () => T[])
 	return collection;
 }
 
-function htmlCollectionLike(document: Document, resolve: () => Element[]): HTMLCollectionOf<Element> {
+function htmlCollectionLike(document: Document, resolve: () => Array<Element>): HTMLCollectionOf<Element> {
 	const target: HTMLCollectionOf<Element> = document.createElement("div").getElementsByTagName("*");
 	return new Proxy(target, {
 		get(_target, property) {
-			if (property === "length") return resolve().length;
-			if (property === "item") return (index: number) => resolve()[index] ?? null;
+			if (property === "length") {
+				return resolve().length;
+			}
+			if (property === "item") {
+				return (index: number) => resolve()[index] ?? null;
+			}
 			if (property === "namedItem") {
 				return (name: string) =>
 					name === ""
 						? null
 						: (resolve().find((element) => element.id === name || element.getAttribute("name") === name) ?? null);
 			}
-			if (property === Symbol.iterator) return () => resolve().values();
-			if (property === Symbol.toStringTag) return "HTMLCollection";
+			if (property === Symbol.iterator) {
+				return () => resolve().values();
+			}
+			if (property === Symbol.toStringTag) {
+				return "HTMLCollection";
+			}
 			const index = collectionIndex(property);
 			return index === undefined ? undefined : resolve()[index];
 		},
@@ -237,7 +303,9 @@ function htmlCollectionLike(document: Document, resolve: () => Element[]): HTMLC
 }
 
 function collectionIndex(property: PropertyKey): number | undefined {
-	if (!isString(property) || !/^(0|[1-9]\d*)$/.test(property)) return undefined;
+	if (!isString(property) || !/^(0|[1-9]\d*)$/.test(property)) {
+		return undefined;
+	}
 	const index = Number(property);
 	return Number.isSafeInteger(index) ? index : undefined;
 }

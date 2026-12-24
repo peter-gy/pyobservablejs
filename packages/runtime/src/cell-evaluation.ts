@@ -2,16 +2,8 @@ import type { NotebookRuntime } from "@observablehq/notebook-kit/runtime";
 import { observeRuntimeVariable } from "./execution";
 import type { CellVariableSync } from "./cell-state";
 import type { NotebookValues } from "./notebook-values";
-import type { RuntimeValue } from "./values";
-import {
-	createDiagnostic,
-	DiagnosticError,
-	errorDetails,
-	failedInput,
-	type DiagnosticCell,
-	type DiagnosticCollector,
-	type DiagnosticContext,
-} from "./diagnostics";
+import { createDiagnostic, DiagnosticError, errorDetails, failedInput } from "./diagnostics";
+import type { DiagnosticCell, DiagnosticCollector, DiagnosticContext } from "./diagnostics";
 
 type CellEvaluationOptions = {
 	cell: DiagnosticCell;
@@ -19,7 +11,7 @@ type CellEvaluationOptions = {
 	values: NotebookValues;
 	diagnostics: DiagnosticCollector;
 	/** Names that the cell and the whole notebook define. */
-	defines: readonly string[];
+	defines: ReadonlyArray<string>;
 	notebookNames: ReadonlySet<string>;
 	sync?: CellVariableSync;
 };
@@ -39,9 +31,12 @@ export function createCellEvaluation({
 		// Observable Runtime repeats an upstream failure in each dependent cell and
 		// keeps the name of the input that failed.
 		const input = failedInput(cause);
-		if (input !== undefined && notebookNames.has(input) && !defines.includes(input))
+		if (input !== undefined && notebookNames.has(input) && !defines.includes(input)) {
 			diagnostic = Object.freeze({ ...diagnostic, message: `${input} failed: ${diagnostic.message}` });
-		if (!signal.aborted) diagnostics.report(diagnostic, channel);
+		}
+		if (!signal.aborted) {
+			diagnostics.report(diagnostic, channel);
+		}
 		return diagnostic;
 	};
 	return {
@@ -60,26 +55,28 @@ export function createCellEvaluation({
 			values.fail(cell.index, cause, diagnostic);
 			sync?.fail(new DiagnosticError(diagnostic), "analysis");
 		},
-		observeVariables(runtime: NotebookRuntime, names: readonly string[], runtimeNames: readonly string[]) {
+		observeVariables(runtime: NotebookRuntime, names: ReadonlyArray<string>, runtimeNames: ReadonlyArray<string>) {
 			for (const name of new Set([...names, ...runtimeNames])) {
 				const capture = names.includes(name) ? sync : undefined;
 				const channel = `variable:${name}`;
 				observeRuntimeVariable(runtime, name, {
 					pending() {
-						if (signal.aborted) return;
+						if (signal.aborted) {
+							return;
+						}
 						values.pending(cell.index, name);
 						capture?.pending(channel);
 					},
 					fulfilled(value) {
-						if (signal.aborted) return;
+						if (signal.aborted) {
+							return;
+						}
 						try {
-							// SAFETY: RuntimeValue includes every native Observable value.
-							const native = value as RuntimeValue;
-							values.fulfilled(cell.index, name, native);
-							capture?.fulfilled(channel, name, native);
-						} catch (cause) {
+							values.fulfilled(cell.index, name, value);
+							capture?.fulfilled(channel, name, value);
+						} catch (error) {
 							const diagnostic = report(
-								cause,
+								error,
 								{
 									origin: "runtime",
 									phase: "evaluation",
@@ -89,12 +86,14 @@ export function createCellEvaluation({
 								},
 								channel,
 							);
-							values.rejected(cell.index, name, cause, diagnostic);
+							values.rejected(cell.index, name, error, diagnostic);
 							capture?.fail(new DiagnosticError(diagnostic), "evaluation", name);
 						}
 					},
 					rejected(cause) {
-						if (signal.aborted) return;
+						if (signal.aborted) {
+							return;
+						}
 						const diagnostic =
 							diagnostics.getCell(cell.index, "evaluation") ??
 							report(

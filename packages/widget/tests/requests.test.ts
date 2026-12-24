@@ -1,10 +1,13 @@
-import { createDiagnostic, DiagnosticError, type NotebookRead, type RuntimeValue } from "@pyobservablejs/runtime";
+import { createDiagnostic, DiagnosticError } from "@pyobservablejs/runtime";
+import type { NotebookRead, RuntimeValue } from "@pyobservablejs/runtime";
 import { isString } from "@pyobservablejs/runtime/values";
 import { expect, test, vi } from "vite-plus/test";
 import { isRecord } from "../src/model";
 import { connectRequests } from "../src/requests";
-import { reviveSyncedValue, type WireValue } from "@pyobservablejs/protocol";
-import { createView, waitFor, type TestModel } from "./testing";
+import { reviveSyncedValue } from "@pyobservablejs/protocol";
+import type { WireValue } from "@pyobservablejs/protocol";
+import { createView, waitFor } from "./testing";
+import type { TestModel } from "./testing";
 
 type NotebookAccess = Parameters<typeof connectRequests>[1];
 const envelope = { kind: "observablejs:access", protocol: 1 };
@@ -14,7 +17,9 @@ test("publishes metadata after installing the read listener", async () => {
 	const controller = new AbortController();
 	const notebook = fixture();
 	model.on("change:_inspection", () => {
-		if (model.get("_inspection")?.generation) request(model, "initial", { selector: "rows" });
+		if (model.get("_inspection")?.generation) {
+			request(model, "initial", { selector: "rows" });
+		}
 	});
 	connectRequests(model, notebook, controller.signal);
 	expect(model.get("_inspection")).toMatchObject({
@@ -84,10 +89,12 @@ test("sends exact binary slices through one comm buffer and forwards read select
 	expect(reply.content).toMatchObject({
 		result: { cell: 3, name: "table", revision: 7, format: "arrow", binary: true },
 	});
-	if (!isRecord(reply.content) || !isRecord(reply.content.result)) throw new Error("Missing read response");
+	if (!isRecord(reply.content) || !isRecord(reply.content.result)) {
+		throw new Error("Missing read response");
+	}
 	expect(reply.content.result).not.toHaveProperty("data");
 	expect(reply.buffers).toHaveLength(1);
-	const buffer = reply.buffers[0]!;
+	const buffer = reply.buffers[0];
 	source.fill(0);
 	expect([...new Uint8Array(buffer.buffer, buffer.byteOffset, buffer.byteLength)]).toEqual([1, 2, 3]);
 	controller.abort();
@@ -184,8 +191,9 @@ test.each(["json", "rows"] as const)("routes and returns exact %s reads", async 
 	request(model, "value", { selector: "value", options: { format } });
 	const reply = await waitFor(() => findResponse(model, "value"));
 	expect(reply.content).toMatchObject({ result: { format } });
-	if (!isRecord(reply.content) || !isRecord(reply.content.result) || reply.content.result.data === undefined)
+	if (!isRecord(reply.content) || !isRecord(reply.content.result) || reply.content.result.data === undefined) {
 		throw new Error("Missing exact read data");
+	}
 	expect(reviveSyncedValue(reply.content.result.data)).toEqual(data);
 	expect(read).toHaveBeenCalledWith(
 		"value",
@@ -250,7 +258,9 @@ function connect(notebook: NotebookAccess) {
 
 function generation(model: TestModel): string {
 	const value = model.get("_inspection")?.generation;
-	if (!isString(value)) throw new Error("Missing notebook metadata generation");
+	if (!isString(value)) {
+		throw new Error("Missing notebook metadata generation");
+	}
 	return value;
 }
 

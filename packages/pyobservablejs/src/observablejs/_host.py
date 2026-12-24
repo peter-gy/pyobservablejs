@@ -66,6 +66,14 @@ def validate_network(network: Network) -> Network:
     return tuple(host.lower() for host in hosts)
 
 
+def network_allows(network: Network, host: str) -> bool:
+    """Whether a validated policy lets HTTPS requests reach ``host``."""
+
+    if isinstance(network, bool):
+        return network
+    return not {host, f"{host}:443"}.isdisjoint(network)
+
+
 class EngineHost:
     """Request correlation, readiness, timeouts, and notebook source callbacks.
 

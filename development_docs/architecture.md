@@ -178,9 +178,9 @@ registers referenced local files as data URL records and embeds local JavaScript
 modules in the source. `from_file` reads the document and passes its directory.
 
 `NotebookModel.imports` holds supplied notebooks by reference, including the
-imports of those notebooks. `load_import` answers a request from a widget session
-or an engine: first the exact reference, then the specifier that an Observable
-document pins to it, then the reference without its revision. Remaining references
+imports of those notebooks. Each widget session and engine owns a `NotebookImports`,
+which answers source requests: first the exact reference, then the specifiers that
+Observable documents pin to it, then those names without a revision. Remaining references
 load from the document API when the network policy allows its host.
 
 `from_observablehq` reads `https://api.observablehq.com/document/<notebook>`,
@@ -317,6 +317,7 @@ Playwright.
 `_host.py` owns request correlation, readiness, timeouts, and notebook source
 callbacks for both engines, plus the embedded transport. `_analyzer.py` shares one
 offline embedded engine for static analysis and closes it after 30 idle seconds.
+Cancelling an awaited analysis lets it finish, since other notebooks share the engine.
 Python metadata and state decoding are shared with browser views. Static inspection is
 transferred at startup. Subsequent checkpoints carry monotonically revisioned
 state, dataset metadata, and diagnostics.

@@ -7,7 +7,7 @@ import re
 from collections.abc import Mapping
 from typing import TYPE_CHECKING, Any
 
-from ._host import Network
+from ._host import Network, network_allows
 from ._observable_fetch import (
     DOCUMENT_API_HOST,
     fetch_observablehq_document,
@@ -34,48 +34,61 @@ def import_models(
         return {}
     if not isinstance(imports, Mapping):
         raise TypeError("imports must map notebook specifiers to Notebook objects")
-    nested: dict[str, NotebookModel] = {}
     models: dict[str, NotebookModel] = {}
     for specifier, notebook in imports.items():
         if not isinstance(specifier, str) or not specifier:
             raise TypeError("imports keys must be notebook specifiers")
         if not isinstance(notebook, Notebook):
             raise TypeError(f"imports[{specifier!r}] must be a Notebook")
-        nested.update(notebook._model.imports)
         models[notebook_reference(specifier)] = notebook._model
+    nested: dict[str, NotebookModel] = {}
+    for model in models.values():
+        for reference, dependency in model.imports.items():
+            if reference in models:
+                continue
+            if nested.setdefault(reference, dependency) is not dependency:
+                raise ValueError(
+                    f"The supplied notebooks import different notebooks as "
+                    f"{reference!r}. Add the one to use to imports"
+                )
     return {**nested, **models}
 
 
-def load_import(
-    model: NotebookModel,
-    specifier: str,
-    *,
-    network: Network = True,
-    timeout: float | None = 30,
-) -> dict[str, Any]:
-    """Return one imported notebook as a runtime source record."""
+class NotebookImports:
+    """Finds the notebooks that one evaluation or widget session imports."""
 
-    reference = notebook_reference(specifier)
-    # Observable documents pin their imports, so a pinned reference also answers
-    # to the specifier that the cell uses.
-    names = [
-        reference,
-        *(name for name, pinned in model.resolutions.items() if pinned == reference),
-        _REVISION.sub("", reference),
-    ]
-    for name in names:
-        if name in model.imports:
-            return _source(model.imports[name])
-    if network is not True and (not network or DOCUMENT_API_HOST not in network):
-        raise PermissionError(
-            f"The notebook imports {specifier!r}. Pass it in imports= or allow "
-            f"{DOCUMENT_API_HOST} in network="
+    def __init__(self, model: NotebookModel) -> None:
+        self._models = model.imports
+        self._pinned: dict[str, list[str]] = {}
+        for source in (model, *model.imports.values()):
+            self._read_pins(source)
+
+    def _read_pins(self, model: NotebookModel) -> None:
+        # Observable documents pin their imports, and the runtime asks for the
+        # pinned reference. It still answers to the specifier in the cell.
+        for specifier, pinned in model.resolutions.items():
+            self._pinned.setdefault(pinned, []).append(notebook_reference(specifier))
+
+    def load(
+        self, specifier: str, *, network: Network = True, timeout: float | None = 30
+    ) -> dict[str, Any]:
+        """Return one imported notebook as a runtime source record."""
+
+        reference = notebook_reference(specifier)
+        names = [reference, *self._pinned.get(reference, ())]
+        for name in (*names, *(_REVISION.sub("", name) for name in names)):
+            if name in self._models:
+                return _source(self._models[name])
+        if not network_allows(network, DOCUMENT_API_HOST):
+            raise PermissionError(
+                f"The notebook imports {specifier!r}. Pass it in imports= or allow "
+                f"{DOCUMENT_API_HOST} in network="
+            )
+        model = notebook_model_from_observablehq_document(
+            fetch_observablehq_document(reference, timeout=timeout)
         )
-    document = fetch_observablehq_document(reference, timeout=timeout)
-    return {
-        **_source(notebook_model_from_observablehq_document(document)),
-        "baseUrl": observablehq_url(reference),
-    }
+        self._read_pins(model)
+        return {**_source(model), "baseUrl": observablehq_url(reference)}
 
 
 def _source(model: NotebookModel) -> dict[str, Any]:
@@ -87,7 +100,7 @@ class ImportChannel:
 
     def __init__(self, session: Any, model: NotebookModel) -> None:
         self._session = session
-        self._model = model
+        self._imports = NotebookImports(model)
         self._closed = False
         self._sources: dict[str, asyncio.Task[dict[str, Any]]] = {}
         self._requests: dict[str, asyncio.Task[None]] = {}
@@ -126,7 +139,7 @@ class ImportChannel:
             task = self._sources.get(specifier)
             if task is None:
                 task = asyncio.create_task(
-                    asyncio.to_thread(load_import, self._model, specifier)
+                    asyncio.to_thread(self._imports.load, specifier)
                 )
                 self._sources[specifier] = task
                 task.add_done_callback(

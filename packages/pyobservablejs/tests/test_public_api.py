@@ -656,3 +656,21 @@ def test_notebook_requires_explicit_cell_helpers() -> None:
     source: Any = "answer = 42"
     with pytest.raises(TypeError, match="obs.Cell or a cell helper"):
         obs.Notebook(source)
+
+
+def test_arguments_of_the_wrong_shape_explain_the_right_one() -> None:
+    notebook = obs.Notebook(obs.ojs("answer = 42", key="answer"))
+    with pytest.raises(TypeError, match="files must map attachment names"):
+        obs.Notebook(files=cast(Any, ["rows.csv"]))
+    with pytest.raises(TypeError, match="separate arguments"):
+        notebook.view(cast(Any, ["answer"]))
+    with pytest.raises(TypeError, match="separate arguments"):
+        notebook.view().data["answer"].select(cast(Any, ["a", "b"]))
+
+
+def test_the_title_can_precede_the_notebook_element() -> None:
+    notebook = obs.Notebook.from_html(
+        "<!doctype html><title>Report</title>"
+        "<notebook><script>const a = 1;</script></notebook>"
+    )
+    assert notebook.title == "Report"

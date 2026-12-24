@@ -194,7 +194,7 @@ class NotebookView(BundledWidget):
     def _diagnostics_current(self) -> bool:
         current = self._accepted_diagnostics
         return current is not None and (
-            current["sequence"] >= self._notebook._controller._variable_update_seq
+            current["sequence"] >= self._notebook._controller.revision.sequence
             or (
                 not self._inspection
                 and self._requests.generation is None
@@ -223,7 +223,7 @@ class NotebookView(BundledWidget):
 
         if not self._capture_state:
             raise ValueError("ready() requires capture_state=True")
-        sequence = self._notebook._controller._variable_update_seq
+        sequence = self._notebook._controller.revision.sequence
         try:
             reply = await self._requests.request(
                 {"operation": "ready", "sequence": sequence},
@@ -266,7 +266,7 @@ class NotebookView(BundledWidget):
             )
         state = self.state
         if (
-            sequence != self._notebook._controller._variable_update_seq
+            sequence != self._notebook._controller.revision.sequence
             and not self._diagnostics_current()
         ):
             raise errors.StaleViewError(

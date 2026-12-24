@@ -32,7 +32,7 @@ const cells = [
   return input;
 }`,
 	},
-] satisfies CellSpec[];
+] satisfies Array<CellSpec>;
 
 describe("NotebookView composition", () => {
 	test("delivers an object-valued interaction once and accepts reentrant shared updates", async () => {
@@ -440,9 +440,9 @@ describe("NotebookView composition", () => {
 		expect(view.get("_diagnostics")?.errors).toEqual([]);
 		const snapshots = view.savedReadbacks();
 		expect(snapshots.at(-1)!.revision).toBeGreaterThan(firstRevision);
-		expect(
-			snapshots.every((snapshot, index) => index === 0 || snapshot.revision > snapshots[index - 1]!.revision),
-		).toBe(true);
+		expect(snapshots.every((snapshot, index) => index === 0 || snapshot.revision > snapshots[index - 1].revision)).toBe(
+			true,
+		);
 		secondController.abort();
 		thirdController.abort();
 	});
@@ -499,7 +499,7 @@ function rangeWithValue(el: HTMLElement, value: number): HTMLInputElement | unde
 	);
 }
 
-function sameArray(value: WireValue | undefined, expected: number[]): true | undefined {
+function sameArray(value: WireValue | undefined, expected: Array<number>): true | undefined {
 	return Array.isArray(value) && value.length === expected.length && value.every((item, i) => item === expected[i])
 		? true
 		: undefined;

@@ -8,7 +8,9 @@
 	const webidl = core.loadExtScript("ext:deno_webidl/00_webidl.js");
 	// Lazy scripts read `__bootstrap` when they first load. Load every script now
 	// so later internal lookups resolve from the cache after it is removed.
-	for (const name of ["00_infra", "01_mimesniff", "01_urlpattern", "04_global_interfaces", "12_location"]) load(name);
+	for (const name of ["00_infra", "01_mimesniff", "01_urlpattern", "04_global_interfaces", "12_location"]) {
+		load(name);
+	}
 	const url = load("00_url");
 	const { Console } = load("01_console");
 	const { DOMException } = load("01_dom_exception");
@@ -36,9 +38,12 @@
 			array instanceof DataView ||
 			array instanceof Float32Array ||
 			array instanceof Float64Array
-		)
+		) {
 			throw new TypeError("getRandomValues requires an integer typed array");
-		if (array.byteLength > 65536) throw new RangeError("getRandomValues is limited to 65536 bytes");
+		}
+		if (array.byteLength > 65_536) {
+			throw new RangeError("getRandomValues is limited to 65536 bytes");
+		}
 		ops.op_engine_random(new Uint8Array(array.buffer, array.byteOffset, array.byteLength));
 		return array;
 	};
@@ -53,6 +58,7 @@
 		},
 	});
 
+	// oxlint-disable-next-line unicorn/consistent-function-scoping -- Top-level names of this script stay visible to notebooks.
 	const writable = (value) => ({ value, writable: true, enumerable: false, configurable: true });
 	Object.defineProperties(globalThis, {
 		self: writable(globalThis),

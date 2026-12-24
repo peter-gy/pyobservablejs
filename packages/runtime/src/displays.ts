@@ -1,7 +1,14 @@
 import { resolveImportDefault } from "@observablehq/notebook-kit";
-import { display, library, type DisplayMode } from "@observablehq/notebook-kit/runtime";
+import { display, library } from "@observablehq/notebook-kit/runtime";
+import type { DisplayMode } from "@observablehq/notebook-kit/runtime";
 import { isReactElement } from "./react-element";
 import type { RuntimeValue } from "./values";
+
+// The parts of these modules that this file calls. Notebook Kit loads them from its CDN.
+type ReactModule = { createElement(type: string, props: { ref(): void }): RuntimeValue };
+type ReactDOMModule = { createRoot(root: Element): { render(node: RuntimeValue): void; unmount(): void } };
+type ReactServerModule = { renderToStaticMarkup(node: RuntimeValue): string };
+type InputsModule = { table(value: RuntimeValue): HTMLElement };
 
 /** Displays that Notebook Kit renders after their cells settle. */
 export class PendingDisplays {
@@ -9,17 +16,25 @@ export class PendingDisplays {
 	#table = false;
 
 	add(value: RuntimeValue, mode?: DisplayMode): void {
-		if (mode === "table") this.#table = true;
-		else if (isReactElement(value)) this.#react = true;
+		if (mode === "table") {
+			this.#table = true;
+		} else if (isReactElement(value)) {
+			this.#react = true;
+		}
 	}
 
 	/** Wait until everything displayed so far is in the document. */
 	async committed(signal: AbortSignal): Promise<void> {
 		const pending = [...(this.#react ? [commitReactRoot()] : []), ...(this.#table ? [insertTables()] : [])];
-		if (!pending.length) return;
+		if (!pending.length) {
+			return;
+		}
 		await new Promise<void>((resolve, reject) => {
 			const abort = () => reject(signal.reason);
-			if (signal.aborted) return abort();
+			if (signal.aborted) {
+				abort();
+				return;
+			}
 			signal.addEventListener("abort", abort, { once: true });
 			Promise.all(pending)
 				.then(() => resolve(), reject)
@@ -36,7 +51,11 @@ async function insertTables(): Promise<void> {
 
 /** React commits roots in the order they rendered, so the commit of one more root follows theirs. */
 async function commitReactRoot(): Promise<void> {
-	const [{ createElement }, { createRoot }] = await Promise.all([library.React(), library.ReactDOM()]);
+	// oxlint-disable-next-line typescript/no-unsafe-assignment -- Notebook Kit declares both modules as any.
+	const [{ createElement }, { createRoot }]: [ReactModule, ReactDOMModule] = await Promise.all([
+		library.React(),
+		library.ReactDOM(),
+	]);
 	// The first displays call render in microtasks of this same module load.
 	await nextTask();
 	const root = createRoot(document.createElement("div"));
@@ -47,23 +66,26 @@ async function commitReactRoot(): Promise<void> {
 }
 
 function nextTask(): Promise<void> {
-	return new Promise((resolve) => setTimeout(resolve));
+	return new Promise((resolve) => {
+		setTimeout(resolve);
+	});
 }
 
 /** Render displayed values into static markup, for hosts that evaluate without a view. */
-export async function displayHtml(values: readonly RuntimeValue[], mode?: DisplayMode): Promise<string> {
+export async function displayHtml(values: ReadonlyArray<RuntimeValue>, mode?: DisplayMode): Promise<string> {
 	return (await Promise.all(values.map((value) => valueHtml(value, mode)))).join("");
 }
 
 async function valueHtml(value: RuntimeValue, mode?: DisplayMode): Promise<string> {
 	if (isReactElement(value)) {
-		const server = await import(/* @vite-ignore */ resolveImportDefault("npm:react-dom/server"));
+		// oxlint-disable-next-line typescript/no-unsafe-assignment -- A module loaded by URL has no types.
+		const server: ReactServerModule = await import(/* @vite-ignore */ resolveImportDefault("npm:react-dom/server"));
 		return server.renderToStaticMarkup(value);
 	}
 	if (mode === "table") {
-		const inputs: object = await library.Inputs();
-		// SAFETY: Notebook Kit re-exports Observable Inputs, whose module declares no types.
-		return (inputs as { table(value: RuntimeValue): HTMLElement }).table(value).outerHTML;
+		// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- Observable Inputs declares no types.
+		const inputs = (await library.Inputs()) as InputsModule;
+		return inputs.table(value).outerHTML;
 	}
 	const root = document.createElement("div");
 	// Display a copy, since the element stays in the runtime for other cells. Notebook

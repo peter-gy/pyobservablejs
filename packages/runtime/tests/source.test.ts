@@ -34,5 +34,5 @@ test("parses revision mappings without prototype setters", () => {
 	);
 	const origin = parseNotebookOrigin(value);
 	expect(origin.resolutions?.["__proto__"]).toBe("fedcba9876543210@2");
-	expect(Object.prototype.hasOwnProperty.call(origin.resolutions, "__proto__")).toBe(true);
+	expect(Object.hasOwn(origin.resolutions ?? {}, "__proto__")).toBe(true);
 });

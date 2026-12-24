@@ -11,7 +11,7 @@ function hostWith(fetch: HostFetch, blob: EngineHost["blob"] = () => null) {
 const encoder = new TextEncoder();
 
 test("requests send method, folded headers, and encoded bodies to the host", async () => {
-	const requests: Parameters<HostFetch>[0][] = [];
+	const requests: Array<Parameters<HostFetch>[0]> = [];
 	const fetch = hostWith(async (request) => {
 		requests.push(request);
 		return { status: 201, statusText: "Created", url: request.url, headers: [], body: new Uint8Array() };

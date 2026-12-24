@@ -1,17 +1,19 @@
 import { tableFromArrays as arrow17FromArrays } from "apache-arrow-17";
-import { Table, tableFromArrays, tableFromIPC, vectorFromArray, Int64, TimestampMillisecond } from "apache-arrow";
+import { Int64, Table, tableFromArrays, tableFromIPC, TimestampMillisecond, Utf8, vectorFromArray } from "apache-arrow";
 import { tableFromArrays as flechetteFromArrays, int64 } from "@uwdata/flechette";
 import { expect, test, vi } from "vite-plus/test";
 import { describeDataset, readDataset } from "../src/datasets";
 
 function ipcTable(data: Awaited<ReturnType<typeof readDataset>>["data"]): Table {
-	if (!(data instanceof Uint8Array)) throw new Error("Expected Arrow IPC bytes");
+	if (!(data instanceof Uint8Array)) {
+		throw new Error("Expected Arrow IPC bytes");
+	}
 	return tableFromIPC(data);
 }
 
 test("describes and exports native Arrow without materializing rows", async () => {
 	const table = new Table({
-		id: vectorFromArray([9007199254740993n, null, 7n], new Int64()),
+		id: vectorFromArray([9_007_199_254_740_993n, null, 7n], new Int64()),
 		day: vectorFromArray([new Date("2025-01-02"), null, new Date("2025-01-04")], new TimestampMillisecond()),
 	});
 	vi.spyOn(table, "toArray").mockImplementation(() => {
@@ -29,7 +31,7 @@ test("describes and exports native Arrow without materializing rows", async () =
 	});
 	expect((await readDataset(table, { format: "native" })).data).toBe(table);
 	const restored = ipcTable((await readDataset(table, { format: "arrow" })).data);
-	expect(restored.getChild("id")?.get(0)).toBe(9007199254740993n);
+	expect(restored.getChild("id")?.get(0)).toBe(9_007_199_254_740_993n);
 	expect(restored.getChild("id")?.get(1)).toBeNull();
 	expect(restored.getChild("day")?.get(2)).toBe(+new Date("2025-01-04"));
 });
@@ -46,10 +48,10 @@ test("projects and slices Arrow while retaining types in empty exports", async (
 });
 
 test("exports Arrow 17 record batches with dictionaries and nested values", async () => {
-	const table = arrow17FromArrays({ id: [9007199254740993n], label: ["sample"], values: [[1, 2]] });
+	const table = arrow17FromArrays({ id: [9_007_199_254_740_993n], label: ["sample"], values: [[1, 2]] });
 	const restored = ipcTable((await readDataset(table.concat(table), { format: "arrow" })).data);
 	expect(restored.numRows).toBe(2);
-	expect(restored.getChild("id")?.get(0)).toBe(9007199254740993n);
+	expect(restored.getChild("id")?.get(0)).toBe(9_007_199_254_740_993n);
 	expect(restored.getChild("label")?.get(0)).toBe("sample");
 	expect(Array.from(restored.getChild("values")?.get(1))).toEqual([1, 2]);
 });
@@ -64,7 +66,7 @@ test.each([
 		{ id: 2, label: null },
 	]);
 	const exported = ipcTable((await readDataset([...table], { format: "arrow" })).data);
-	expect(exported.toArray().map((row) => row.toJSON())).toEqual([
+	expect(Array.from(exported, (row) => Object.fromEntries(row))).toEqual([
 		{ id: 1n, label: "first" },
 		{ id: 2n, label: null },
 	]);
@@ -81,7 +83,7 @@ test("row reads reuse native columns across record-batch boundaries", async () =
 
 test("exports Flechette buffers directly and slices through Arrow IPC", async () => {
 	const table = flechetteFromArrays(
-		{ id: [9007199254740993n, 11n], label: ["a", "b"] },
+		{ id: [9_007_199_254_740_993n, 11n], label: ["a", "b"] },
 		{ types: { id: int64() }, useBigInt: true },
 	);
 	vi.spyOn(table, "toArray").mockImplementation(() => {
@@ -90,7 +92,7 @@ test("exports Flechette buffers directly and slices through Arrow IPC", async ()
 	expect((await readDataset(table, { format: "native" })).data).toBe(table);
 	expect(describeDataset(table)?.schemaSource).toBe("native");
 	const restored = ipcTable((await readDataset(table, { format: "arrow", columns: ["id"] })).data);
-	expect(restored.getChild("id")?.get(0)).toBe(9007199254740993n);
+	expect(restored.getChild("id")?.get(0)).toBe(9_007_199_254_740_993n);
 	const sliced = ipcTable((await readDataset(table, { format: "arrow", offset: 1, limit: 1 })).data);
 	expect(sliced.numRows).toBe(1);
 	expect(sliced.getChild("id")?.get(0)).toBe(11n);
@@ -98,13 +100,13 @@ test("exports Flechette buffers directly and slices through Arrow IPC", async ()
 });
 
 test("reads classic SQL row arrays backed by native Arrow row proxies", async () => {
-	const table = arrow17FromArrays({ id: [9007199254740993n, 5n], label: ["a", "b"] });
+	const table = arrow17FromArrays({ id: [9_007_199_254_740_993n, 5n], label: ["a", "b"] });
 	const rows = Object.assign(table.toArray(), { schema: table.schema });
 	expect(describeDataset(rows)?.kind).toBe("rows");
 	expect(describeDataset(rows)?.schemaSource).toBe("native");
 	expect((await readDataset(rows, { format: "rows", columns: ["id"], offset: 1 })).data).toEqual([{ id: 5n }]);
 	const restored = ipcTable((await readDataset(rows, { format: "arrow" })).data);
-	expect(restored.getChild("id")?.get(0)).toBe(9007199254740993n);
+	expect(restored.getChild("id")?.get(0)).toBe(9_007_199_254_740_993n);
 	expect(restored.getChild("label")?.get(1)).toBe("b");
 	expect(describeDataset(table.toArray())?.columns.map((column) => column.name)).toEqual(["id", "label"]);
 	const empty = ipcTable((await readDataset(rows, { format: "arrow", limit: 0 })).data);
@@ -213,7 +215,9 @@ test("keeps Float32 views native and preserves their element type through Arrow"
 	expect((await readDataset(values, { format: "native" })).data).toBe(values);
 	const sliced = (await readDataset(values, { format: "native", offset: 1, limit: 1 })).data;
 	expect(sliced).toBeInstanceOf(Float32Array);
-	if (!(sliced instanceof Float32Array)) throw new Error("Expected native float array");
+	if (!(sliced instanceof Float32Array)) {
+		throw new Error("Expected native float array");
+	}
 	expect(sliced.buffer).toBe(values.buffer);
 	expect(Array.from(sliced)).toEqual([2.5]);
 	const table = ipcTable((await readDataset(values, { format: "arrow", columns: ["value"] })).data);
@@ -222,11 +226,11 @@ test("keeps Float32 views native and preserves their element type through Arrow"
 });
 
 test("reads integer typed arrays exactly and excludes DataView", async () => {
-	const values = new BigInt64Array([9007199254740993n, -2n]);
+	const values = new BigInt64Array([9_007_199_254_740_993n, -2n]);
 	expect((await readDataset(values, { format: "rows", offset: 1 })).data).toEqual([{ value: -2n }]);
 	const table = ipcTable((await readDataset(values, { format: "arrow" })).data);
 	expect(String(table.schema.fields[0]?.type)).toBe("Int64");
-	expect(table.getChild("value")?.get(0)).toBe(9007199254740993n);
+	expect(table.getChild("value")?.get(0)).toBe(9_007_199_254_740_993n);
 	const empty = ipcTable((await readDataset(new Int32Array([2]), { format: "arrow", limit: 0 })).data);
 	expect(empty.numRows).toBe(0);
 	expect(String(empty.schema.fields[0]?.type)).toBe("Int32");
@@ -294,7 +298,7 @@ test("ignores accessor metadata and opaque sample entries during discovery", asy
 test("Arrow projection captures values before asynchronous conversion and retains late columns", async () => {
 	const rows = Array.from({ length: 110 }, (_, id) => ({ id, label: "original" }));
 	const reading = readDataset(rows, { format: "arrow", columns: ["id"] });
-	rows[0]!.id = 999;
+	rows[0].id = 999;
 	expect(
 		ipcTable((await reading).data)
 			.getChild("id")
@@ -334,7 +338,7 @@ test("retains calculated fields added to schema-bearing query rows, including be
 	const table = ipcTable(result.data);
 	expect(table.schema.fields.map((field) => field.name)).toEqual(["id", "total"]);
 	expect(table.getChild("total")?.get(100)).toBe(7n);
-	Object.assign(rows[0]!, { total: 3 });
+	Object.assign(rows[0], { total: 3 });
 	expect(describeDataset(rows)?.columns.map((column) => column.name)).toEqual(["id", "total"]);
 	expect((await readDataset(rows, { format: "rows", limit: 1 })).data).toEqual([{ id: 0, total: 3 }]);
 });
@@ -343,8 +347,8 @@ test("Arrow inference distinguishes shared nested records from cycles", async ()
 	const shared = { x: 1 };
 	const rows = [{ value: { child: shared } }, { value: shared }];
 	const table = ipcTable((await readDataset(rows, { format: "arrow" })).data);
-	expect(table.getChild("value")?.get(0)?.toJSON()).toMatchObject({ child: { x: 1n }, x: null });
-	expect(table.getChild("value")?.get(1)?.toJSON()).toEqual({ child: null, x: 1n });
+	expect(Object.fromEntries(table.getChild("value")?.get(0))).toMatchObject({ child: { x: 1n }, x: null });
+	expect(Object.fromEntries(table.getChild("value")?.get(1))).toEqual({ child: null, x: 1n });
 	interface CyclicRecord {
 		child?: CyclicRecord;
 	}
@@ -358,11 +362,16 @@ test("Arrow number columns are integers unless the whole column has a fraction",
 		{ year: 2025, share: 1, nested: { ids: [1, 2] }, label: "a" },
 		{ year: 2026, share: 0.5, nested: { ids: [3] }, label: "b" },
 	];
-	const types = async (options: { limit?: number }) =>
-		ipcTable((await readDataset(rows, { format: "arrow", ...options })).data).schema.fields.map((field) =>
-			String(field.type),
-		);
-	const expected = ["Int64", "Float64", "Struct<{ids:List<Int64>}>", "Utf8"];
+	const types = async (options: { limit?: number }) => {
+		const { data } = await readDataset(rows, { format: "arrow", ...options });
+		return Object.fromEntries(ipcTable(data).schema.fields.map((field) => [field.name, String(field.type)]));
+	};
+	const expected = {
+		year: "Int64",
+		share: "Float64",
+		nested: "Struct<{ids:List<Int64>}>",
+		label: String(new Utf8()),
+	};
 	expect(await types({})).toEqual(expected);
 	expect(await types({ limit: 1 })).toEqual(expected);
 });

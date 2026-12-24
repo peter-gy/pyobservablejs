@@ -375,7 +375,7 @@ def test_concurrent_read_responses_are_correlated_and_browser_errors_propagate(
         assert await second == 2
         with pytest.raises(
             obs.errors.ReadError,
-            match="UnsupportedValueError: Choose a tabular value",
+            match="^Choose a tabular value$",
         ):
             await first
 

@@ -791,7 +791,7 @@ def test_references_reject_selections_they_cannot_express() -> None:
         variables={"rate": 2},
     ) as notebook:
         rows = notebook.data["rows"]
-        with pytest.raises(TypeError, match="not iterable"):
+        with pytest.raises(TypeError, match="until it is read"):
             iter(cast(Any, rows))
         with pytest.raises(TypeError, match="before selecting columns or rows"):
             rows[:1][0]
@@ -867,3 +867,255 @@ def test_duckdb_in_the_embedded_engine_names_the_engines_that_run_it() -> None:
         pytest.raises(obs.errors.NotebookError, match="headless Chromium"),
     ):
         notebook.data["rows"].to_python()
+
+
+def test_grouped_maps_are_read_as_dictionaries() -> None:
+    with obs.Notebook(
+        obs.js(
+            """
+            const totals = d3.rollup(rows, (v) => d3.sum(v, (d) => d.n), (d) => d.region, (d) => d.year);
+            const byObject = new Map([[{id: 1}, "a"]]);
+            const mixed = new Map([[1, "one"], [true, "yes"]]);
+            """,
+            key="groups",
+        ),
+        variables={
+            "rows": [
+                {"region": "north", "year": 2025, "n": 1},
+                {"region": "north", "year": 2026, "n": 2},
+                {"region": "south", "year": 2026, "n": 3},
+            ]
+        },
+    ) as notebook:
+        totals = notebook.data["totals"]
+        assert totals.to_python() == {"north": {2025: 1, 2026: 2}, "south": {2026: 3}}
+        assert totals["north"][2026].to_python() == 2
+        assert notebook.data["byObject"].to_python() == [({"id": 1}, "a")]
+        assert notebook.data["mixed"].to_python() == [(1, "one"), (True, "yes")]
+
+
+def test_dataframe_round_trips_keep_text_integers_and_empty_columns() -> None:
+    import polars as pl
+
+    frame = pl.DataFrame(
+        {"region": ["N", "S"], "year": [2025, 2026], "rate": [1.0, 0.5]}
+    )
+    with obs.Notebook(
+        obs.js(
+            "const copy = rows.map((d) => ({...d})); const none = rows.filter(() => false);"
+        ),
+        variables={"rows": frame},
+    ) as notebook:
+        copy = notebook.data["copy"]
+        assert copy.to_polars().equals(frame)
+        assert copy[:1].to_polars().schema == frame.schema
+        assert frame.join(copy.to_polars(), on=["region", "year"]).height == 2
+        none = notebook.data["none"]
+        assert none.to_polars().shape == (0, 0)
+        assert none.select("region", "year").to_polars().columns == ["region", "year"]
+        assert none.describe().columns == ()
+
+
+def test_references_select_rows_of_tables_and_plain_arrays() -> None:
+    with obs.Notebook(
+        obs.js(
+            """
+            const table = aq.table({id: [1, 2, 3], name: ["a", "b", "c"]});
+            const pairs = [[1, 2], [3, 4], [5, 6]];
+            const sparse = [{a: 1}, null];
+            """
+        )
+    ) as notebook:
+        assert notebook.data["table"][1].to_python() == {"id": 2, "name": "b"}
+        assert notebook.data["pairs"][1:].to_python() == [[3, 4], [5, 6]]
+        assert notebook.data["sparse"][:1].to_python() == [{"a": 1}]
+
+
+@pytest.mark.parametrize(
+    ("select", "message"),
+    [
+        (lambda data: data["rows"]["id"], "Select it as a column"),
+        (lambda data: data["rows"][5], "Index 5 is outside the 2 items"),
+        (lambda data: data["rows"].select("idd"), "Unknown dataset column: idd"),
+        (lambda data: data["config"]["themes"], 'No property "themes".*theme, n'),
+        (lambda data: data["config"]["n"]["x"], 'Cannot read "x" from a number'),
+    ],
+)
+def test_failed_selections_say_what_the_value_has(select: Any, message: str) -> None:
+    with obs.Notebook(
+        obs.js('const rows = [{id: 1}, {id: 2}]; const config = {theme: "air", n: 1};')
+    ) as notebook:
+        with pytest.raises(obs.errors.ReadError, match=message) as caught:
+            select(notebook.data).to_python()
+        assert "\n" not in str(caught.value)
+        assert caught.value.diagnostics[0].stack
+
+
+def test_values_without_a_python_equivalent_are_named() -> None:
+    with obs.Notebook(
+        obs.js(
+            "const bins = d3.bin()([1, 2, 3]); const run = () => 1; const table = {run};"
+        )
+    ) as notebook:
+        for name, part in (
+            ("bins", r"an array with extra properties \(x0, x1\)"),
+            ("run", "a function"),
+            ("table", "a function"),
+        ):
+            with pytest.raises(obs.errors.SerializationError, match=part):
+                notebook.data[name].to_python()
+        with pytest.raises(obs.errors.ReadError, match="function is not a dataset"):
+            notebook.data["run"].to_polars()
+
+
+def test_errors_name_the_cell_and_input_that_failed() -> None:
+    with obs.Notebook(
+        obs.js("const source = missing + 1;", key="source"),
+        obs.js("const total = source * 2;", key="total"),
+        obs.js("const broken = ;", key="broken"),
+        obs.js('const rows = FileAttachment("rows.csv").csv();', key="rows"),
+    ) as notebook:
+        with pytest.raises(obs.errors.NotebookError, match="source failed: missing is"):
+            notebook.data["total"].to_python()
+        with pytest.raises(KeyError, match="NotebookCell\\('broken'.*Unexpected token"):
+            notebook.data["broken"]
+        with pytest.raises(
+            obs.errors.NotebookError, match='No file is registered as "rows'
+        ):
+            notebook.data["rows"].to_python()
+
+
+def test_references_compare_by_selection_and_have_no_truth_value() -> None:
+    with obs.Notebook(obs.js("const n = 1; const m = 1;", key="cell")) as notebook:
+        n = notebook.data["n"]
+        assert n == notebook.data["n"]
+        assert n != notebook.data["m"]
+        assert notebook.cells["cell"].data == notebook.data[notebook.cells["cell"]]
+        assert len({n, notebook.data["n"], n["x"]}) == 2
+        with pytest.raises(TypeError, match=r"compare.*to_python\(\)"):
+            assert n == 1
+        with pytest.raises(TypeError, match=r"test.*to_python\(\)"):
+            assert n
+        catalog = notebook.data.discover()
+        assert "n" not in catalog.datasets
+
+
+def test_concurrent_writes_and_reads_end_on_the_latest_values(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from observablejs._controller import NotebookController
+
+    with obs.Notebook(
+        obs.js("const total = `${a}:${b}`;"), variables={"a": 0, "b": 0}
+    ) as notebook:
+        total = notebook.data["total"]
+        assert total.to_python() == "0:0"
+        original = NotebookController.set_trait
+        during: list[object] = []
+
+        def read_between_traits(self: Any, name: str, value: object) -> None:
+            if name in {"_variables", "_variable_update"}:
+                during.append(total.to_python())
+            original(self, name, value)
+
+        monkeypatch.setattr(NotebookController, "set_trait", read_between_traits)
+        notebook.variables["a"] = 5
+        monkeypatch.undo()
+        assert set(during) == {"5:0"}
+        notebook.variables["b"] = 1
+        assert total.to_python() == "5:1"
+
+
+def test_cancelling_one_analysis_leaves_other_notebooks_alone() -> None:
+    async def run() -> None:
+        with (
+            obs.Notebook(obs.js("const a = 1;")) as first,
+            obs.Notebook(obs.js("const b = 2;")) as second,
+        ):
+            for _ in range(5):
+                first._analysis_cache = second._analysis_cache = None
+                cancelled = asyncio.create_task(first._analyze_async())
+                kept = asyncio.create_task(second.data.aio["b"].to_python())
+                await asyncio.sleep(0)
+                cancelled.cancel()
+                assert await kept == 2
+                with pytest.raises(asyncio.CancelledError):
+                    await cancelled
+
+    asyncio.run(run())
+
+
+def test_rendering_validates_the_network_policy() -> None:
+    with obs.Notebook(obs.js("display(1)")) as notebook:
+        for network in ("localhost", [1]):
+            with pytest.raises(TypeError, match="sequence of host names"):
+                notebook.render_html(network=cast(Any, network))
+
+
+@pytest.mark.parametrize(
+    "network", [True, ["API.observablehq.com"], ["api.observablehq.com:443"]]
+)
+def test_import_fetches_follow_the_network_policy(
+    network: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    fetched: list[str] = []
+
+    def fetch(specifier: str, **_options: Any) -> dict[str, Any]:
+        fetched.append(specifier)
+        return {"nodes": [{"id": 1, "mode": "js", "value": "rate = 3"}]}
+
+    monkeypatch.setattr("observablejs._imports.fetch_observablehq_document", fetch)
+    with obs.Notebook(
+        obs.ojs('import {rate} from "@me/rates"'), obs.ojs("twice = rate * 2")
+    ) as notebook:
+        assert notebook.data.using(network=network)["twice"].to_python() == 6
+    assert fetched == ["@me/rates"]
+
+
+def test_supplied_imports_answer_pinned_specifiers_of_other_notebooks() -> None:
+    pinned: obs.types.ObservableDocument = {
+        "id": "0123456789abcdef",
+        "nodes": [
+            {"id": 1, "mode": "js", "value": 'import {leaf} from "@u/leaf"'},
+            {"id": 2, "mode": "js", "value": "double = leaf * 2"},
+        ],
+        "resolutions": [
+            {"type": "notebook", "specifier": "@u/leaf", "value": "fedcba9876543210@7"}
+        ],
+    }
+    with (
+        obs.Notebook(obs.ojs("leaf = 21")) as leaf,
+        obs.Notebook.from_observablehq_document(
+            pinned, imports={"@u/leaf": leaf}
+        ) as middle,
+        obs.Notebook(
+            obs.ojs('import {double} from "@u/middle"'),
+            obs.ojs("answer = double"),
+            imports={"@u/middle": middle},
+        ) as notebook,
+    ):
+        data = notebook.data.using(network=False)
+        assert data["answer"].to_python() == 42
+
+
+def test_conflicting_nested_imports_need_a_choice() -> None:
+    def importer(value: int) -> obs.Notebook:
+        leaf = obs.Notebook(obs.ojs(f"leaf = {value}"))
+        return obs.Notebook(
+            obs.ojs('import {leaf} from "@u/leaf"'),
+            obs.ojs(f"value{value} = leaf"),
+            imports={"@u/leaf": leaf},
+        )
+
+    first, second = importer(1), importer(2)
+    supplied = {"@u/first": first, "@u/second": second}
+    with pytest.raises(ValueError, match="different notebooks as '@u/leaf'"):
+        obs.Notebook(imports=supplied)
+    chosen = obs.Notebook(obs.ojs("leaf = 3"))
+    with obs.Notebook(
+        obs.ojs('import {value1} from "@u/first"'),
+        obs.ojs('import {value2} from "@u/second"'),
+        obs.ojs("both = [value1, value2]"),
+        imports={**supplied, "@u/leaf": chosen},
+    ) as notebook:
+        assert notebook.data["both"].to_python() == [3, 3]

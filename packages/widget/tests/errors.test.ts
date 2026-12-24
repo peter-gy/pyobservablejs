@@ -114,7 +114,7 @@ test("clears stale diagnostics on a new mount and rejects callbacks from the old
 		operation: "mount view",
 	});
 	await Promise.resolve();
-	const revision = model.get("_diagnostics")!.revision!;
+	const revision = model.get("_diagnostics")!.revision;
 	sequence = 4;
 	publisher.start(() => sequence);
 	old.report(new Error("late"), {
@@ -151,7 +151,7 @@ test("acknowledges readiness after the requested Python update is applied and re
 	try {
 		widget.render(renderProps(view, document.createElement("div"), controller.signal, host));
 		await expect.poll(() => variableValue(view, "answer")).toBe(1);
-		const generation = view.get("_inspection")!.generation!;
+		const generation = view.get("_inspection")!.generation;
 		let revisionAtResponse: number | undefined;
 		const send = view.send.bind(view);
 		vi.spyOn(view, "send").mockImplementation((...args) => {
@@ -170,7 +170,7 @@ test("acknowledges readiness after the requested Python update is applied and re
 		expect(view.sentMessages()).toHaveLength(0);
 		session.set("_variable_update", { seq: 1, kind: "set", values: { gain: 9 } });
 		await expect.poll(() => view.sentMessages().length).toBe(1);
-		expect(view.sentMessages()[0]!.content).toMatchObject({
+		expect(view.sentMessages()[0].content).toMatchObject({
 			type: "response",
 			id: "checkpoint",
 			result: {
@@ -245,7 +245,7 @@ test("carries readiness state and all diagnostics when trait delivery is delayed
 		await expect.poll(() => variableValue(view, "second")).toBe(2);
 		const delivered = view.savedReadbacks().length;
 		vi.spyOn(view, "save_changes").mockImplementation(() => {});
-		const generation = view.get("_inspection")!.generation!;
+		const generation = view.get("_inspection")!.generation;
 		const request = (id: string, sequence: number) =>
 			view.receiveCustom({
 				kind: "observablejs:access",
@@ -258,7 +258,7 @@ test("carries readiness state and all diagnostics when trait delivery is delayed
 		request("failure", 1);
 		session.set("_variable_update", { seq: 1, kind: "set", values: { fail: true } });
 		await expect.poll(() => view.sentMessages().length).toBe(1);
-		expect(view.sentMessages()[0]!.content).toMatchObject({
+		expect(view.sentMessages()[0].content).toMatchObject({
 			id: "failure",
 			error: { origin: "notebook" },
 			diagnostics: {
@@ -272,7 +272,7 @@ test("carries readiness state and all diagnostics when trait delivery is delayed
 		request("recovery", 2);
 		session.set("_variable_update", { seq: 2, kind: "set", values: { fail: false } });
 		await expect.poll(() => view.sentMessages().length).toBe(2);
-		expect(view.sentMessages()[1]!.content).toMatchObject({
+		expect(view.sentMessages()[1].content).toMatchObject({
 			id: "recovery",
 			result: {
 				ready: true,

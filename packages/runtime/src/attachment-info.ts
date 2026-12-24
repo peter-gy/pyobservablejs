@@ -10,14 +10,22 @@ export type AttachmentInfo = {
  * `./data/../rows.csv` and `rows.csv` name one file. URLs identify themselves.
  */
 export function attachmentName(name: string): string {
-	if (/^[a-z][a-z\d+.-]+:/i.test(name)) return name;
+	if (/^[a-z][a-z\d+.-]+:/i.test(name)) {
+		return name;
+	}
 	const root = name.startsWith("/") ? "/" : "";
-	const parts: string[] = [];
+	const parts: Array<string> = [];
 	for (const part of name.split("/")) {
-		if (part === "" || part === ".") continue;
-		if (part !== "..") parts.push(part);
-		else if (parts.length > 0 && parts.at(-1) !== "..") parts.pop();
-		else if (!root) parts.push(part);
+		if (part === "" || part === ".") {
+			continue;
+		}
+		if (part !== "..") {
+			parts.push(part);
+		} else if (parts.length > 0 && parts.at(-1) !== "..") {
+			parts.pop();
+		} else if (!root) {
+			parts.push(part);
+		}
 	}
 	return root + parts.join("/");
 }

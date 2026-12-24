@@ -1,12 +1,9 @@
-import {
-	FileAttachment,
-	library,
-	runtime as kitRuntime,
-	type NotebookRuntime,
-} from "@observablehq/notebook-kit/runtime";
+import { FileAttachment, library, runtime as kitRuntime } from "@observablehq/notebook-kit/runtime";
+import type { NotebookRuntime } from "@observablehq/notebook-kit/runtime";
 import type { RuntimeValue } from "@observablehq/runtime";
 import { Library } from "@observablehq/stdlib";
-import { attachmentName, type AttachmentInfo } from "./attachment-info";
+import { attachmentName } from "./attachment-info";
+import type { AttachmentInfo } from "./attachment-info";
 import { isCallable, isObjectValue, isString } from "./value-kind";
 
 export type AttachmentRegistry = {
@@ -32,7 +29,11 @@ type DuckDBFileAttachment = {
 	blob(): Promise<Blob>;
 };
 type RuntimeRecord = Record<string, RuntimeValue>;
-type DuckDBMethod<Receiver extends object> = (this: Receiver, ...args: RuntimeValue[]) => RuntimeValue;
+type DuckDBMethod<Receiver extends object> = (this: Receiver, ...args: Array<RuntimeValue>) => RuntimeValue;
+
+type SQLiteModule = {
+	Database: new (bytes: Uint8Array) => ConstructorParameters<typeof ClassicSQLiteDatabaseClient>[0];
+};
 
 const ClassicSQLiteDatabaseClient = new Library().SQLiteDatabaseClient();
 export type SQLiteSource = Parameters<typeof ClassicSQLiteDatabaseClient.open>[0];
@@ -43,15 +44,25 @@ export type SQLiteSource = Parameters<typeof ClassicSQLiteDatabaseClient.open>[0
  */
 export class SQLiteDatabaseClient extends ClassicSQLiteDatabaseClient {
 	static async open(source: SQLiteSource | Promise<SQLiteSource>): Promise<SQLiteDatabaseClient> {
-		const [SQLite, bytes] = await Promise.all([library.SQLite(), Promise.resolve(source).then(sqliteBytes)]);
+		const [SQLite, bytes]: [SQLiteModule, Uint8Array] = await Promise.all([
+			// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- Notebook Kit's sql.js build has no types.
+			library.SQLite() as Promise<SQLiteModule>,
+			Promise.resolve(source).then(sqliteBytes),
+		]);
 		return new SQLiteDatabaseClient(new SQLite.Database(bytes));
 	}
 }
 
 async function sqliteBytes(source: SQLiteSource): Promise<Uint8Array> {
-	if (isString(source)) return fetch(source).then(sqliteBytes);
-	if (source instanceof ArrayBuffer) return new Uint8Array(source);
-	if (source instanceof Uint8Array) return source;
+	if (isString(source)) {
+		return fetch(source).then(sqliteBytes);
+	}
+	if (source instanceof ArrayBuffer) {
+		return new Uint8Array(source);
+	}
+	if (source instanceof Uint8Array) {
+		return source;
+	}
 	return source.arrayBuffer().then(sqliteBytes);
 }
 
@@ -59,7 +70,7 @@ async function sqliteBytes(source: SQLiteSource): Promise<Uint8Array> {
 export function extendRuntimeFileAttachments(runtime: NotebookRuntime, registry: AttachmentRegistry): void {
 	const fileAttachments = runtime.runtime.fileAttachments;
 	runtime.runtime.fileAttachments = (resolve: FileResolver) => {
-		const FileAttachment = fileAttachments(resolve);
+		const FileAttachment: FileAttachmentFactory = fileAttachments(resolve);
 		const attachment = (name: string) => withDatabases(FileAttachment(name), registry);
 		return Object.assign(attachment, { prototype: FileAttachment.prototype });
 	};
@@ -73,8 +84,9 @@ export function createFileAttachment(
 	const attachment = (name: string, base?: string) => {
 		const key = String(name);
 		const registered = base === undefined ? registeredFile(key, registry) : undefined;
-		if (headless && !registered && base === undefined && !URL.canParse(key))
+		if (headless && !registered && base === undefined && !URL.canParse(key)) {
 			throw new Error(`No file is registered as ${JSON.stringify(key)}. Only a displayed page can load it by path`);
+		}
 		return withDatabases(registered ?? FileAttachment(key, base ?? (baseUrl || document.baseURI)), registry);
 	};
 	return Object.assign(attachment, { prototype: FileAttachment.prototype });
@@ -83,7 +95,9 @@ export function createFileAttachment(
 function withDatabases(file: NotebookFile, registry: AttachmentRegistry): NotebookFile {
 	return new Proxy(file, {
 		get(target, property) {
-			if (property === "sqlite") return () => SQLiteDatabaseClient.open(target);
+			if (property === "sqlite") {
+				return () => SQLiteDatabaseClient.open(target);
+			}
 			if (property === "duckdb") {
 				return async () => (await loadDuckDBClient(registry)).open(target, undefined);
 			}
@@ -111,18 +125,22 @@ export async function loadDuckDBClient(registry: AttachmentRegistry) {
 export function createDuckDBClient<T extends object>(DuckDBClient: T, registry: AttachmentRegistry): T {
 	return new Proxy(DuckDBClient, {
 		get(target, property) {
-			if (!isKeyOf(target, property)) return undefined;
+			if (!isKeyOf(target, property)) {
+				return undefined;
+			}
 			const value = target[property];
-			if (!isCallable(value)) return value;
+			if (!isCallable(value)) {
+				return value;
+			}
 			if (property === "of" || property === "sql") {
-				return (...args: RuntimeValue[]) => callDuckDBMethod(value, target, wrapDuckDBArgs(args, registry));
+				return (...args: Array<RuntimeValue>) => callDuckDBMethod(value, target, wrapDuckDBArgs(args, registry));
 			}
 			if (property === "open") {
-				return async (file: DuckDBFile, ...rest: RuntimeValue[]) =>
+				return async (file: DuckDBFile, ...rest: Array<RuntimeValue>) =>
 					callDuckDBMethod(value, target, [await duckDBFile(file, registry), ...rest]);
 			}
 			if (property === "from") {
-				return async (files: Iterable<DuckDBFile>, ...rest: RuntimeValue[]) => {
+				return async (files: Iterable<DuckDBFile>, ...rest: Array<RuntimeValue>) => {
 					const served = await Promise.all(Array.from(files, (file) => duckDBFile(file, registry)));
 					return callDuckDBMethod(value, target, [served, ...rest]);
 				};
@@ -139,16 +157,20 @@ async function duckDBFile(file: DuckDBFile, registry: AttachmentRegistry): Promi
 function callDuckDBMethod<Receiver extends object>(
 	method: CallableFunction,
 	receiver: Receiver,
-	args: RuntimeValue[],
+	args: Array<RuntimeValue>,
 ): RuntimeValue {
-	// SAFETY: DuckDB static methods accept JavaScript runtime values and return a JavaScript runtime value.
+	// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- DuckDB static methods take and return runtime values.
 	return (method as DuckDBMethod<Receiver>).apply(receiver, args);
 }
 
-function wrapDuckDBArgs(args: RuntimeValue[], registry: AttachmentRegistry): RuntimeValue[] {
-	if (args.length === 0) return args;
+function wrapDuckDBArgs(args: Array<RuntimeValue>, registry: AttachmentRegistry): Array<RuntimeValue> {
+	if (args.length === 0) {
+		return args;
+	}
 	const [sources, ...rest] = args;
-	if (isRuntimeArray(sources)) return [wrapDuckDBSourceEntries(sources, registry), ...rest];
+	if (isRuntimeArray(sources)) {
+		return [wrapDuckDBSourceEntries(sources, registry), ...rest];
+	}
 	if (isFileAttachmentLike(sources)) {
 		return [{ [attachmentTableName(sources.name)]: withDuckDBAttachmentUrl(sources, registry) }, ...rest];
 	}
@@ -156,13 +178,15 @@ function wrapDuckDBArgs(args: RuntimeValue[], registry: AttachmentRegistry): Run
 }
 
 function wrapDuckDBSources(sources: RuntimeValue, registry: AttachmentRegistry): RuntimeValue {
-	if (!isRuntimeRecord(sources)) return sources;
+	if (!isRuntimeRecord(sources)) {
+		return sources;
+	}
 	return Object.fromEntries(
 		Object.entries(sources).map(([name, source]) => [name, wrapDuckDBSource(source, registry)]),
 	);
 }
 
-function wrapDuckDBSourceEntries(sources: RuntimeValue[], registry: AttachmentRegistry): RuntimeRecord {
+function wrapDuckDBSourceEntries(sources: Array<RuntimeValue>, registry: AttachmentRegistry): RuntimeRecord {
 	const entries = sources.map((source) => duckDBSourceEntry(source, registry));
 	return Object.fromEntries(entries.filter((entry) => entry !== undefined));
 }
@@ -182,7 +206,9 @@ function duckDBSourceEntry(source: RuntimeValue, registry: AttachmentRegistry): 
 }
 
 function wrapDuckDBSource(source: RuntimeValue, registry: AttachmentRegistry): RuntimeValue {
-	if (isFileAttachmentLike(source)) return withDuckDBAttachmentUrl(source, registry);
+	if (isFileAttachmentLike(source)) {
+		return withDuckDBAttachmentUrl(source, registry);
+	}
 	if (isRuntimeRecord(source) && isFileAttachmentLike(source.file)) {
 		return { ...source, file: withDuckDBAttachmentUrl(source.file, registry) };
 	}
@@ -192,15 +218,21 @@ function wrapDuckDBSource(source: RuntimeValue, registry: AttachmentRegistry): R
 function withDuckDBAttachmentUrl<File extends DuckDBFileAttachment>(file: File, registry: AttachmentRegistry): File {
 	return new Proxy(file, {
 		get(target, property) {
-			if (property === "url") return () => registeredBlobUrl(target, registry);
-			if (!isKeyOf(target, property)) return undefined;
+			if (property === "url") {
+				return () => registeredBlobUrl(target, registry);
+			}
+			if (!isKeyOf(target, property)) {
+				return undefined;
+			}
 			return target[property];
 		},
 	});
 }
 
 function isFileAttachmentLike(value: RuntimeValue): value is DuckDBFileAttachment {
-	if (!isRuntimeRecord(value)) return false;
+	if (!isRuntimeRecord(value)) {
+		return false;
+	}
 	return isString(value.name) && isCallable(value.url) && isCallable(value.blob);
 }
 
@@ -208,30 +240,40 @@ function isRuntimeRecord(value: RuntimeValue): value is RuntimeRecord {
 	return isObjectValue(value) && !isCallable(value) && !isRuntimeArray(value);
 }
 
-function isRuntimeArray(value: RuntimeValue): value is RuntimeValue[] {
+function isRuntimeArray(value: RuntimeValue): value is Array<RuntimeValue> {
 	return Array.isArray(value);
 }
 
 async function registeredBlobUrl(file: DuckDBFileAttachment, registry: AttachmentRegistry): Promise<string> {
 	const cacheKey = attachmentCacheKey(file);
-	if (registry.disposed) return file.url();
+	if (registry.disposed) {
+		return file.url();
+	}
 	const cached = registry.blobUrls.get(cacheKey);
-	if (cached) return cached;
+	if (cached) {
+		return cached;
+	}
 	const promises = blobUrlPromiseMap(registry);
 	const pending = promises.get(cacheKey);
-	if (pending) return pending;
+	if (pending) {
+		return pending;
+	}
 	const next = createRegisteredBlobUrl(file, registry, cacheKey);
 	promises.set(cacheKey, next);
 	try {
 		return await next;
 	} finally {
-		if (promises.get(cacheKey) === next) promises.delete(cacheKey);
+		if (promises.get(cacheKey) === next) {
+			promises.delete(cacheKey);
+		}
 	}
 }
 
 function blobUrlPromiseMap(registry: AttachmentRegistry): Map<string, Promise<string>> {
 	const existing = blobUrlPromises.get(registry);
-	if (existing) return existing;
+	if (existing) {
+		return existing;
+	}
 	const promises = new Map<string, Promise<string>>();
 	blobUrlPromises.set(registry, promises);
 	return promises;
@@ -242,9 +284,13 @@ async function createRegisteredBlobUrl(
 	registry: AttachmentRegistry,
 	cacheKey: string,
 ): Promise<string> {
-	if (!isCallable(URL.createObjectURL)) return file.url();
+	if (!isCallable(URL.createObjectURL)) {
+		return file.url();
+	}
 	const blob = await file.blob();
-	if (registry.disposed) return file.url();
+	if (registry.disposed) {
+		return file.url();
+	}
 	const url = URL.createObjectURL(blob);
 	if (registry.disposed) {
 		URL.revokeObjectURL(url);
@@ -288,9 +334,13 @@ export function registerAttachments(attachments: Record<string, AttachmentInfo>,
 		blobUrls,
 		disposed: false,
 		cleanup() {
-			if (this.disposed) return;
+			if (this.disposed) {
+				return;
+			}
 			this.disposed = true;
-			for (const url of blobUrls.values()) URL.revokeObjectURL(url);
+			for (const url of blobUrls.values()) {
+				URL.revokeObjectURL(url);
+			}
 			blobUrls.clear();
 			blobUrlPromises.delete(this);
 		},

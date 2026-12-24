@@ -80,16 +80,18 @@ Import exceptions through `observablejs.errors`. Each derives from
 | ---------------------- | ----------------------------------------------------------------------------------------------------------------------- |
 | `NotebookError`        | Authored source failed analysis or evaluation. Inspect the cell source and its dependencies.                            |
 | `WidgetError`          | Runtime or widget infrastructure failed. Inspect the component, operation, and browser stack.                           |
-| `SerializationError`   | A browser result could not be represented in the Python preview.                                                        |
-| `ReadError`            | An explicit data read failed, such as a missing value or attachment fetch.                                              |
+| `SerializationError`   | A value has no exact Python equivalent, such as a function or a rendered element.                                       |
+| `ReadError`            | A read selected something that the value does not have, such as a missing property, column, or row.                     |
 | `EngineError`          | The headless engine stopped or could not complete an operation, for example after exceeding its JavaScript heap.        |
 | `ProtocolError`        | A browser message violated the widget contract. It also derives from traitlets' `TraitError` and Python's `ValueError`. |
 | `ViewClosedError`      | The view closed during the operation.                                                                                   |
-| `StaleViewError`       | A newer update or replacement superseded the pending operation.                                                         |
+| `StaleViewError`       | The value or runtime changed since it was selected. Read `data[name]` again.                                            |
 | `NotebookTimeoutError` | The deadline expired. It also derives from Python's `TimeoutError`.                                                     |
 
 Local argument validation uses `TypeError` and `ValueError`.
-A read of a failed notebook cell raises `NotebookError`. Infrastructure failures
+A read of a failed notebook cell raises `NotebookError`. When the failure comes
+from another cell, the message names the input that failed, as in
+`source failed: missing is not defined`. Infrastructure failures
 also reject outstanding browser operations. Errors from another view remain
 with that view.
 
@@ -113,11 +115,11 @@ Both expose `Diagnostic` records:
 | Field             | Meaning                                                                 |
 | ----------------- | ----------------------------------------------------------------------- |
 | `name`, `message` | Original error name and message.                                        |
-| `origin`          | `notebook`, `runtime`, or `widget`.                                     |
+| `origin`          | `notebook`, `runtime`, `widget`, or `engine`.                           |
 | `phase`           | `analysis`, `evaluation`, `rendering`, `serialization`, or `transport`. |
 | `component`       | Repository-relative pyobservablejs source file handling the operation.  |
 | `operation`       | The operation that failed.                                              |
-| `stack`           | Captured browser stack, when available.                                 |
+| `stack`           | Captured JavaScript stack, when available.                              |
 | `cause`           | Nested `ErrorDetail` with its own name, message, stack, and cause.      |
 | `variable`        | Affected variable, when available.                                      |
 | `cell`            | `DiagnosticCell` with key, index, id, mode, and source excerpt.         |

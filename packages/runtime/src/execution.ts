@@ -1,7 +1,8 @@
 import { runtimeImporter } from "./module-context";
 import type { Cell } from "@observablehq/notebook-kit";
 import type { DefineState, Definition as RuntimeDefinition, NotebookRuntime } from "@observablehq/notebook-kit/runtime";
-import { createRuntimeDefinition, type RuntimeCellDefinition, type RuntimeDefinitionOptions } from "./definition";
+import { createRuntimeDefinition } from "./definition";
+import type { RuntimeCellDefinition, RuntimeDefinitionOptions } from "./definition";
 import { defineModuleCell, nextModuleCellId } from "./module-cell";
 
 type RuntimeObserver = Parameters<NotebookRuntime["define"]>[2];

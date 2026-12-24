@@ -1,8 +1,9 @@
 import type { RuntimeValue } from "./values";
-import { structuredCellError, type CellError, type CellResult, type ErrorPhase, type EvaluationToken } from "./state";
+import { structuredCellError } from "./state";
+import type { CellError, CellResult, ErrorPhase, EvaluationToken } from "./state";
 
 export type CellVariableSync = {
-	configure(names: string[], display: boolean): void;
+	configure(names: Array<string>, display: boolean): void;
 	pending(channel: string): void;
 	fulfilled(channel: string, name?: string, value?: RuntimeValue): void;
 	rejected<Cause>(channel: string, cause: Cause, phase: ErrorPhase, variable?: string): void;
@@ -27,7 +28,9 @@ export function createCellStateSync({
 		const generation = (generations.get(channel) ?? 0) + 1;
 		generations.set(channel, generation);
 		const token = begin(channel, generation);
-		if (!token) return null;
+		if (!token) {
+			return null;
+		}
 		statuses.set(channel, "pending");
 		values.delete(channel);
 		errors.delete(channel);
@@ -35,7 +38,9 @@ export function createCellStateSync({
 	};
 
 	const settleIfReady = (token: EvaluationToken) => {
-		if ([...expected].some((channel) => statuses.get(channel) === "pending")) return;
+		if ([...expected].some((channel) => statuses.get(channel) === "pending")) {
+			return;
+		}
 		const resultErrors = [...errors.values()];
 		settle(token, {
 			status: resultErrors.length > 0 ? "error" : "success",
@@ -47,10 +52,16 @@ export function createCellStateSync({
 	return {
 		configure(names, display) {
 			expected.clear();
-			if (display) expected.add("display");
-			for (const name of names) expected.add(`variable:${name}`);
+			if (display) {
+				expected.add("display");
+			}
+			for (const name of names) {
+				expected.add(`variable:${name}`);
+			}
 			for (const channel of expected) {
-				if (!statuses.has(channel)) statuses.set(channel, "pending");
+				if (!statuses.has(channel)) {
+					statuses.set(channel, "pending");
+				}
 			}
 		},
 		pending(channel) {
@@ -60,7 +71,9 @@ export function createCellStateSync({
 			// Observable rejects stale evaluations before notifying observers. A first
 			// generator yield may arrive in a newer input revision than its pending event.
 			const token = start(channel);
-			if (!token) return;
+			if (!token) {
+				return;
+			}
 			statuses.set(channel, "success");
 			if (name !== undefined) {
 				values.set(channel, { name, value });
@@ -70,7 +83,9 @@ export function createCellStateSync({
 		},
 		rejected(channel, error, phase, variable) {
 			const token = start(channel);
-			if (!token) return;
+			if (!token) {
+				return;
+			}
 			statuses.set(channel, "error");
 			values.delete(channel);
 			errors.set(channel, structuredCellError(error, phase, variable));
@@ -81,7 +96,9 @@ export function createCellStateSync({
 			expected.clear();
 			expected.add(channel);
 			const token = start(channel);
-			if (!token) return;
+			if (!token) {
+				return;
+			}
 			statuses.set(channel, "error");
 			errors.set(channel, structuredCellError(error, phase, variable));
 			settleIfReady(token);

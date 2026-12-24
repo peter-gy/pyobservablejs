@@ -2,7 +2,7 @@
 interface HostRequest {
 	method: string;
 	url: string;
-	headers: [string, string][];
+	headers: Array<[string, string]>;
 	body: Uint8Array | null;
 }
 
@@ -11,13 +11,13 @@ export interface HostResponse {
 	status: number;
 	statusText: string;
 	url: string;
-	headers: string[];
+	headers: Array<string>;
 	body: Uint8Array;
 }
 
 /** Operations the embedded V8 host installs before it evaluates the engine bundle. */
 export interface EngineHost {
-	send(header: string, buffers: readonly Uint8Array[]): void;
+	send(header: string, buffers: ReadonlyArray<Uint8Array>): void;
 	/** Resolves with the next JSON request, or `null` after Python closes the engine. */
 	receive(): Promise<string | null>;
 	/** Fetch `data:` or HTTP(S) URLs under the engine's network policy. */
@@ -34,6 +34,8 @@ declare global {
 export function claimHost(): EngineHost {
 	const host = globalThis.__pyobservablejsHost;
 	delete globalThis.__pyobservablejsHost;
-	if (!host) throw new Error("The embedded engine host is unavailable");
+	if (!host) {
+		throw new Error("The embedded engine host is unavailable");
+	}
 	return host;
 }

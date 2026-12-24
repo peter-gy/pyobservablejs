@@ -1,19 +1,21 @@
-import { isNumber, isObjectValue, type RuntimeValue } from "@pyobservablejs/runtime/values";
-import { mountNotebook, type NotebookSpec, type NotebookState } from "@pyobservablejs/runtime";
+import { isNumber, isObjectValue } from "@pyobservablejs/runtime/values";
+import type { RuntimeValue } from "@pyobservablejs/runtime/values";
+import { mountNotebook } from "@pyobservablejs/runtime";
+import type { NotebookSpec, NotebookState } from "@pyobservablejs/runtime";
 
-const app = document.querySelector<HTMLElement>("#app")!;
+const app = document.querySelector<HTMLElement>("#app") ?? document.body;
 
 function region(name: string): HTMLElement {
 	const element = document.createElement("section");
 	element.setAttribute("aria-label", name);
-	app.appendChild(element);
+	app.append(element);
 	return element;
 }
 
 function status(name: string): HTMLOutputElement {
 	const element = document.createElement("output");
 	element.setAttribute("aria-label", name);
-	app.appendChild(element);
+	app.append(element);
 	return element;
 }
 
@@ -21,13 +23,16 @@ function button(label: string, action: () => void): void {
 	const element = document.createElement("button");
 	element.textContent = label;
 	element.addEventListener("click", action);
-	app.appendChild(element);
+	app.append(element);
+}
+
+function transform(value: number): number {
+	return value * 3;
 }
 
 function nativeValues(): void {
 	const identity = status("Native identity");
 	const graph = status("Selection graph");
-	const transform = (value: number) => value * 3;
 	const items = new Map([["count", 7]]);
 	const moment = new Date("2026-01-02T00:00:00Z");
 	const node = document.createElement("strong");
@@ -45,7 +50,9 @@ function nativeValues(): void {
 		variables: { transform, items, moment, node, missing: undefined },
 		selection: [1],
 		onState(state) {
-			if (state.pending) return;
+			if (state.pending) {
+				return;
+			}
 			const received = state.results[1]?.values.received;
 			identity.textContent =
 				isObjectValue(received) &&
@@ -58,7 +65,7 @@ function nativeValues(): void {
 				received.items === items &&
 				received.moment === moment &&
 				received.node === node &&
-				Object.prototype.hasOwnProperty.call(received, "missing") &&
+				Object.hasOwn(received, "missing") &&
 				received.missing === undefined
 					? "All native identities preserved"
 					: "Native identity mismatch";
@@ -91,7 +98,9 @@ function inputs(): void {
 		},
 		{
 			onInput(name, value) {
-				if (isNumber(value)) events.textContent = `${++eventCount} interactions: ${name}=${value}`;
+				if (isNumber(value)) {
+					events.textContent = `${++eventCount} interactions: ${name}=${value}`;
+				}
 			},
 			onState(state) {
 				const total = state.results[2]?.values.total;
@@ -108,7 +117,9 @@ function nativeInputs(): void {
 	const names = ["day", "upload", "uploads", "action", "enabled"] as const;
 	const events = new Map(names.map((name) => [name, status(`${name} event`)]));
 	const values = names.map((name) => status(`${name} value`));
-	for (const output of events.values()) output.textContent = "No events";
+	for (const output of events.values()) {
+		output.textContent = "No events";
+	}
 	const notebook = mountNotebook(
 		region("Native input notebook"),
 		{
@@ -147,12 +158,14 @@ function nativeInputs(): void {
 		{
 			onInput(name, value) {
 				for (const [key, output] of events) {
-					if (key === name) output.textContent = describeInput(value);
+					if (key === name) {
+						output.textContent = describeInput(value);
+					}
 				}
 			},
 			onState(state) {
 				for (const [index, name] of names.entries()) {
-					values[index]!.textContent = describeInput(state.results[index]?.values[name]);
+					values[index].textContent = describeInput(state.results[index]?.values[name]);
 				}
 			},
 		},
@@ -163,10 +176,18 @@ function nativeInputs(): void {
 }
 
 function describeInput(value: RuntimeValue): string {
-	if (value instanceof Date) return `Date:${value.toISOString().slice(0, 10)}`;
-	if (value instanceof File) return `File:${value.name}:${value.size}`;
-	if (value instanceof FileList) return `FileList:${Array.from(value, (file) => file.name).join(",")}`;
-	if (isObjectValue(value)) return "Unexpected object";
+	if (value instanceof Date) {
+		return `Date:${value.toISOString().slice(0, 10)}`;
+	}
+	if (value instanceof File) {
+		return `File:${value.name}:${value.size}`;
+	}
+	if (value instanceof FileList) {
+		return `FileList:${Array.from(value, (file) => file.name).join(",")}`;
+	}
+	if (isObjectValue(value)) {
+		return "Unexpected object";
+	}
 	return String(value);
 }
 
@@ -174,7 +195,7 @@ function shadowStyles(): void {
 	const host = region("Shadow notebook host");
 	const shadow = host.attachShadow({ mode: "open" });
 	const target = document.createElement("div");
-	shadow.appendChild(target);
+	shadow.append(target);
 	mountNotebook(
 		target,
 		{
@@ -251,7 +272,7 @@ function sqlTable(): void {
 		{
 			variables: {
 				amount: 7,
-				db: { sql: (_strings: readonly string[], value: number) => [{ value }] },
+				db: { sql: (_strings: ReadonlyArray<string>, value: number) => [{ value }] },
 			},
 		},
 	);
@@ -283,7 +304,9 @@ function compiledImports(): void {
 		{
 			variables: { override: "override" },
 			onState(state) {
-				if (state.pending) return;
+				if (state.pending) {
+					return;
+				}
 				const values = state.results[0]?.values;
 				result.textContent = [values?.Q, values?.showAll, values?.["viewof$showAll"], values?.themeStyles]
 					.map(describeInput)
@@ -341,7 +364,9 @@ function responsiveWidth(): void {
 		{
 			onState(state) {
 				const measured = state.results[0]?.values.measured;
-				if (!state.pending && isNumber(measured)) width.textContent = String(measured);
+				if (!state.pending && isNumber(measured)) {
+					width.textContent = String(measured);
+				}
 			},
 		},
 	);

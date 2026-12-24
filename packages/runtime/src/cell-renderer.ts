@@ -1,26 +1,28 @@
-import { createCellEvaluation, type CellEvaluation } from "./cell-evaluation";
+import { createCellEvaluation } from "./cell-evaluation";
+import type { CellEvaluation } from "./cell-evaluation";
 import { hostOwnedNames, sourceRuntimeDefinition } from "./ownership";
 import type { Cell } from "@observablehq/notebook-kit";
-import {
-	clear,
-	observe,
-	type Definition as RuntimeDefinition,
-	type DisplayState,
-	type NotebookRuntime,
+import { clear, observe } from "@observablehq/notebook-kit/runtime";
+import type {
+	Definition as RuntimeDefinition,
+	DisplayState,
+	NotebookRuntime,
 } from "@observablehq/notebook-kit/runtime";
 import { defineCompiledRuntimeCell, defineRuntimeCell } from "./execution";
-import { exposedVariableNames, runtimeOutputNames, viewVariableName, type RuntimeCellDefinition } from "./definition";
+import { exposedVariableNames, runtimeOutputNames, viewVariableName } from "./definition";
+import type { RuntimeCellDefinition } from "./definition";
 import { isViewTarget } from "./views";
 import { runtimeDocument } from "./scope";
 import type { NotebookAnalysis } from "./graph";
 import type { NotebookOptions } from "./environment";
+import { runtimeValue } from "./values";
 import type { RuntimeValue } from "./values";
 import type { PendingDisplays } from "./displays";
 import { createCellOutput, createTopLevelError, renderSource } from "./dom";
 import type { CellVariableSync } from "./cell-state";
 import type { RuntimeViewSync } from "./view-inputs";
 import type { NotebookValues } from "./notebook-values";
-import { type DiagnosticCollector } from "./diagnostics";
+import type { DiagnosticCollector } from "./diagnostics";
 
 type DisplayObserver = ReturnType<typeof observe>;
 type ObservedValue = Parameters<DisplayObserver["fulfilled"]>[0];
@@ -69,7 +71,9 @@ export function renderCellTarget(target: CellRenderTarget, context: CellRenderCo
 	const { wrapper, cell } = target;
 	wrapper.replaceChildren();
 	defineCell(target, evaluated, createCellOutput(wrapper, cell));
-	if (target.visible && target.showSource && cell.pinned) appendSource(target, evaluated);
+	if (target.visible && target.showSource && cell.pinned) {
+		appendSource(target, evaluated);
+	}
 }
 
 function defineCell(target: CellRenderTarget, context: EvaluatedCellContext, root: HTMLDivElement): void {
@@ -77,10 +81,12 @@ function defineCell(target: CellRenderTarget, context: EvaluatedCellContext, roo
 	const { runtime, viewSync, variableNames, notebookNames, runtimeProfile } = context;
 	try {
 		const analysis = context.analysis.cells[target.index];
-		if (!analysis) throw new Error(`Missing analysis for notebook cell ${target.index}`);
+		if (!analysis) {
+			throw new Error(`Missing analysis for notebook cell ${target.index}`);
+		}
 		if (!analysis.definition) {
 			context.evaluation.analysisFailure(analysis.error);
-			root.appendChild(createTopLevelError(analysis.error, root.ownerDocument));
+			root.append(createTopLevelError(analysis.error, root.ownerDocument));
 			return;
 		}
 		const definition = analysis.definition;
@@ -100,7 +106,9 @@ function defineCell(target: CellRenderTarget, context: EvaluatedCellContext, roo
 			);
 		const observer: typeof observe = (state, definition) => {
 			const result = safeObserve(state, definition, renderError);
-			if (!visible) Reflect.deleteProperty(result, "_node");
+			if (!visible) {
+				Reflect.deleteProperty(result, "_node");
+			}
 			return result;
 		};
 		if (ownedNames.length === exposed.length && ownedNames.length > 0) {
@@ -152,7 +160,7 @@ function defineCell(target: CellRenderTarget, context: EvaluatedCellContext, roo
 			"definition",
 		);
 		context.values.fail(target.index, error, diagnostic);
-		root.appendChild(createTopLevelError(error, root.ownerDocument));
+		root.append(createTopLevelError(error, root.ownerDocument));
 		sync?.fail(error, "rendering");
 	}
 }
@@ -175,12 +183,16 @@ function createRuntimeInputObserver(
 	definition: RuntimeCellDefinition,
 ): typeof observe {
 	const viewName = viewVariableName(definition);
-	if (!viewName) return observer;
+	if (!viewName) {
+		return observer;
+	}
 	return (state, runtimeDefinition) => {
 		const runtimeObserver = observer(state, runtimeDefinition);
 		const fulfilled = runtimeObserver.fulfilled.bind(runtimeObserver);
 		runtimeObserver.fulfilled = (value: ObservedValue) => {
-			if (isViewTarget(value)) viewSync.register(viewName, value);
+			if (isViewTarget(value)) {
+				viewSync.register(viewName, value);
+			}
 			fulfilled(value);
 		};
 		return runtimeObserver;
@@ -191,14 +203,18 @@ function appendSource(target: CellRenderTarget, context: EvaluatedCellContext): 
 	const { wrapper, cell, sync } = target;
 	const { signal } = context;
 	try {
-		if (!signal.aborted) wrapper.appendChild(renderSource(cell, signal, wrapper.ownerDocument));
+		if (!signal.aborted) {
+			wrapper.append(renderSource(cell, signal, wrapper.ownerDocument));
+		}
 	} catch (error) {
 		context.evaluation.report(
 			error,
 			{ origin: "runtime", phase: "rendering", component: "packages/runtime/src/dom.ts", operation: "render source" },
 			"source",
 		);
-		if (!signal.aborted) wrapper.appendChild(createTopLevelError(error, wrapper.ownerDocument));
+		if (!signal.aborted) {
+			wrapper.append(createTopLevelError(error, wrapper.ownerDocument));
+		}
 		sync?.fail(error, "rendering");
 	}
 }
@@ -208,12 +224,12 @@ function renderVariableCell(
 	root: HTMLDivElement,
 	cell: Cell,
 	sourceDefinition: RuntimeCellDefinition,
-	names: string[],
+	names: Array<string>,
 	observer: typeof observe,
 ): DisplayState {
 	const definition: RuntimeDefinition = {
 		id: cell.id,
-		body: (...values: RuntimeValue[]) =>
+		body: (...values: Array<RuntimeValue>) =>
 			names.length === 1 ? values[0] : Object.fromEntries(names.map((name, index) => [name, values[index]])),
 		inputs: names,
 		outputs: [],
@@ -250,11 +266,14 @@ function createVisibleCellObserver(
 		const fulfilled = observer.fulfilled.bind(observer);
 		observer.fulfilled = (value: ObservedValue) => {
 			const viewName = viewVariableName(definition);
-			// SAFETY: RuntimeValue includes every ECMAScript value returned by Notebook Kit.
-			const nativeValue = value as RuntimeValue;
-			if (viewName) viewSync.register(viewName, nativeValue);
+			const nativeValue = runtimeValue(value);
+			if (viewName) {
+				viewSync.register(viewName, nativeValue);
+			}
 			fulfilled(value);
-			if (renderFailed || !sync) return;
+			if (renderFailed || !sync) {
+				return;
+			}
 			if (!displayName) {
 				sync.fulfilled("display");
 				return;
@@ -304,7 +323,8 @@ function renderSafely(state: DisplayState, render: () => void, onError?: (cause:
 function createInspectFallback(document: Document, cause: ObservedCause): HTMLDivElement {
 	const node = document.createElement("div");
 	node.className = "observablehq";
-	const value = node.appendChild(document.createElement("span"));
+	const value = document.createElement("span");
+	node.append(value);
 	value.className = "observablehq--inspect";
 	value.textContent = `Unable to inspect value: ${cause instanceof Error ? `${cause.name}: ${cause.message}` : String(cause)}`;
 	return node;
@@ -325,8 +345,7 @@ function observeAnonymous(
 				observer.pending();
 			},
 			fulfilled(value) {
-				// SAFETY: RuntimeValue includes every native Observable value.
-				values.fulfilled(index, null, value as RuntimeValue);
+				values.fulfilled(index, null, runtimeValue(value));
 				observer.fulfilled(value);
 			},
 			rejected(cause) {
@@ -347,13 +366,15 @@ function observeDiagnostics(
 		return {
 			...observer,
 			pending() {
-				if (context.signal.aborted) return;
+				if (context.signal.aborted) {
+					return;
+				}
 				context.diagnostics.clearCell(target.index);
 				try {
 					observer.pending();
-				} catch (cause) {
+				} catch (error) {
 					context.evaluation.report(
-						cause,
+						error,
 						{
 							origin: "runtime",
 							phase: "evaluation",
@@ -365,16 +386,17 @@ function observeDiagnostics(
 				}
 			},
 			fulfilled(value) {
-				if (context.signal.aborted) return;
+				if (context.signal.aborted) {
+					return;
+				}
 				if (definition.autodisplay) {
-					// SAFETY: RuntimeValue includes every native Observable value.
-					context.displays.add(value as RuntimeValue, definition.displayMode);
+					context.displays.add(runtimeValue(value), definition.displayMode);
 				}
 				try {
 					observer.fulfilled(value);
-				} catch (cause) {
+				} catch (error) {
 					const diagnostic = context.evaluation.report(
-						cause,
+						error,
 						{
 							origin: "runtime",
 							phase: "rendering",
@@ -383,12 +405,14 @@ function observeDiagnostics(
 						},
 						"observer",
 					);
-					context.values.fail(target.index, cause, diagnostic);
-					target.sync?.fail(cause, "rendering");
+					context.values.fail(target.index, error, diagnostic);
+					target.sync?.fail(error, "rendering");
 				}
 			},
 			rejected(cause) {
-				if (context.signal.aborted) return;
+				if (context.signal.aborted) {
+					return;
+				}
 				context.evaluation.report(
 					cause,
 					{

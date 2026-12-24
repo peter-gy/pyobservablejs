@@ -4,10 +4,16 @@ type WasmSource = EngineResponse | PromiseLike<EngineResponse>;
 
 async function moduleBytes(source: WasmSource): Promise<ArrayBuffer> {
 	const response = await source;
-	if (!(response instanceof EngineResponse)) throw new TypeError("WebAssembly streaming requires a Response");
-	if (!response.ok) throw new TypeError(`WebAssembly response failed with HTTP ${response.status}`);
+	if (!(response instanceof EngineResponse)) {
+		throw new TypeError("WebAssembly streaming requires a Response");
+	}
+	if (!response.ok) {
+		throw new TypeError(`WebAssembly response failed with HTTP ${response.status}`);
+	}
 	const type = response.headers.get("content-type");
-	if (type !== "application/wasm") throw new TypeError(`WebAssembly response has the content type ${type}`);
+	if (type !== "application/wasm") {
+		throw new TypeError(`WebAssembly response has the content type ${type}`);
+	}
 	return response.arrayBuffer();
 }
 

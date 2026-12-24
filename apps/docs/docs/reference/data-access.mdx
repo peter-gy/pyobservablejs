@@ -27,9 +27,9 @@ notebook = obs.Notebook(
 
 notebook.data["sales"].to_polars()
 notebook.data["sales"].select("year", "amount")[:1000].to_pandas()
-notebook.data["report"]["limits"]["year"][0].to_python()   # 2025
-notebook.cells["peak"].data.to_python()                    # 58
-list(notebook.data)                                        # ["sales", "report"]
+notebook.data["report"]["limits"]["year"][0].to_python()  # 2025
+notebook.cells["peak"].data.to_python()  # 58
+list(notebook.data)  # ["sales", "report"]
 ```
 
 Evaluation runs in the [headless engine](../guide/server.mdx) of the native
@@ -41,12 +41,14 @@ wheels. [Views](#read-from-a-view) and [files](#files) work with every wheel.
 | ---------------------------- | --------------------------------------------------------- |
 | `notebook.data["name"]`      | A variable that one cell defines                          |
 | `notebook.data[cell]`        | The value of a cell handle, also available as `cell.data` |
-| `reference["key"]`           | A property of an object, or a column of one row           |
+| `reference["key"]`           | A property of an object, or an entry of a `Map`           |
 | `reference[0]`               | An array item or a row                                    |
 | `reference[10:20]`           | A range of rows or items                                  |
 | `reference.select("a", "b")` | Columns of a dataset, in this order                       |
 
-References are immutable, and each step returns another one. The browser or
+References are immutable, and each step returns another one. A reference has no
+value of its own, so comparing it with a value or iterating over it raises
+`TypeError` until a conversion reads it. The browser or
 engine applies the selection before any data moves to Python. Rows and columns
 come last, so index into nested values first. Row ranges take non-negative
 bounds and no step.
@@ -70,13 +72,23 @@ Every method takes `timeout=30`, in seconds, and `None` waits without a limit. A
 timeout stops the engine, which the next read starts again. Install the library
 that a conversion returns. `to_pandas()` needs both pandas and PyArrow.
 
-Results are detached, so changing them has no effect on the notebook. Dates,
-large integers, and non-finite numbers follow the [conversion
-table](variables-and-serialization.mdx#browser-result-conversion). Dataframe
-conversions keep missing values, 64-bit integers, and nested fields. Columns that
-mix incompatible types raise an error, and `to_python()` reads them.
+Results are detached, so changing them has no effect on the notebook.
+`to_python()` returns objects and `Map` values, such as the result of
+`d3.rollup()`, as dictionaries. Arrays and `Set` values become lists. See the
+[conversion table](variables-and-serialization.mdx#browser-result-conversion) for
+dates, large integers, and non-finite numbers.
 
-Functions and rendered elements have no Python value. Read an element with
+Dataframe conversions keep the column types of Arrow tables and typed arrays.
+JavaScript has one number type, so a column of plain numbers becomes 64-bit
+integers when every value is an integer, and floats otherwise. Text stays text and
+dates become timestamps with milliseconds. Missing values and nested fields are
+kept. Columns that mix incompatible types raise an error, and `to_python()` reads
+them.
+
+Selecting a property, column, or row that a value lacks raises
+[`ReadError`](errors.mdx#exception-types) and lists what it has. Functions,
+rendered elements, and class instances have no Python equivalent and raise
+`SerializationError`. Read an element with
 [`notebook.render_html()`](notebook.mdx#notebookrender_html).
 
 ### Describe a value
@@ -100,7 +112,7 @@ literal URLs that this cell and its dependencies name:
 ```python
 reference = notebook.data["sales"]
 reference.cell      # NotebookCell('sales', mode='js')
-reference.sources   # DataSource records with kind, name, and url
+reference.sources   # () here, or DataSource records with kind, name, and url
 ```
 
 Sources come from the source text. URLs built at run time and requests made by
@@ -124,7 +136,7 @@ A failed cell adds to `errors` and leaves the other datasets readable.
 without a name.
 
 These references are pinned to the value that was discovered. When it has changed,
-a read raises an error that calls the reference stale. Use `notebook.data[name]`
+a read raises `StaleViewError`. Use `notebook.data[name]`
 for the latest value.
 
 ## Choose an engine
@@ -145,8 +157,9 @@ and repeated calls reuse it.
 ```python
 frame = await notebook.data.aio["sales"].to_polars()
 catalog = await notebook.data.aio.discover()
-raw = await notebook.files.aio["sales.csv"].read_bytes()
 ```
+
+`notebook.files.aio[name]` does the same for [files](#files).
 
 Cancelling an engine read stops the engine.
 

@@ -100,7 +100,7 @@ class Variables(MutableMapping[str, object]):
 
         controller = self._notebook._controller
         if controller.set_variables(dict(values, **named)):
-            self._notebook._publish_variables(controller._variable_update["values"])
+            self._notebook._publish_variables(controller.revision.changes)
 
     def clear(self) -> None:
         """Release every name to the notebook."""
@@ -429,7 +429,7 @@ class Notebook(traitlets.HasTraits):
         """Evaluate the selected cells, or all cells, and return their HTML.
 
         The result holds the displayed elements as static markup, without the
-        notebook's stylesheet.
+        notebook's stylesheet. A cell that displays nothing adds nothing.
         """
 
         from ._execution import Evaluation
@@ -576,4 +576,7 @@ class Notebook(traitlets.HasTraits):
             return self._cells[selector.key]
         if isinstance(selector, str):
             return self._cells[selector]
-        raise TypeError("cell selector must be a key, Cell, or NotebookCell")
+        raise TypeError(
+            "cell selector must be a key, Cell, or NotebookCell. Pass several cells as "
+            "separate arguments"
+        )

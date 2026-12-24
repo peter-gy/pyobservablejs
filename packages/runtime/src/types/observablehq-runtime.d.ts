@@ -18,8 +18,10 @@ declare module "@observablehq/runtime" {
 		| RuntimeRecord
 		| RuntimeObject;
 	export type RuntimeLibrary = Record<string, RuntimeValue>;
-	// Observable resolves definition inputs from the notebook graph at runtime.
-	export type VariableDefinition = (...inputs: any[]) => RuntimeValue;
+	// Observable resolves definition inputs from the notebook graph at runtime, so
+	// a definition declares the types that it expects.
+	// oxlint-disable-next-line typescript/no-explicit-any
+	export type VariableDefinition = (...inputs: Array<any>) => RuntimeValue;
 
 	type VariableOptions = {
 		shadow?: Record<string, () => RuntimeValue>;
@@ -51,16 +53,16 @@ declare module "@observablehq/runtime" {
 	export class Module {
 		_runtime: Runtime;
 		_scope: Map<string, Variable>;
-		_builtins: Map<string, readonly [inputs: readonly string[], definition: VariableDefinition]>;
+		_builtins: Map<string, readonly [inputs: ReadonlyArray<string>, definition: VariableDefinition]>;
 		_resolve(name: string): Variable;
 		builtin(name: string, value: RuntimeValue): void;
-		builtin(name: string, inputs: readonly string[], definition: VariableDefinition): void;
+		builtin(name: string, inputs: ReadonlyArray<string>, definition: VariableDefinition): void;
 		variable(observer?: ObserverOption, options?: VariableOptions): Variable;
-		define(inputs: string[], definition: VariableDefinition): Variable;
-		define(name: string | null, inputs: string[], definition: VariableDefinition): Variable;
+		define(inputs: Array<string>, definition: VariableDefinition): Variable;
+		define(name: string | null, inputs: Array<string>, definition: VariableDefinition): Variable;
 		import(name: string, module: Module): Variable;
 		import(remote: string, name: string, module: Module): Variable;
-		redefine(name: string, inputs: string[], definition: VariableDefinition): Variable;
+		redefine(name: string, inputs: Array<string>, definition: VariableDefinition): Variable;
 		value(name: string): Promise<RuntimeValue>;
 	}
 
@@ -72,8 +74,8 @@ declare module "@observablehq/runtime" {
 		_promise: Promise<RuntimeValue>;
 		_definition: RuntimeValue;
 		constructor(type: number, module: Module, observer?: ObserverOption, options?: VariableOptions);
-		define(inputs: string[], definition: VariableDefinition): Variable;
-		define(name: string | null, inputs: string[], definition: VariableDefinition): Variable;
+		define(inputs: Array<string>, definition: VariableDefinition): Variable;
+		define(name: string | null, inputs: Array<string>, definition: VariableDefinition): Variable;
 		import(name: string, module: Module): Variable;
 		import(remote: string, name: string, module: Module): Variable;
 		delete(): Variable;

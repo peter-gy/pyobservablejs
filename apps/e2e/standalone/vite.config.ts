@@ -17,5 +17,5 @@ export default defineConfig({
 	},
 	// Optimize these before the first request, since late discovery reloads the page.
 	optimizeDeps: { include: ["react", "react/jsx-runtime", "react-dom/client"] },
-	server: { host: "127.0.0.1", port: 27346, strictPort: true },
+	server: { host: "127.0.0.1", port: 27_346, strictPort: true },
 });

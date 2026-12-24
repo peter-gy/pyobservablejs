@@ -2,7 +2,7 @@ import { describe, expect, test } from "vite-plus/test";
 import { registerAttachments } from "../src/attachments";
 import { createRuntime, createRuntimeCleanup } from "../src/environment";
 import { createRuntimeInputs } from "../src/inputs";
-import { type RuntimeValue, type Variables } from "../src/values";
+import type { RuntimeValue, Variables } from "../src/values";
 import { waitFor } from "./testing";
 
 function setup(variables: Variables = {}) {
@@ -90,7 +90,9 @@ describe("native input variables", () => {
 		runtime.main
 			.variable({
 				rejected(error) {
-					if (error instanceof Error) rejected = error.message;
+					if (error instanceof Error) {
+						rejected = error.message;
+					}
 				},
 			})
 			.define("inputProbe", ["value"], (value: RuntimeValue) => value);

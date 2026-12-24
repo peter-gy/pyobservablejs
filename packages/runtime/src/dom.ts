@@ -26,7 +26,7 @@ const CSS_VARIABLES = {
 type HighlightLanguage = "html" | "javascript" | "markdown" | "sql" | "tsx" | "typescript";
 
 type HighlightResult = {
-	tokens: ThemedToken[][];
+	tokens: Array<Array<ThemedToken>>;
 	background?: string;
 	color?: string;
 };
@@ -71,14 +71,14 @@ export function createNotebookRoot(parent: HTMLElement, theme: Notebook["theme"]
 	const root = parent.ownerDocument.createElement("div");
 	root.className = `${CLASS_NAMES.notebook} observablehq observablehq-root observablehq--block`;
 	applyNotebookTheme(root, theme);
-	parent.appendChild(root);
+	parent.append(root);
 	return root;
 }
 
 export function appendCellWrapper(root: HTMLElement): HTMLElement {
 	const wrapper = root.ownerDocument.createElement("div");
 	wrapper.className = CLASS_NAMES.cell;
-	root.appendChild(wrapper);
+	root.append(wrapper);
 	return wrapper;
 }
 
@@ -86,7 +86,7 @@ export function createCellOutput(wrapper: HTMLElement, cell: Cell): HTMLDivEleme
 	const output = wrapper.ownerDocument.createElement("div");
 	output.id = `cell-${cell.id}`;
 	output.className = "observablehq observablehq--cell";
-	wrapper.appendChild(output);
+	wrapper.append(output);
 	return output;
 }
 
@@ -115,7 +115,7 @@ export function renderSource(cell: Cell, signal: AbortSignal, document: Document
 	const code = document.createElement("code");
 	code.className = `language-${sourceMode.language ?? cell.mode}`;
 	code.textContent = cell.value;
-	pre.appendChild(code);
+	pre.append(code);
 	panel.append(pre, label);
 
 	void highlightSource(cell, pre, code, signal);
@@ -130,23 +130,33 @@ async function highlightSource(cell: Cell, pre: HTMLPreElement, code: HTMLElemen
 
 	try {
 		const highlighted = await highlightSourceText(cell.value, cell.mode);
-		if (signal.aborted) return;
+		if (signal.aborted) {
+			return;
+		}
 		if (!highlighted) {
 			pre.dataset[DATASET_KEYS.sourceHighlight] = "plain";
 			return;
 		}
 		renderTokenLines(code, highlighted.tokens);
-		if (highlighted.background) pre.style.setProperty(CSS_VARIABLES.sourceBackground, highlighted.background);
-		if (highlighted.color) pre.style.setProperty(CSS_VARIABLES.sourceColor, highlighted.color);
+		if (highlighted.background) {
+			pre.style.setProperty(CSS_VARIABLES.sourceBackground, highlighted.background);
+		}
+		if (highlighted.color) {
+			pre.style.setProperty(CSS_VARIABLES.sourceColor, highlighted.color);
+		}
 		pre.dataset[DATASET_KEYS.sourceHighlight] = "ready";
 	} catch {
-		if (!signal.aborted) pre.dataset[DATASET_KEYS.sourceHighlight] = "plain";
+		if (!signal.aborted) {
+			pre.dataset[DATASET_KEYS.sourceHighlight] = "plain";
+		}
 	}
 }
 
 function highlightSourceText(source: string, mode: Cell["mode"]): Promise<HighlightResult | null> {
 	const sourceMode = SOURCE_MODE_BY_CELL_MODE[mode];
-	if (!sourceMode.language || source.length > MAX_HIGHLIGHT_CHARS) return Promise.resolve(null);
+	if (!sourceMode.language || source.length > MAX_HIGHLIGHT_CHARS) {
+		return Promise.resolve(null);
+	}
 	return getHighlightedSource(source, sourceMode.language);
 }
 
@@ -166,7 +176,7 @@ function getHighlightedSource(source: string, language: HighlightLanguage): Prom
 
 function getHighlighter(): Promise<HighlighterCore> {
 	if (!highlighterPromise) {
-		highlighterPromise = createHighlighter().catch((error) => {
+		highlighterPromise = createHighlighter().catch((error: unknown) => {
 			highlighterPromise = undefined;
 			throw error;
 		});
@@ -203,37 +213,55 @@ async function createHighlighter(): Promise<HighlighterCore> {
 	});
 }
 
-function renderTokenLines(code: HTMLElement, lines: ThemedToken[][]): void {
+function renderTokenLines(code: HTMLElement, lines: Array<Array<ThemedToken>>): void {
 	code.replaceChildren();
 	for (let lineIndex = 0; lineIndex < lines.length; lineIndex++) {
-		if (lineIndex > 0) code.appendChild(code.ownerDocument.createTextNode("\n"));
+		if (lineIndex > 0) {
+			code.append(code.ownerDocument.createTextNode("\n"));
+		}
 		const line = code.ownerDocument.createElement("span");
 		line.className = CLASS_NAMES.sourceLine;
-		for (const token of lines[lineIndex] ?? []) line.appendChild(renderToken(token, code.ownerDocument));
-		code.appendChild(line);
+		for (const token of lines[lineIndex] ?? []) {
+			line.append(renderToken(token, code.ownerDocument));
+		}
+		code.append(line);
 	}
 }
 
 function renderToken(token: ThemedToken, document: Document): Text | HTMLSpanElement {
-	if (!token.color && !token.bgColor && token.fontStyle == null && !token.htmlStyle) {
+	if (!token.color && !token.bgColor && token.fontStyle === undefined && !token.htmlStyle) {
 		return document.createTextNode(token.content);
 	}
 	const span = document.createElement("span");
 	span.className = CLASS_NAMES.sourceToken;
 	span.textContent = token.content;
-	if (token.color) span.style.color = token.color;
-	if (token.bgColor) span.style.backgroundColor = token.bgColor;
-	if (token.fontStyle != null) applyFontStyle(span, token.fontStyle);
+	if (token.color) {
+		span.style.color = token.color;
+	}
+	if (token.bgColor) {
+		span.style.backgroundColor = token.bgColor;
+	}
+	if (token.fontStyle !== undefined) {
+		applyFontStyle(span, token.fontStyle);
+	}
 	if (token.htmlStyle) {
-		for (const [name, value] of Object.entries(token.htmlStyle)) span.style.setProperty(name, value);
+		for (const [name, value] of Object.entries(token.htmlStyle)) {
+			span.style.setProperty(name, value);
+		}
 	}
 	return span;
 }
 
 function applyFontStyle(span: HTMLSpanElement, fontStyle: number): void {
-	if (fontStyle & FONT_STYLE_ITALIC) span.style.fontStyle = "italic";
-	if (fontStyle & FONT_STYLE_BOLD) span.style.fontWeight = "600";
-	if (fontStyle & FONT_STYLE_UNDERLINE) span.style.textDecorationLine = "underline";
+	if (fontStyle & FONT_STYLE_ITALIC) {
+		span.style.fontStyle = "italic";
+	}
+	if (fontStyle & FONT_STYLE_BOLD) {
+		span.style.fontWeight = "600";
+	}
+	if (fontStyle & FONT_STYLE_UNDERLINE) {
+		span.style.textDecorationLine = "underline";
+	}
 	if (fontStyle & FONT_STYLE_STRIKETHROUGH) {
 		span.style.textDecorationLine = span.style.textDecorationLine
 			? `${span.style.textDecorationLine} line-through`

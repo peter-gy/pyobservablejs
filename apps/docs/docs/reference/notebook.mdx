@@ -93,11 +93,14 @@ prices = obs.Notebook(
 prices.data["gross"].to_python()  # 120
 ```
 
-The key is the specifier in the `import` statement, with or without
-`observable:`. A key without a version also serves versioned imports of the same
-notebook. A supplied notebook contributes its cells, attachments, and its own
-`imports`. Its Python variables stay behind, so define shared values in a cell.
-Other specifiers load from ObservableHQ.
+A JavaScript cell writes `observable:` before the notebook name. An Observable
+JavaScript cell uses the name alone, as in `import {vat} from "@shop/rates"`. The
+key works in both forms, and a key without a version also serves versioned imports.
+
+A supplied notebook contributes its cells, attachments, and its own `imports`. When
+two supplied notebooks bring different notebooks of the same name, add the one to
+use. Python variables stay behind, so define shared values in a cell. Other
+specifiers load from ObservableHQ.
 
 ## `Notebook.cells`
 
@@ -176,8 +179,9 @@ static markup. Selectors match `view()`.
 page = notebook.render_html("summary")
 ```
 
-The result holds the displayed elements in notebook order. It excludes the
-notebook's stylesheet and scripts, so inputs in it have no effect.
+The result holds the displayed elements in notebook order. A cell that only defines
+variables displays nothing and adds nothing. The notebook's stylesheet and scripts
+are absent, so inputs in the result have no effect.
 `engine="chromium"` evaluates in headless Chromium, for cells that measure layout,
 draw on a canvas, or query DuckDB. Failed cells raise
 [`obs.errors.NotebookError`](errors.mdx). See [Run notebooks from
@@ -206,6 +210,9 @@ Source, attachments, imports, and theme carry over.
 with notebook.with_variables(rows=[{"amount": 1}]) as scenario:
     scenario.data["total"].to_python()
 ```
+
+A name that no cell reads has no effect. `notebook.graph.external_references` lists
+the names that the cells expect.
 
 ## `Notebook.state`
 

@@ -12,6 +12,7 @@ await test("the pure wheel builds notebooks and views in Pyodide", { timeout: 30
 	assert.ok(wheel, "Run pixi run build-pure to produce dist/pure");
 	const pyodide = await loadPyodide();
 	await pyodide.loadPackage("micropip");
+	// oxlint-disable-next-line typescript/no-unsafe-call -- Pyodide types its file system and results as any.
 	pyodide.FS.writeFile(`/tmp/${wheel}`, readFileSync(new URL(wheel, dist)));
 	const result = await pyodide.runPythonAsync(`
 import micropip
@@ -27,6 +28,7 @@ except ImportError as error:
     headless = str(error)
 [type(view).__name__, view.notebook.cells["answer"].key, headless]
 `);
+	// oxlint-disable-next-line typescript/no-unsafe-call
 	assert.deepEqual(result.toJs(), [
 		"NotebookView",
 		"answer",

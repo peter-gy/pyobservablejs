@@ -1,2 +1,2 @@
-const join = (...parts: string[]) => parts.join("/").replace(/\/+/g, "/");
+const join = (...parts: Array<string>) => parts.join("/").replaceAll(/\/+/g, "/");
 export default { sep: "/", join, resolve: join };

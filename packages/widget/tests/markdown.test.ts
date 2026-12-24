@@ -15,7 +15,9 @@ describe("widget markdown rendering", () => {
 
 		await waitFor(() => {
 			const error = alertText(el);
-			if (error) throw new Error(error);
+			if (error) {
+				throw new Error(error);
+			}
 			return Array.from(el.querySelectorAll("h1")).find(
 				(item) => item.textContent === "Python rows drive an Observable Plot bar chart",
 			);
@@ -39,7 +41,9 @@ describe("widget markdown rendering", () => {
 
 		await waitFor(() => {
 			const error = alertText(el);
-			if (error) throw new Error(error);
+			if (error) {
+				throw new Error(error);
+			}
 			return onlyStrongText(el, "Rendered text");
 		});
 
@@ -62,7 +66,9 @@ describe("widget markdown rendering", () => {
 
 		await waitFor(() => {
 			const error = alertText(el);
-			if (error) throw new Error(error);
+			if (error) {
+				throw new Error(error);
+			}
 			return onlyComposedInspectorString(el, "CUSTOM:** custom**");
 		});
 
@@ -72,8 +78,12 @@ describe("widget markdown rendering", () => {
 
 function onlyStrongText(el: HTMLElement, text: string): HTMLElement | undefined {
 	const matches = Array.from(el.querySelectorAll<HTMLElement>("strong")).filter((item) => item.textContent === text);
-	if (matches.length === 0) return undefined;
-	if (matches.length > 1) throw new Error(`Expected one strong element with ${text}, found ${matches.length}`);
+	if (matches.length === 0) {
+		return undefined;
+	}
+	if (matches.length > 1) {
+		throw new Error(`Expected one strong element with ${text}, found ${matches.length}`);
+	}
 	return matches[0];
 }
 
