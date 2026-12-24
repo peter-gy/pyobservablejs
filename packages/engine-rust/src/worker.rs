@@ -9,7 +9,7 @@ use std::{
         mpsc::{self, Receiver, Sender, SyncSender},
     },
     thread::{self, JoinHandle},
-    time::Duration,
+    time::{Duration, Instant},
 };
 use tokio::sync::{Notify, mpsc::UnboundedSender};
 
@@ -17,6 +17,7 @@ use crate::{cache::ModuleCache, network::Network};
 
 pub(crate) const MAX_MESSAGE: usize = 64 * 1024 * 1024;
 const CLOSE_LIMIT: Duration = Duration::from_secs(5);
+const TERMINATE_INTERVAL: Duration = Duration::from_millis(10);
 const LOG_LINES: usize = 32;
 
 static PROCESS: AtomicU32 = AtomicU32::new(0);
@@ -261,12 +262,34 @@ impl Owner {
     fn stop(&self) -> Result<(), Error> {
         process_check()?;
         self.stopping.store(true, Ordering::Release);
+        // Closing the inbound channel also wakes the isolate thread. Signal the
+        // shutdown first, so the thread leaves its event loop instead of polling
+        // a module that termination interrupted, which deno_core reports as a stall.
+        self.shutdown.notify_one();
         self.inbound.lock()?.take();
+        self.terminate()
+    }
+
+    fn terminate(&self) -> Result<(), Error> {
         if let Some(handle) = self.isolate.lock()?.as_ref() {
             handle.terminate_execution();
         }
-        self.shutdown.notify_one();
         Ok(())
+    }
+
+    /// Stop the isolate and wait until its thread leaves it. V8 drops a
+    /// termination that lands between two tasks, so a loop in the next task needs
+    /// another one.
+    fn stop_and_wait(&self, limit: Duration) -> Result<bool, Error> {
+        self.stop()?;
+        let deadline = Instant::now() + limit;
+        while !self.wait_finished(TERMINATE_INTERVAL)? {
+            if Instant::now() >= deadline {
+                return Ok(false);
+            }
+            self.terminate()?;
+        }
+        Ok(true)
     }
 
     fn wait_finished(&self, duration: Duration) -> Result<bool, Error> {
@@ -341,8 +364,7 @@ impl Engine {
 
     /// Stop the isolate and join its thread, waiting at most five seconds.
     pub fn close(&self) -> Result<(), Error> {
-        self.owner.stop()?;
-        if !self.owner.wait_finished(CLOSE_LIMIT)? {
+        if !self.owner.stop_and_wait(CLOSE_LIMIT)? {
             return Err(Error::Runtime(
                 "Notebook engine teardown exceeded five seconds".into(),
             ));
