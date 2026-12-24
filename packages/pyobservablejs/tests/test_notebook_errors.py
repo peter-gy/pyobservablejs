@@ -8,7 +8,7 @@ from typing import Any
 import observablejs as obs
 import pytest
 import traitlets
-from helpers import Browser
+from helpers import Browser, readback_state
 
 
 @pytest.fixture
@@ -87,7 +87,7 @@ def readback(
     pending: bool = False,
 ) -> None:
     browser.view.set_state(
-        {"_readback": snapshot(revision, errors=errors, pending=pending)}
+        readback_state(snapshot(revision, errors=errors, pending=pending))
     )
 
 
@@ -372,7 +372,7 @@ def test_ready_acknowledges_current_updates_and_recovers_from_prior_errors(
             request,
             {
                 "ready": True,
-                "readback": snapshot(2),
+                "readback": readback_state(snapshot(2)),
                 "diagnostics": {
                     "revision": 2,
                     "sequence": request["params"]["sequence"],
@@ -425,7 +425,7 @@ def test_ready_response_clears_prior_diagnostics_at_the_same_sequence(
             request,
             {
                 "ready": True,
-                "readback": snapshot(2),
+                "readback": readback_state(snapshot(2)),
                 "diagnostics": {"revision": 2, "sequence": 0, "errors": []},
             },
         )
@@ -449,7 +449,7 @@ def test_ready_rejects_a_checkpoint_superseded_by_new_python_updates(
             request,
             {
                 "ready": True,
-                "readback": snapshot(1),
+                "readback": readback_state(snapshot(1)),
                 "diagnostics": {
                     "revision": 2,
                     "sequence": request["params"]["sequence"],
@@ -504,7 +504,7 @@ def test_ready_response_preserves_newer_browser_state(
             request,
             {
                 "ready": True,
-                "readback": snapshot(2),
+                "readback": readback_state(snapshot(2)),
                 "diagnostics": {
                     "revision": 2,
                     "sequence": request["params"]["sequence"],

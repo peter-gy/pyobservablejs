@@ -74,12 +74,14 @@ browser checks.
   read-only snapshots and notify traitlets observers. Keep them as the public
   state access paths. Controller writes go through the `variables` mapping or
   theme assignment. One `update()` call is one patch.
-- `_readback` is one complete wire snapshot with `revision`, `input_revision`,
-  `settled_revision`, `pending`, `results`, and `errors`. Browser
-  transport revisions increase monotonically. Attempt tokens, input revisions,
-  and observer generations reject stale callbacks. Python validates the full
-  shape, accepts a strictly newer transport revision, and replaces
-  `NotebookView.state` once. A view created with `capture_state=False` renders
+- `_readback` names one complete state with `revision`, `input_revision`,
+  `settled_revision`, `pending`, `results`, and `errors`. `results` holds the
+  version of each cell's own `_result_<index>` field, which travels only when the
+  cell changes. Browser transport revisions increase monotonically. Attempt
+  tokens, input revisions, and observer generations reject stale callbacks.
+  Python validates the full shape, replaces `NotebookView.state` once it holds
+  every named result, and asks the publishing tab to resend when it lacks one. A
+  view created with `capture_state=False` renders
   with its initial `ViewState` and skips browser readback publication.
 - Runtime evaluation state contains native values and camelCase fields.
   Snapshot records and graph collections are read-only, while captured native
@@ -94,11 +96,12 @@ browser checks.
   `NotebookCell`, `Notebook.graph`, and `NotebookView.graph`. Full reads
   use correlated custom messages and Arrow IPC buffers. Keep the request client
   separate from metadata types and decoding.
-- `_variables` carries Python-owned values. `_view_values` carries serializable
-  named browser inputs across views. When Python takes ownership of a name,
-  clear its browser value before applying the Python value. Variable patches
-  update the live runtime. Variable replacement rebuilds the runtime so released
-  names return to Notebook Kit evaluation.
+- Each Python-owned value has its own `_variable:<name>` session field, and
+  `_variable_update` names the changed ones in a later message. `_view_values`
+  carries serializable named browser inputs across views. When Python takes
+  ownership of a name, clear its browser value before applying the Python value.
+  Variable patches update the live runtime. Variable replacement rebuilds the
+  runtime so released names return to Notebook Kit evaluation.
 - `NotebookModel` carries authored notebooks through `_spec` and source-backed
   notebooks through `_source`. Source HTML owns its theme and runtime profile.
   Observable-derived HTML also owns source identity and dependency resolutions.

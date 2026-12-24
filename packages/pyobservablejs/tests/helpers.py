@@ -39,6 +39,46 @@ def notebook_session(notebook: obs.Notebook) -> Any:
     return notebook._session or notebook._widget_session()
 
 
+def wire_variables(notebook: obs.Notebook) -> dict[str, Any]:
+    """Return the serialized variables that the browser receives."""
+
+    session = notebook_session(notebook)
+    state = session.get_state()
+    return {name: state[f"_variable:{name}"] for name in state["_variable_names"]}
+
+
+def wire_update(notebook: obs.Notebook) -> dict[str, Any]:
+    """Return the latest variable change with the values that it names."""
+
+    session = notebook_session(notebook)
+    update = dict(session.get_state()["_variable_update"])
+    if update:
+        variables = wire_variables(notebook)
+        update["values"] = {name: variables[name] for name in update.pop("names")}
+    return update
+
+
+def readback_state(
+    snapshot: dict[str, Any], *, publisher: str = "tab"
+) -> dict[str, Any]:
+    """Return the browser message that carries every cell of a complete readback."""
+
+    version = snapshot["revision"]
+    results = snapshot["results"]
+    source = {"publisher": publisher, "version": version}
+    return {
+        "_readback": {
+            **snapshot,
+            "publisher": publisher,
+            "results": dict.fromkeys(results, version),
+        },
+        **{
+            f"_result_{index}": {**source, **result}
+            for index, result in results.items()
+        },
+    }
+
+
 def notebook_from_html_path(path: pathlib.Path, **kwargs: Any) -> obs.Notebook:
     return obs.Notebook.from_file(path, **kwargs)
 

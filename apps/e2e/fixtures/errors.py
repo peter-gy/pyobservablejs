@@ -47,7 +47,6 @@ def _(mo, view):
 
 @app.cell
 def _(mo, view):
-    _ = view.value
     view.raise_for_errors()
     mo.md("Checkpoint healthy")
 

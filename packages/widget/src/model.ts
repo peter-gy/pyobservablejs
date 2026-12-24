@@ -1,4 +1,4 @@
-import type { WireReadback } from "@pyobservablejs/protocol";
+import type { WireCell, WireReadback } from "@pyobservablejs/protocol";
 import { isBoolean, isCallable, isObjectValue, isString } from "@pyobservablejs/runtime/values";
 import type { RenderProps } from "@anywidget/types";
 import { NOTEBOOK_THEMES } from "@pyobservablejs/runtime";
@@ -17,6 +17,20 @@ import type { WireRecord, WireValue, WireValues } from "@pyobservablejs/protocol
 
 export type WireDiagnostics = { revision: number; sequence: number; errors: ReadonlyArray<Diagnostic> };
 
+/** The frontend that wrote a readback field. Every tab that shows one view writes the same model. */
+type Published = { publisher: string };
+
+/** One cell's result. The version is the publisher's readback revision that first included it. */
+export type WireResult = WireCell & Published & { version: number };
+
+export function resultKey(index: string): `_result_${string}` {
+	return `_result_${index}`;
+}
+
+export function variableKey(name: string): `_variable:${string}` {
+	return `_variable:${name}`;
+}
+
 export type WidgetModel = {
 	_diagnostics?: WireDiagnostics | Record<string, never>;
 	_inspection?: { generation: string; value: NotebookInspection | null } | Record<string, never>;
@@ -29,14 +43,17 @@ export type WidgetModel = {
 	_spec?: NotebookSpec;
 	theme?: WireValue;
 	_attachments?: Record<string, AttachmentInfo>;
-	_variables?: WireValues;
+	_variable_names?: Array<string>;
+	[variable: `_variable:${string}`]: WireValue | undefined;
 	_view_values?: WireValues;
+	/** Names the variables that changed. Their fields arrive in an earlier message. */
 	_variable_update?: {
 		seq?: number;
 		kind?: "set" | "replace";
-		values?: WireValues;
+		names?: Array<string>;
 	};
-	_readback?: WireReadback;
+	_readback?: Omit<WireReadback, "results"> & Published & { results: Record<string, number> };
+	[result: `_result_${string}`]: WireResult | undefined;
 	_options?: {
 		show_source?: boolean;
 	};
@@ -70,8 +87,9 @@ export function readCaptureState(model: AnyWidgetModel): boolean {
 	return value;
 }
 
-function readNotebookVariables(model: AnyWidgetModel): WireValues {
-	return readWireValues(model.get("_variables"));
+/** Decode the named variables from their own model fields. */
+export function readVariables(model: AnyWidgetModel, names: ReadonlyArray<string>): Variables {
+	return Object.fromEntries(names.map((name) => [name, revivePythonValue(model.get(variableKey(name)))]));
 }
 
 export function readNotebookSource(model: AnyWidgetModel): string | NotebookSpec {
@@ -79,14 +97,10 @@ export function readNotebookSource(model: AnyWidgetModel): string | NotebookSpec
 	return source?.trim() ? source : (model.get("_spec") ?? {});
 }
 
-export function decodeVariables(values: WireValues): Variables {
-	return Object.fromEntries(Object.entries(values).map(([name, value]) => [name, revivePythonValue(value)]));
-}
-
 export function readNotebookOptions(model: AnyWidgetModel): MountOptions {
 	return {
 		attachments: model.get("_attachments") ?? {},
-		variables: decodeVariables(readNotebookVariables(model)),
+		variables: readVariables(model, model.get("_variable_names") ?? []),
 		showSource: model.get("_options")?.show_source === true,
 		theme: readNotebookTheme(model),
 		keys: readCellKeys(model),

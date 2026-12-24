@@ -4,8 +4,8 @@ from __future__ import annotations
 
 import math
 import pathlib
+import sys
 from collections.abc import Iterable, Iterator, Mapping, MutableMapping, Sequence
-from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, Self, cast
 
 import traitlets
@@ -27,9 +27,7 @@ from ._notebook_cells import Cells, NotebookCell
 from ._observable_fetch import fetch_observablehq_document
 from ._observable_model import notebook_model_from_observablehq_document
 from ._serialize import RuntimeProfile
-from ._variables import deserialize_value, freeze_value
-from ._view import NotebookView
-from ._widget_session import _NotebookSession
+from ._variables import VariableSnapshot, freeze_value
 from .types import (
     CellSelector,
     FileInput,
@@ -45,16 +43,15 @@ if TYPE_CHECKING:
 
     from ._analysis import NotebookAnalysis
     from ._graph import NotebookGraph
+    from ._view import NotebookView
+    from ._widget_session import _NotebookSession
 
 
 def _wrap_marimo(instance: Any) -> Any:
-    try:
-        import marimo
-
-        if marimo.running_in_notebook():
-            return marimo.ui.anywidget(instance)
-    except ImportError:
-        pass
+    # A marimo notebook has imported marimo already. Elsewhere the import is slow.
+    marimo = sys.modules.get("marimo")
+    if marimo is not None and marimo.running_in_notebook():
+        return marimo.ui.anywidget(instance)
     return instance
 
 
@@ -82,7 +79,7 @@ class Variables(MutableMapping[str, object]):
         if name not in self:
             raise unknown_name("Python variable", name, self)
         if self._notebook._controller.release_variable(name):
-            self._notebook._publish_variables([name])
+            self._notebook._publish_variables()
 
     def __iter__(self) -> Iterator[str]:
         return iter(self._notebook.state.variables)
@@ -100,7 +97,7 @@ class Variables(MutableMapping[str, object]):
 
         controller = self._notebook._controller
         if controller.set_variables(dict(values, **named)):
-            self._notebook._publish_variables(controller.revision.changes)
+            self._notebook._publish_variables()
 
     def clear(self) -> None:
         """Release every name to the notebook."""
@@ -298,7 +295,7 @@ class Notebook(traitlets.HasTraits):
         self.set_trait(
             "state",
             NotebookState(
-                variables=freeze_value(deserialize_value(self._controller._variables)),
+                variables=VariableSnapshot(self._controller.revision.variables),
                 files=cast(
                     Mapping[str, FileSnapshot], freeze_value(dict(model.attachments))
                 ),
@@ -306,18 +303,11 @@ class Notebook(traitlets.HasTraits):
             ),
         )
 
-    def _publish_variables(self, names: Iterable[str] | None = None) -> None:
-        wire = self._controller._variables
-        if names is None:
-            variables = freeze_value(deserialize_value(wire))
-        else:
-            values = dict(self.state.variables)
-            for name in names:
-                if name in wire:
-                    values[name] = freeze_value(deserialize_value(wire[name]))
-                else:
-                    values.pop(name, None)
-            variables = MappingProxyType(values)
+    def _publish_variables(self) -> None:
+        variables = VariableSnapshot(
+            self._controller.revision.variables,
+            cast(VariableSnapshot, self.state.variables),
+        )
         self.set_trait(
             "state", NotebookState(variables, self.state.files, self.state.theme)
         )
@@ -412,6 +402,8 @@ class Notebook(traitlets.HasTraits):
         ``capture_state=False`` skips sending evaluated values to Python, which
         leaves ``view.state`` empty.
         """
+
+        from ._view import NotebookView
 
         self._controller._require_open()
         if not isinstance(capture_state, bool):
@@ -554,6 +546,8 @@ class Notebook(traitlets.HasTraits):
     def _widget_session(self) -> _NotebookSession:
         self._controller._require_open()
         if self._session is None:
+            from ._widget_session import _NotebookSession
+
             self._session = _NotebookSession(self._controller, self._model)
         return self._session
 

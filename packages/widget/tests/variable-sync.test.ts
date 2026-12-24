@@ -63,7 +63,7 @@ describe("widget variable sync", () => {
 	test("preserves Python variable names that match object prototype properties", async () => {
 		const { session, view, host } = createNotebookFixture({
 			_spec: { cells: [{ id: 1, mode: "ojs", value: "current = __proto__" }] },
-			_variables: { ["__proto__"]: 2 },
+			variables: { ["__proto__"]: 2 },
 		});
 		const controller = new AbortController();
 
@@ -84,7 +84,7 @@ describe("widget variable sync", () => {
 			_spec: {
 				cells: [seededGainCell, { id: 2, mode: "ojs", value: "total = gain + offset" }],
 			},
-			_variables: { seed: 1, offset: 0 },
+			variables: { seed: 1, offset: 0 },
 		});
 		const el = document.createElement("div");
 		const controller = new AbortController();
@@ -106,7 +106,7 @@ describe("widget variable sync", () => {
 	test("settles a Python patch that adopts the current browser input", async () => {
 		const { session, view, host } = createNotebookFixture({
 			_spec: { cells: [seededGainCell] },
-			_variables: { seed: 1, gain: 7 },
+			variables: { seed: 1, gain: 7 },
 		});
 		const el = document.createElement("div");
 		const controller = new AbortController();
@@ -134,7 +134,7 @@ describe("widget variable sync", () => {
 			_spec: {
 				cells: [seededGainCell, { id: 2, mode: "ojs", value: "current = gain" }],
 			},
-			_variables: { seed: 1, gain: { density: 21 } },
+			variables: { seed: 1, gain: { density: 21 } },
 		});
 		const el = document.createElement("div");
 		const controller = new AbortController();
@@ -209,7 +209,7 @@ describe("widget variable sync", () => {
 			_spec: {
 				cells: [{ id: 1, mode: "ojs", value: "answer = 1", hidden: true }],
 			},
-			_variables: { answer: 41 },
+			variables: { answer: 41 },
 		});
 		const el = document.createElement("div");
 		const controller = new AbortController();
@@ -232,7 +232,7 @@ describe("widget variable sync", () => {
 					},
 				],
 			},
-			_variables: { answer: 41 },
+			variables: { answer: 41 },
 		});
 		const el = document.createElement("div");
 		const controller = new AbortController();
@@ -259,7 +259,7 @@ describe("widget variable sync", () => {
 					{ id: 2, mode: "ojs", value: "doubled = base * 2" },
 				],
 			},
-			_variables: { base: 5 },
+			variables: { base: 5 },
 		});
 		const el = document.createElement("div");
 		const controller = new AbortController();
@@ -294,7 +294,7 @@ viewof gain = {
 					{ id: 2, mode: "ojs", value: "gainKind = typeof gain" },
 				],
 			},
-			_variables: { gain: { pointDensity: 21 } },
+			variables: { gain: { pointDensity: 21 } },
 		});
 		const el = document.createElement("div");
 		const controller = new AbortController();
@@ -443,7 +443,7 @@ viewof image = {
 					{ id: 3, mode: "ojs", value: "doubled = gain * 2" },
 				],
 			},
-			_variables: { seed: 1, gain: 5 },
+			variables: { seed: 1, gain: 5 },
 		});
 		const el = document.createElement("div");
 		const controller = new AbortController();
@@ -473,7 +473,7 @@ viewof image = {
 					{ id: 3, mode: "ojs", value: "doubled = gain * 2" },
 				],
 			},
-			_variables: { seed: 1 },
+			variables: { seed: 1 },
 		});
 		const el = document.createElement("div");
 		const controller = new AbortController();
@@ -501,7 +501,7 @@ viewof image = {
 			_spec: {
 				cells: [seededGainCell, { id: 2, mode: "ojs", value: "doubled = gain * 2" }],
 			},
-			_variables: { seed: 1 },
+			variables: { seed: 1 },
 		});
 		const el = document.createElement("div");
 		const controller = new AbortController();
@@ -532,7 +532,7 @@ viewof image = {
 			_spec: {
 				cells: [seededGainCell, { id: 2, mode: "ojs", value: "doubled = gain * 2" }],
 			},
-			_variables: { seed: 1, gain: 5 },
+			variables: { seed: 1, gain: 5 },
 		});
 		const el = document.createElement("div");
 		const controller = new AbortController();

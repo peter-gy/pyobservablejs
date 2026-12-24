@@ -1,19 +1,19 @@
 import type { Experimental, Host, InitializeProps, RenderProps } from "@anywidget/types";
 import type { NotebookGraph } from "@pyobservablejs/runtime";
-import type { WireValue, WireValues } from "@pyobservablejs/protocol";
+import type { WireReadback, WireValue, WireValues } from "@pyobservablejs/protocol";
 import createWidget from "../src";
+import { resultKey, variableKey } from "../src/model";
 import type { WidgetModel } from "../src/model";
 
 export type Model = RenderProps<WidgetModel>["model"];
 export type TestModel = Model & {
 	saveCount(): number;
-	savedReadbacks(): Array<NonNullable<WidgetModel["_readback"]>>;
+	savedReadbacks(): Array<WireReadback>;
 	sentMessages(): Array<{ content: WireValue; buffers: Array<DataView> }>;
 	receiveCustom(content: WireValue, buffers?: Array<DataView>): void;
 };
 type WidgetDefinition = ReturnType<typeof createWidget>;
-type Readback = NonNullable<WidgetModel["_readback"]>;
-type ReadbackResult = Readback["results"][string];
+type ReadbackResult = WireReadback["results"][string];
 type Listener = (...arguments_: Array<never>) => void;
 
 const experimental: Experimental = {
@@ -54,7 +54,7 @@ class TestWidgetModel implements TestModel {
 
 	readonly #state: WidgetModel;
 	readonly #listeners = new Map<string, Set<Listener>>();
-	readonly #savedReadbacks: Array<Readback> = [];
+	readonly #savedReadbacks: Array<WireReadback> = [];
 	readonly #messages: Array<{ content: WireValue; buffers: Array<DataView> }> = [];
 	#saves = 0;
 	#readbackDirty = false;
@@ -81,15 +81,14 @@ class TestWidgetModel implements TestModel {
 		return this.#saves;
 	}
 
-	savedReadbacks(): Array<Readback> {
+	savedReadbacks(): Array<WireReadback> {
 		return this.#savedReadbacks;
 	}
 
 	save_changes(): void {
 		this.#saves += 1;
-		const readback = this.#state._readback;
-		if (readback && this.#readbackDirty) {
-			this.#savedReadbacks.push(structuredClone(readback));
+		if (this.#readbackDirty) {
+			this.#savedReadbacks.push(structuredClone(readbackValue(this)));
 		}
 		this.#readbackDirty = false;
 	}
@@ -159,11 +158,21 @@ export function createHost(models: ReadonlyMap<string, Model | Promise<Model>>):
 	return host;
 }
 
-export function createSession(initial: Partial<WidgetModel>): TestModel {
+type SessionFields = Partial<WidgetModel> & { variables?: WireValues };
+
+/** The model fields that carry Python variables. */
+function variableFields(variables: WireValues): Partial<WidgetModel> {
+	return {
+		_variable_names: Object.keys(variables),
+		...Object.fromEntries(Object.entries(variables).map(([name, value]) => [variableKey(name), value])),
+	};
+}
+
+export function createSession({ variables = {}, ...initial }: SessionFields): TestModel {
 	return createModel({
 		_model_role: "session",
 		_attachments: {},
-		_variables: {},
+		...variableFields(variables),
 		_view_values: {},
 		_options: {},
 		...initial,
@@ -175,6 +184,7 @@ export function createView(ref = "anywidget:session", cellIndexes: Array<number>
 		_session: ref,
 		_cell_indexes: cellIndexes,
 		_readback: {
+			publisher: "",
 			revision: 0,
 			input_revision: null,
 			settled_revision: null,
@@ -191,17 +201,22 @@ export interface NotebookFixture {
 	host: TestHost;
 }
 
-export function createNotebookFixture(initial: Partial<WidgetModel>): NotebookFixture {
+export function createNotebookFixture(initial: SessionFields): NotebookFixture {
 	const session = createSession(initial);
 	const view = createView();
 	const host = createHost(new Map([["anywidget:session", session]]));
 	return { session, view, host };
 }
 
+/** Deliver a Python change as the session does: values first, then the update that names them. */
 export function setVariables(model: TestModel, seq: number, kind: "set" | "replace", values: WireValues): void {
-	const previous = model.get("_variables");
-	model.set("_variable_update", { seq, kind, values });
-	model.set("_variables", kind === "set" ? { ...previous, ...values } : values);
+	const names = Object.keys(values);
+	for (const [name, value] of Object.entries(values)) {
+		model.set(variableKey(name), value);
+	}
+	const previous = kind === "set" ? (model.get("_variable_names") ?? []) : [];
+	model.set("_variable_names", [...new Set([...previous, ...names])]);
+	model.set("_variable_update", { seq, kind, names });
 }
 
 export function setRange(input: HTMLInputElement, value: number): void {
@@ -315,21 +330,26 @@ function isHidden(item: HTMLElement): boolean {
 	return item.closest("[hidden], [aria-hidden='true']") !== null;
 }
 
-function readCellValues(model: Model): Readback["results"] {
+function readCellValues(model: Model): WireReadback["results"] {
 	return readbackValue(model).results;
 }
 
-function readbackValue(model: Model): Readback {
-	return (
-		model.get("_readback") ?? {
-			revision: 0,
-			input_revision: null,
-			settled_revision: null,
-			pending: false,
-			results: {},
-			errors: [],
+/** The published state, joined from the fields that carry it. */
+export function readbackValue(model: Model): WireReadback {
+	const readback = model.get("_readback");
+	if (!readback) {
+		return { revision: 0, input_revision: null, settled_revision: null, pending: false, results: {}, errors: [] };
+	}
+	const { publisher, results: versions, ...state } = readback;
+	const results = Object.entries(versions).map(([index, version]) => {
+		const { version: published, publisher: source, ...result } = model.get(resultKey(index)) ?? {};
+		if (published !== version || source !== publisher) {
+			throw new Error(`Readback names version ${version} of cell ${index}, which has version ${published}`);
 		}
-	);
+		// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- A matching version means that the result exists.
+		return [index, result as ReadbackResult] as const;
+	});
+	return { ...state, results: Object.fromEntries(results) };
 }
 
 function readCellRecord(record: ReadbackResult | undefined): CellRecord | undefined {

@@ -10,6 +10,7 @@ import {
 	variableValue,
 	waitFor,
 	widget,
+	setVariables,
 } from "./testing";
 
 declare global {
@@ -158,7 +159,7 @@ describe("widget graph and notebook readback", () => {
 		const controller = new AbortController();
 		try {
 			widget.render(renderProps(view, document.createElement("div"), controller.signal, host));
-			await waitFor(() => (evaluationStarted ? true : undefined));
+			await waitFor(() => (evaluationStarted ? cellRecord(view, 0) : undefined));
 			expect(cellRecord(view, 0)).toMatchObject({ status: "pending", values: {}, errors: [] });
 			expect(hasRendered(view)).toBe(false);
 
@@ -197,7 +198,7 @@ describe("widget graph and notebook readback", () => {
 
 		try {
 			widget.render(renderProps(view, document.createElement("div"), controller.signal, host));
-			await waitFor(() => (delayedEvaluationStarted ? true : undefined));
+			await waitFor(() => (delayedEvaluationStarted ? cellRecord(view, 0) : undefined));
 
 			expect(cellRecord(view, 0)).toMatchObject({ status: "success", values: { answer: 42 } });
 			expect(cellRecord(view, 1)).toMatchObject({ status: "pending", values: {}, errors: [] });
@@ -245,7 +246,7 @@ describe("widget graph and notebook readback", () => {
 					{ id: 2, mode: "ojs", value: "doubled = base * 2" },
 				],
 			},
-			_variables: { base: 1 },
+			variables: { base: 1 },
 			_cell_keys: ["slow", "doubled"],
 		});
 		const controller = new AbortController();
@@ -254,8 +255,7 @@ describe("widget graph and notebook readback", () => {
 			await waitFor(() => (slowEvaluationStarted ? true : undefined));
 			expect(await waitFor(() => (variableValue(view, "doubled") === 2 ? true : undefined))).toBe(true);
 
-			session.set("_variable_update", { seq: 1, kind: "set", values: { base: 2 } });
-			session.set("_variables", { base: 2 });
+			setVariables(session, 1, "set", { base: 2 });
 			expect(await waitFor(() => (variableValue(view, "doubled") === 4 ? true : undefined))).toBe(true);
 			expect(cellRecord(view, 0)).toMatchObject({ status: "pending" });
 			expect(view.savedReadbacks().at(-1)).toMatchObject({ pending: true });
@@ -380,7 +380,7 @@ describe("widget graph and notebook readback", () => {
 					{ id: 2, mode: "ojs", value: "doubled = answer * 2" },
 				],
 			},
-			_variables: { answer: 41 },
+			variables: { answer: 41 },
 			_cell_keys: ["answer", "doubled"],
 		});
 		const controller = new AbortController();
@@ -407,7 +407,7 @@ describe("widget graph and notebook readback", () => {
 			_attachments: {
 				"points.csv": { url: "https://static.example/points.csv", mimeType: "text/csv" },
 			},
-			_variables: { rows: [{ x: 10 }, { x: 20 }] },
+			variables: { rows: [{ x: 10 }, { x: 20 }] },
 			_cell_keys: ["rows", "count", "attachmentUrl"],
 		});
 		const controller = new AbortController();
@@ -442,7 +442,7 @@ describe("widget graph and notebook readback", () => {
 					},
 				],
 			},
-			_variables: { base: 1 },
+			variables: { base: 1 },
 			_cell_keys: ["answer"],
 		});
 		const controller = new AbortController();
@@ -454,8 +454,7 @@ describe("widget graph and notebook readback", () => {
 			gate = new Promise<number>((resolve) => {
 				resolveGate = resolve;
 			});
-			session.set("_variable_update", { seq: 1, kind: "replace", values: { base: 2 } });
-			session.set("_variables", { base: 2 });
+			setVariables(session, 1, "replace", { base: 2 });
 
 			await waitFor(() => (!hasRendered(view) ? true : undefined));
 			expect(hasRendered(view)).toBe(false);
@@ -652,7 +651,7 @@ describe("widget graph and notebook readback", () => {
 					},
 				],
 			},
-			_variables: { broken: true },
+			variables: { broken: true },
 			_cell_keys: ["answer"],
 		});
 		const controller = new AbortController();
@@ -669,8 +668,7 @@ describe("widget graph and notebook readback", () => {
 			pending: false,
 		});
 
-		session.set("_variable_update", { seq: 1, kind: "set", values: { broken: false } });
-		session.set("_variables", { broken: false });
+		setVariables(session, 1, "set", { broken: false });
 
 		const recovered = await waitFor(() => {
 			const current = cellRecord(view, 0);
@@ -750,7 +748,7 @@ describe("widget graph and notebook readback", () => {
 					{ id: 2, mode: "ojs", value: "doubled = gain * base" },
 				],
 			},
-			_variables: { base: 2 },
+			variables: { base: 2 },
 			_cell_keys: ["gain", "doubled"],
 		});
 		const controller = new AbortController();
@@ -760,8 +758,7 @@ describe("widget graph and notebook readback", () => {
 		await waitFor(() => (variableValue(view, "doubled") === 6 ? 6 : undefined));
 
 		controller.abort();
-		session.set("_variable_update", { seq: 1, kind: "set", values: { base: 5 } });
-		session.set("_variables", { base: 5 });
+		setVariables(session, 1, "set", { base: 5 });
 		session.set("_view_values", { gain: 9 });
 		await new Promise<void>((resolve) => {
 			window.setTimeout(resolve, 0);

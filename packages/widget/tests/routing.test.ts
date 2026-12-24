@@ -29,7 +29,7 @@ describe("widget routing", () => {
 		definition.render(renderProps(view, el, controller.signal, host));
 
 		expect(await waitFor(() => composedText(el, "42"))).toBeInstanceOf(HTMLElement);
-		expect(variableValue(view, "answer")).toBe(42);
+		await expect.poll(() => variableValue(view, "answer")).toBe(42);
 		expect(host.modelLookups).toEqual(["anywidget:session"]);
 		controller.abort();
 	});

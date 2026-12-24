@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import asyncio
 import gzip
-import urllib.request
 import zlib
 from collections.abc import Iterator, Mapping
 from typing import TYPE_CHECKING, Any
@@ -62,6 +61,8 @@ class FileReference(_File):
         """Return the exact file content."""
 
         self._notebook._controller._require_open()
+        import urllib.request
+
         with urllib.request.urlopen(self._record["url"], timeout=timeout) as response:
             data = response.read()
             encodings = response.headers.get("Content-Encoding", "").split(",")

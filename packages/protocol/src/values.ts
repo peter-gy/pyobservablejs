@@ -86,8 +86,6 @@ export interface RevivedRecord {
 	[name: string]: RevivedValue;
 }
 
-export type VariableValue = RevivedValue | Promise<RevivedValue>;
-
 export function toWireValue<Value>(value: Value, budget: WireBudget = createWireBudget()): WireValue {
 	const available = { ...budget };
 	try {
@@ -456,47 +454,65 @@ function seenWirePair<Left extends object, Right extends object>(
 	return false;
 }
 
-export function revivePythonValue(value: WireValue | undefined): VariableValue {
+export function revivePythonValue(value: WireValue | undefined): RevivedValue {
 	if (Array.isArray(value)) {
-		return resolveMaybePromises(value.map(revivePythonValue), (items) => items);
+		return value.map(revivePythonValue);
 	}
 	if (!isWireRecord(value)) {
 		return value;
 	}
-
-	const type = value[TYPE_KEY];
-	if (type === "datetime") {
-		return new Date(String(value.value));
+	switch (value[TYPE_KEY]) {
+		case "datetime":
+			return new Date(String(value.value));
+		case "bytes":
+			return base64ToBytes(String(value.value));
+		case "number":
+			return reviveNumber(String(value.value));
+		case "bigint":
+			return BigInt(String(value.value));
+		case "table":
+			return reviveTable(value);
+		case "object":
+			return isWireRecord(value.value) ? revivePythonRecord(value.value) : revivePythonValue(value.value);
+		default:
+			return revivePythonRecord(value);
 	}
-	if (type === "bytes") {
-		return base64ToBytes(String(value.value));
-	}
-	if (type === "number") {
-		return reviveNumber(String(value.value));
-	}
-	if (type === "bigint") {
-		return BigInt(String(value.value));
-	}
-	if (type === "object") {
-		return revivePlainPythonObject(value.value);
-	}
-
-	const entries = Object.entries(value).map(([key, entry]) => [key, revivePythonValue(entry)] as const);
-	return resolveMaybePromises(
-		entries.map(([, entry]) => entry),
-		(items) => Object.fromEntries(entries.map(([key], index) => [key, items[index]])) satisfies RevivedRecord,
-	);
 }
 
-function resolveMaybePromises<Result extends RevivedValue>(
-	values: Array<VariableValue>,
-	finish: (values: Array<RevivedValue>) => Result,
-): Result | Promise<Result> {
-	if (!areRevivedValues(values)) {
-		return Promise.all(values.map((value) => Promise.resolve(value))).then(finish);
-	}
-	return finish(values);
+function revivePythonRecord(value: WireRecord): RevivedRecord {
+	return Object.fromEntries(Object.entries(value).map(([key, entry]) => [key, revivePythonValue(entry)]));
 }
+
+/** Build one plain object for each row of a data frame that arrived by column. */
+function reviveTable(table: WireRecord): Array<RevivedRecord> {
+	const rows = Array.from({ length: Number(table.length) }, (): RevivedRecord => ({}));
+	for (const column of Array.isArray(table.columns) ? table.columns : []) {
+		if (!isWireRecord(column) || !isString(column.name) || !Array.isArray(column.values)) {
+			throw new TypeError("Invalid table column");
+		}
+		const { name, type, values } = column;
+		const revive = COLUMN_REVIVERS[String(type)];
+		for (let index = 0; index < rows.length; index++) {
+			const row = rows[index];
+			const cell = values[index];
+			const value = revive ? revive(cell) : cell;
+			if (!row) {
+				continue;
+			}
+			if (name === "__proto__") {
+				Object.defineProperty(row, name, { value, configurable: true, enumerable: true, writable: true });
+			} else {
+				row[name] = value;
+			}
+		}
+	}
+	return rows;
+}
+
+const COLUMN_REVIVERS: Record<string, ((value: WireValue | undefined) => RevivedValue) | undefined> = {
+	datetime: (value) => (isString(value) ? new Date(value) : null),
+	tagged: revivePythonValue,
+};
 
 function revivePlainObject(value: WireValue | undefined): RevivedValue {
 	if (!isWireRecord(value)) {
@@ -505,27 +521,8 @@ function revivePlainObject(value: WireValue | undefined): RevivedValue {
 	return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, reviveSyncedValue(item)]));
 }
 
-function revivePlainPythonObject(value: WireValue | undefined): VariableValue {
-	if (!isWireRecord(value)) {
-		return revivePythonValue(value);
-	}
-	const entries = Object.entries(value).map(([key, entry]) => [key, revivePythonValue(entry)] as const);
-	return resolveMaybePromises(
-		entries.map(([, entry]) => entry),
-		(items) => Object.fromEntries(entries.map(([key], index) => [key, items[index]])) satisfies RevivedRecord,
-	);
-}
-
 function isWireRecord<Value>(value: Value): value is Value & WireRecord {
 	return isObjectValue(value) && !isCallable(value) && !Array.isArray(value);
-}
-
-function isPromiseLike<Value>(value: Value): value is Value & PromiseLike<RevivedValue> {
-	return isObjectValue(value) && "then" in value && isCallable(value.then);
-}
-
-function areRevivedValues(values: Array<VariableValue>): values is Array<RevivedValue> {
-	return values.every((value) => !isPromiseLike(value));
 }
 
 function reviveNumber(value: string): number {

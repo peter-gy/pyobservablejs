@@ -11,6 +11,7 @@ from helpers import (
     BrowserValueSync,
     ScriptTags,
     notebook_session,
+    readback_state,
 )
 from IPython.core.formatters import DisplayFormatter
 
@@ -290,15 +291,11 @@ def test_view_graph_covers_the_cells_that_the_view_evaluates() -> None:
         assert list(view.data) == ["a", "b"]
 
 
-@pytest.mark.parametrize("transport", ["trait", "frontend"])
-def test_view_readback_rejects_an_out_of_order_browser_snapshot(transport: str) -> None:
+def test_view_readback_ignores_an_older_snapshot() -> None:
     view = obs.Notebook(obs.ojs("answer = 42", key="answer")).view()
 
     def receive(wire: dict[str, Any]) -> None:
-        if transport == "frontend":
-            view.set_state({"_readback": wire})
-        else:
-            view.set_trait("_readback", wire)
+        view.set_state(readback_state(wire))
 
     receive(
         {
@@ -333,6 +330,91 @@ def test_view_readback_rejects_an_out_of_order_browser_snapshot(transport: str) 
     assert view.state.result("answer").values == {"answer": 42}
 
 
+def _evaluated(revision: int, **values: object) -> dict[str, Any]:
+    return {
+        "revision": revision,
+        "input_revision": revision,
+        "settled_revision": revision,
+        "pending": False,
+        "results": {
+            str(index): {
+                "revision": revision,
+                "status": "success",
+                "values": {name: value},
+                "errors": [],
+            }
+            for index, (name, value) in enumerate(values.items())
+        },
+        "errors": [],
+    }
+
+
+@pytest.fixture
+def two_cells(
+    monkeypatch: pytest.MonkeyPatch,
+) -> tuple[obs.NotebookView, list[dict[str, Any]]]:
+    view = obs.Notebook(obs.js("const a = 1;"), obs.js("const b = 2;")).view()
+    requests: list[dict[str, Any]] = []
+    monkeypatch.setattr(view, "send", requests.append)
+    return view, requests
+
+
+def test_view_state_keeps_cells_that_a_message_leaves_out(
+    two_cells: tuple[obs.NotebookView, list[dict[str, Any]]],
+) -> None:
+    view, requests = two_cells
+    view.set_state(readback_state(_evaluated(1, a=1, b=2)))
+    first = view.state.results[0]
+
+    message = readback_state(_evaluated(2, a=1, b=3))
+    del message["_result_0"]
+    message["_readback"]["results"]["0"] = 1
+    view.set_state(message)
+
+    assert view.state.values == {"a": 1, "b": 3}
+    assert view.state.results[0] is first
+    assert requests == []
+
+
+def test_view_asks_for_the_results_of_a_rejected_message(
+    two_cells: tuple[obs.NotebookView, list[dict[str, Any]]],
+) -> None:
+    view, requests = two_cells
+    invalid = {"__observablejs_type__": "bigint", "value": "invalid"}
+    with pytest.raises(obs.errors.ProtocolError):
+        view.set_state(readback_state(_evaluated(1, a=invalid, b=2)))
+
+    message = readback_state(_evaluated(2, a=1, b=2))
+    del message["_result_1"]
+    message["_readback"]["results"]["1"] = 1
+    view.set_state(message)
+
+    assert view.state == obs.types.ViewState()
+    assert [(r["type"], r["publisher"]) for r in requests] == [("resend", "tab")]
+    view.set_state(readback_state(_evaluated(3, a=1, b=2)))
+    assert view.state.values == {"a": 1, "b": 2}
+
+
+def test_view_state_follows_the_tab_that_published_last(
+    two_cells: tuple[obs.NotebookView, list[dict[str, Any]]],
+) -> None:
+    view, requests = two_cells
+    view.set_state(readback_state(_evaluated(1, a=1, b=2), publisher="first"))
+    view.set_state(readback_state(_evaluated(5, a=10, b=20), publisher="second"))
+    assert view.state.values == {"a": 10, "b": 20}
+
+    # The first tab sends the one cell that changed since its own last message.
+    message = readback_state(_evaluated(2, a=1, b=3), publisher="first")
+    del message["_result_0"]
+    message["_readback"]["results"]["0"] = 1
+    view.set_state(message)
+    assert view.state.values == {"a": 10, "b": 20}
+    assert [r["publisher"] for r in requests] == ["first"]
+
+    view.set_state(readback_state(_evaluated(3, a=1, b=3), publisher="first"))
+    assert view.state.values == {"a": 1, "b": 3}
+
+
 def test_view_state_moves_from_idle_through_pending_to_settled() -> None:
     notebook = obs.Notebook(obs.ojs("answer = 42", key="answer"))
     view = notebook.view()
@@ -343,23 +425,24 @@ def test_view_state_moves_from_idle_through_pending_to_settled() -> None:
     with pytest.raises(traitlets.TraitError):
         view.state = obs.types.ViewState(input_revision=9)
 
-    view.set_trait(
-        "_readback",
-        {
-            "revision": 1,
-            "input_revision": 0,
-            "settled_revision": None,
-            "pending": True,
-            "results": {
-                "0": {
-                    "revision": 0,
-                    "status": "pending",
-                    "values": {},
-                    "errors": [],
-                }
-            },
-            "errors": [],
-        },
+    view.set_state(
+        readback_state(
+            {
+                "revision": 1,
+                "input_revision": 0,
+                "settled_revision": None,
+                "pending": True,
+                "results": {
+                    "0": {
+                        "revision": 0,
+                        "status": "pending",
+                        "values": {},
+                        "errors": [],
+                    }
+                },
+                "errors": [],
+            }
+        )
     )
 
     pending = view.state
@@ -371,23 +454,24 @@ def test_view_state_moves_from_idle_through_pending_to_settled() -> None:
     assert pending.result("answer").status == "pending"
     assert len(changes) == 1
 
-    view.set_trait(
-        "_readback",
-        {
-            "revision": 2,
-            "input_revision": 0,
-            "settled_revision": 0,
-            "pending": False,
-            "results": {
-                "0": {
-                    "revision": 0,
-                    "status": "success",
-                    "values": {"answer": 42},
-                    "errors": [],
-                }
-            },
-            "errors": [],
-        },
+    view.set_state(
+        readback_state(
+            {
+                "revision": 2,
+                "input_revision": 0,
+                "settled_revision": 0,
+                "pending": False,
+                "results": {
+                    "0": {
+                        "revision": 0,
+                        "status": "success",
+                        "values": {"answer": 42},
+                        "errors": [],
+                    }
+                },
+                "errors": [],
+            }
+        )
     )
 
     settled = view.state
@@ -405,30 +489,31 @@ def test_view_state_exposes_structured_partial_cell_failures() -> None:
     )
     notebook = obs.Notebook(authored)
     view = notebook.view("mixed")
-    view.set_trait(
-        "_readback",
-        {
-            "revision": 1,
-            "input_revision": 0,
-            "settled_revision": 0,
-            "pending": False,
-            "results": {
-                "0": {
-                    "revision": 0,
-                    "status": "error",
-                    "values": {"good": 42},
-                    "errors": [
-                        {
-                            "name": "TypeError",
-                            "message": "invalid value",
-                            "phase": "evaluation",
-                            "variable": "bad",
-                        }
-                    ],
-                }
-            },
-            "errors": [],
-        },
+    view.set_state(
+        readback_state(
+            {
+                "revision": 1,
+                "input_revision": 0,
+                "settled_revision": 0,
+                "pending": False,
+                "results": {
+                    "0": {
+                        "revision": 0,
+                        "status": "error",
+                        "values": {"good": 42},
+                        "errors": [
+                            {
+                                "name": "TypeError",
+                                "message": "invalid value",
+                                "phase": "evaluation",
+                                "variable": "bad",
+                            }
+                        ],
+                    }
+                },
+                "errors": [],
+            }
+        )
     )
 
     result = view.state.result(authored)
@@ -455,22 +540,23 @@ def test_view_state_exposes_structured_partial_cell_failures() -> None:
 
 def test_view_state_exposes_structured_view_failures() -> None:
     view = obs.Notebook(obs.ojs("answer = 42", key="answer")).view()
-    view.set_trait(
-        "_readback",
-        {
-            "revision": 1,
-            "input_revision": 0,
-            "settled_revision": 0,
-            "pending": False,
-            "results": {},
-            "errors": [
-                {
-                    "name": "Error",
-                    "message": "Notebook session unavailable",
-                    "phase": "rendering",
-                }
-            ],
-        },
+    view.set_state(
+        readback_state(
+            {
+                "revision": 1,
+                "input_revision": 0,
+                "settled_revision": 0,
+                "pending": False,
+                "results": {},
+                "errors": [
+                    {
+                        "name": "Error",
+                        "message": "Notebook session unavailable",
+                        "phase": "rendering",
+                    }
+                ],
+            }
+        )
     )
 
     assert view.state.results == ()
@@ -531,7 +617,7 @@ def test_view_readback_rejects_malformed_wire_snapshots(
     wire.update(changes)
 
     with pytest.raises(traitlets.TraitError):
-        view.set_trait("_readback", wire)
+        view.set_state(readback_state(wire))
 
 
 def test_view_state_keeps_results_separate_by_cell_key(
@@ -713,23 +799,24 @@ def test_view_readback_requires_canonical_selected_indexes(index: str) -> None:
     view = obs.Notebook(obs.ojs("answer = 42", key="answer")).view()
     previous = view.state
     with pytest.raises(traitlets.TraitError):
-        view.set_trait(
-            "_readback",
-            {
-                "revision": 1,
-                "input_revision": 0,
-                "settled_revision": 0,
-                "pending": False,
-                "results": {
-                    index: {
-                        "revision": 0,
-                        "status": "success",
-                        "values": {"answer": 42},
-                        "errors": [],
-                    }
-                },
-                "errors": [],
-            },
+        view.set_state(
+            readback_state(
+                {
+                    "revision": 1,
+                    "input_revision": 0,
+                    "settled_revision": 0,
+                    "pending": False,
+                    "results": {
+                        index: {
+                            "revision": 0,
+                            "status": "success",
+                            "values": {"answer": 42},
+                            "errors": [],
+                        }
+                    },
+                    "errors": [],
+                }
+            )
         )
     assert view.state is previous
 
@@ -759,11 +846,11 @@ def test_view_readback_rejects_invalid_values_before_consuming_revision(
         "errors": [],
     }
     with pytest.raises(traitlets.TraitError, match="serialized value"):
-        view.set_state({"_readback": wire})
+        view.set_state(readback_state(wire))
     assert view.state is previous
 
     wire["results"]["0"]["values"]["answer"]["value"] = "9007199254740993"
-    view.set_state({"_readback": wire})
+    view.set_state(readback_state(wire))
     assert view.state.result("answer").values["answer"] == 9007199254740993
 
     assert view.state.result("answer").values["__observablejs_type__"] == tag_name_value

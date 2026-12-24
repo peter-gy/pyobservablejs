@@ -281,7 +281,10 @@ test("reports response transport failures through the view diagnostic boundary",
 	connectRequests(model, fixture(), controller.signal, {
 		ready: async () => {},
 		onError,
-		checkpoint: () => ({ readback: model.get("_readback")!, diagnostics: { revision: 1, sequence: 0, errors: [] } }),
+		checkpoint: () => ({
+			readback: { _readback: model.get("_readback")! },
+			diagnostics: { revision: 1, sequence: 0, errors: [] },
+		}),
 	});
 	vi.spyOn(model, "send").mockImplementation(() => {
 		throw new Error("response transport failed");

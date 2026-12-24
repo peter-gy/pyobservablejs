@@ -5,6 +5,6 @@ export default defineConfig({
 		outDir: "dist/browser",
 		lib: { entry: "src/browser.ts", formats: ["es"], fileName: () => "browser.js" },
 		minify: true,
-		rolldownOptions: { output: { chunkFileNames: "[name].js" } },
+		rolldownOptions: { output: { chunkFileNames: "[name].js", minify: true } },
 	},
 });

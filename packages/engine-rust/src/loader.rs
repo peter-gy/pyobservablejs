@@ -1,10 +1,16 @@
 use deno_core::{
     ModuleLoadOptions, ModuleLoadReferrer, ModuleLoadResponse, ModuleLoader, ModuleSource,
     ModuleSourceCode, ModuleSpecifier, ModuleType, RequestedModuleType, ResolutionKind,
-    error::ModuleLoaderError, resolve_import,
+    SourceCodeCacheInfo, error::ModuleLoaderError, resolve_import,
 };
 use deno_error::JsErrorBox;
-use std::sync::Arc;
+use std::{
+    borrow::Cow,
+    collections::HashMap,
+    future::{self, Future},
+    pin::Pin,
+    sync::{Arc, OnceLock, RwLock},
+};
 
 use crate::{
     cache::ModuleCache,
@@ -17,6 +23,21 @@ mod engine {
 
 /// Scheme of the engine bundle's embedded modules.
 pub const ENGINE_SCHEME: &str = "pyobservablejs";
+
+/// Code that V8 compiled from the engine bundle, which later isolates of the
+/// process reuse instead of compiling the same modules again.
+static COMPILED: OnceLock<RwLock<HashMap<String, &'static [u8]>>> = OnceLock::new();
+
+fn compiled(specifier: &ModuleSpecifier) -> SourceCodeCacheInfo {
+    let code = COMPILED
+        .get()
+        .and_then(|modules| modules.read().ok()?.get(specifier.as_str()).copied());
+    // The bundle is constant, so a specifier identifies its source without a hash.
+    SourceCodeCacheInfo {
+        hash: 0,
+        data: code.map(Cow::Borrowed),
+    }
+}
 
 /// Load the embedded engine modules, and notebook imports from `data:` and
 /// HTTP(S) URLs under the engine's network policy.
@@ -56,7 +77,7 @@ impl ModuleLoader for Loader {
                             module_type,
                             ModuleSourceCode::String((*source).to_owned().into()),
                             specifier,
-                            None,
+                            Some(compiled(specifier)),
                         )
                     })
                     .ok_or_else(|| {
@@ -76,5 +97,19 @@ impl ModuleLoader for Loader {
                 None,
             ))
         }))
+    }
+
+    fn code_cache_ready(
+        &self,
+        specifier: ModuleSpecifier,
+        _hash: u64,
+        code: &[u8],
+    ) -> Pin<Box<dyn Future<Output = ()>>> {
+        if let Ok(mut modules) = COMPILED.get_or_init(RwLock::default).write() {
+            modules
+                .entry(specifier.into())
+                .or_insert_with(|| Box::leak(code.into()));
+        }
+        Box::pin(future::ready(()))
     }
 }

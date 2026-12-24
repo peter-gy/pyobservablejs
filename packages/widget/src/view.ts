@@ -1,16 +1,16 @@
 import { connectNotebookSources } from "./imports";
-import { isNumber } from "@pyobservablejs/runtime/values";
+import { isNumber, isString } from "@pyobservablejs/runtime/values";
 import type { RenderProps } from "@anywidget/types";
 import { mountNotebook, showNotebookError } from "@pyobservablejs/runtime";
 import type { MountedNotebook, RuntimeValue, Variables } from "@pyobservablejs/runtime";
 import {
-	decodeVariables,
 	isRecord,
 	readNotebookOptions,
 	readNotebookSource,
 	readNotebookTheme,
 	readNotebookSessionRef,
 	readSelectedCellIndexes,
+	readVariables,
 	readWireValues,
 	SESSION_MODEL_CHANGE_EVENTS,
 	VIEW_MODEL_CHANGE_EVENTS,
@@ -228,13 +228,15 @@ async function mountView(
 		}
 		lastSequence = patch.seq;
 		onSequence(lastSequence);
+		if (!patch.kind) {
+			return;
+		}
+		clearInputs(patch.names);
+		const variables = readVariables(model, patch.names);
 		if (patch.kind === "set") {
-			const variables = decodeVariables(patch.values);
-			clearInputs(Object.keys(variables));
 			mounted.updateVariables(variables);
-		} else if (patch.kind === "replace") {
-			clearInputs([...Object.keys(readWireValues(model.get("_variables"))), ...Object.keys(patch.values)]);
-			mounted.replaceVariables(decodeVariables(patch.values));
+		} else {
+			mounted.replaceVariables(variables);
 		}
 	}, "apply Python variables");
 	for (const event of SESSION_MODEL_CHANGE_EVENTS) {
@@ -330,18 +332,18 @@ async function mountView(
 type VariableUpdate = {
 	seq: number;
 	kind: "set" | "replace" | undefined;
-	values: WireValues;
+	names: ReadonlyArray<string>;
 };
 
 function variableUpdate(model: AnyWidgetModel): VariableUpdate {
 	const value = model.get("_variable_update");
 	if (!isRecord(value)) {
-		return { seq: 0, kind: undefined, values: {} };
+		return { seq: 0, kind: undefined, names: [] };
 	}
 	return {
 		seq: isNumber(value.seq) && Number.isSafeInteger(value.seq) && value.seq >= 0 ? value.seq : 0,
 		kind: value.kind === "set" || value.kind === "replace" ? value.kind : undefined,
-		values: readWireValues(value.values),
+		names: Array.isArray(value.names) ? value.names.filter(isString) : [],
 	};
 }
 

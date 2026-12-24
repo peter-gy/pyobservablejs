@@ -123,11 +123,6 @@ def _(create_view, mo, notebook):
 
 @app.cell
 def _(focused, fresh, full, mo, uncaptured):
-    _ = full.value
-    _ = focused.value
-    if fresh is not None:
-        _ = fresh.value
-
     def state_text(view):
         state = view.state
         if state.input_revision is None:
@@ -198,7 +193,6 @@ def _(mo, obs):
 
 @app.cell
 def _(imported_view, mo):
-    _ = imported_view.value
     _state = imported_view.state
     _text = "pending"
     if (
@@ -418,7 +412,6 @@ def _(mo, table_view):
     import html
     import json
 
-    _ = table_view.value
     _state = table_view.state
     _text = "pending"
     if _state.input_revision is not None and not _state.pending:
@@ -485,10 +478,6 @@ def _(mo, obs):
 
 @app.cell
 def _(classic_first, classic_second, classic_third, classic_fourth, mo):
-    _ = classic_first.value
-    _ = classic_second.value
-    _ = classic_third.value
-    _ = classic_fourth.value
     _reports = []
     for _index, _view in enumerate(
         (classic_first, classic_second, classic_third, classic_fourth)
@@ -545,7 +534,6 @@ def _(large_notebook, mo):
 
 @app.cell
 def _(large_view, large_uncaptured, mo):
-    _ = large_view.value
     _state = large_view.state
     _text = "pending"
     if _state.input_revision is not None and not _state.pending:
@@ -639,7 +627,6 @@ def _(mo, sql_notebook):
 
 @app.cell
 def _(mo, sql_view):
-    _ = sql_view.value
     _state = sql_view.state
     _text = "pending"
     if _state.input_revision is not None and not _state.pending:
@@ -787,7 +774,6 @@ def _(get_updated_data, mo):
 
 @app.cell
 def _(data_view, mo):
-    _ = data_view.value
     _graph = data_view.graph
     _text = (
         "pending"
