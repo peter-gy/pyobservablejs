@@ -3,8 +3,6 @@ import path from "node:path";
 
 import docusaurusPluginLlms from "docusaurus-plugin-llms";
 
-const MARIMO_EXECUTION_FENCE = "python marimo echo=false server-output=false";
-const codeBlockPattern = () => /^```([^\r\n]*)\r?\n([\s\S]*?)^```[ \t]*(?:\r?\n|$)/gm;
 const normalizeRoute = (value) => {
 	const route = `/${value.replaceAll(/^\/+|\/+$/g, "")}`;
 	return route === "/" ? route : route.replace(/\/+$/, "");
@@ -31,21 +29,9 @@ export function validateLlmsLinks(source, baseUrl, routesPaths) {
 }
 
 export function cleanLlmsFullText(source) {
-	const blocks = [...source.matchAll(codeBlockPattern())].map((match) => ({
-		info: match[1],
-		body: match[2],
-	}));
-	const visiblePython = new Set(blocks.flatMap((block) => (block.info === "python" ? [block.body] : [])));
-	const executionBlocks = blocks.filter((block) => block.info === MARIMO_EXECUTION_FENCE);
-	const unmatched = executionBlocks.find((block) => !visiblePython.has(block.body));
-
-	if (unmatched) {
-		throw new Error("llms-full.txt contains a marimo execution cell with no matching visible Python example");
-	}
-
 	return source
 		.replaceAll(/^```marimo-config\r?\n[\s\S]*?^```[ \t]*(?:\r?\n|$)/gm, "")
-		.replaceAll(/^```python marimo echo=false server-output=false\r?\n[\s\S]*?^```[ \t]*(?:\r?\n|$)/gm, "")
+		.replaceAll(/^```python live$/gm, "```python")
 		.replaceAll(/\[([^\]]+)\]\((?!https?:\/\/|mailto:|#)[^)\r\n]*\.mdx(?:#[^)\r\n]*)?\)/g, "$1")
 		.replaceAll(/\n{3,}/g, "\n\n")
 		.trimStart();

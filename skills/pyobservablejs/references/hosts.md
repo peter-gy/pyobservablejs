@@ -222,7 +222,6 @@ checks. Do not spin in the same execution waiting for `task.done()`.
 For continuous error feedback, a normal marimo cell can remain synchronous:
 
 ```python
-_ = view.value
 view.raise_for_errors()
 ```
 

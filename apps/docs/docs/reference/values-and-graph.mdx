@@ -29,7 +29,7 @@ view.state.settled                      # True
 view.state.result("summary").status     # "success"
 ```
 
-| Member             | Type                     | Contract                                                        |
+| Member             | Type                     | Description                                                     |
 | ------------------ | ------------------------ | --------------------------------------------------------------- |
 | `values`           | `Mapping[str, object]`   | Values of the displayed cells by variable name                  |
 | `settled`          | `bool`                   | Whether every displayed cell has finished for the latest inputs |
@@ -56,7 +56,7 @@ started.
 
 ## `CellResult`
 
-| Field      | Type                    | Contract                               |
+| Field      | Type                    | Description                            |
 | ---------- | ----------------------- | -------------------------------------- |
 | `cell`     | `NotebookCell`          | The displayed cell                     |
 | `revision` | `int`                   | Update that produced the result        |
@@ -86,7 +86,7 @@ graph.external_references     # ("d3", "rows", "md")
 [(edge.source.key, edge.variable, edge.target.key) for edge in graph.edges]
 ```
 
-| Member                    | Contract                                                                           |
+| Member                    | Description                                                                        |
 | ------------------------- | ---------------------------------------------------------------------------------- |
 | `cells`                   | [`NotebookCell`](notebook-view-and-cell.mdx#notebookcell) handles in order         |
 | `edges`                   | `DependencyEdge` records with `source`, `target`, and `variable`                   |
@@ -99,4 +99,4 @@ wheels, or from the first view that the browser analyzes. `view.graph` covers th
 cells that the view evaluates, and is `None` until an analysis exists.
 
 For one cell, `cell.upstream()` and `cell.downstream()` follow the edges. See
-[Inspect the dependency graph](../guide/connect/dependencies.mdx).
+[See how cells connect](../guide/connect/dependencies.mdx).

@@ -55,7 +55,7 @@ Notebook(
 )
 ```
 
-| Argument             | Contract                                                                                                    |
+| Argument             | Description                                                                                                 |
 | -------------------- | ----------------------------------------------------------------------------------------------------------- |
 | `*cells`             | `Cell` objects from the [cell helpers](cell-helpers.mdx) or direct `Cell` construction                      |
 | `title`              | Notebook Kit document title                                                                                 |
@@ -155,8 +155,8 @@ running marimo notebook the result is a marimo UI element that wraps the view.
 
 `capture_state=False` skips sending evaluated values to Python, so `view.state`
 stays empty. The view remains interactive, and `view.data` still reads values.
-See [Skip Python state
-capture](../guide/display/notebooks.mdx#skip-python-state-capture).
+See [Skip what Python doesn't
+read](../guide/display/notebooks.mdx#skip-what-python-doesnt-read).
 
 Unknown keys raise `KeyError`. Repeated cells and handles from another notebook
 raise `ValueError`. Other selector types raise `TypeError`.
@@ -184,8 +184,8 @@ variables displays nothing and adds nothing. The notebook's stylesheet and scrip
 are absent, so inputs in the result have no effect.
 `engine="chromium"` evaluates in headless Chromium, for cells that measure layout,
 draw on a canvas, or query DuckDB. Failed cells raise
-[`obs.errors.NotebookError`](errors.mdx). See [Run notebooks from
-Python](../guide/server.mdx#render-html-and-images).
+[`obs.errors.NotebookError`](errors.mdx). See [Get HTML or an
+image](../guide/server.mdx#get-html-or-an-image).
 
 ## `Notebook.render_png`
 
@@ -195,7 +195,7 @@ Notebook.render_png(*selectors, scale=1.0, network=True, timeout=30) -> bytes
 
 Evaluates the selected cells, or every cell, in headless Chromium and returns a
 PNG image. `scale` is the number of image pixels for each CSS pixel. It needs the
-[`chromium` extra](../guide/server.mdx#chromium).
+[`chromium` extra](../guide/server.mdx#use-chromium).
 
 ## `Notebook.with_variables`
 

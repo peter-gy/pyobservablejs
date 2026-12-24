@@ -1,99 +1,71 @@
 ---
-title: How pyobservablejs works
-description: Notebook controllers, cell identity, browser runtimes, and state snapshots.
+title: Key concepts
+description: How notebooks, cells, and views fit together, and how values move between Python and the browser.
 ---
 
-# How pyobservablejs works
+# Key concepts
 
-`Notebook` holds cells and values. `NotebookCell` points to one cell in that
-notebook. `NotebookView` renders all or selected cells in the browser.
+Python holds your notebook: its cells, its files, and the values you give it. The
+browser runs the cells and shows the results.
 
-| Object         | Contract                                                                                   |
-| -------------- | ------------------------------------------------------------------------------------------ |
-| `Notebook`     | Holds cells or imported source, files, theme, Python variables, and shared browser inputs. |
-| `NotebookCell` | Points to a cell by `key`. Its `index` and `id` are metadata.                              |
-| `NotebookView` | Renders selected cells and reports one read-only `state` snapshot.                         |
-
-Authored helpers such as `obs.js(..., key="chart")` return immutable `Cell`
-objects. The `key` becomes the portable public identity after the cell enters a
-notebook.
+## Notebooks, cells, and views
 
 ```python
 import observablejs as obs
 
-readout = obs.js(
-    'html`<p>Doubled: <strong>${doubled}</strong></p>`',
-    key="readout",
-)
-
 notebook = obs.Notebook(
     obs.js("const doubled = base * 2;", key="doubled", display=False),
-    readout,
+    obs.md("Doubled: **${doubled}**", key="readout"),
     variables={"base": 21},
 )
 
-full_view = notebook.view()
-readout_view = notebook.view(readout)
-same_view = notebook.view(notebook.cells["readout"])
+view = notebook.view("readout")
 ```
 
-## Python defines, the browser runs
+- A **notebook** is the whole document, with the values and files it uses.
+- A **cell** is one piece of source, written with a helper such as `obs.js` or
+  `obs.md`. Its `key` is the name you use for it in Python.
+- A **view** is one place where the notebook appears. It shows every cell, or only
+  the ones you name.
 
-Python sends the notebook and its values to the browser. [Notebook
-Kit](https://observablehq.com/notebook-kit/), Observable's notebook format and
-execution library, runs the cells there. [anywidget](https://anywidget.dev/)
-connects each rendered view to Python. Each view sends structured results back
-unless created with `capture_state=False`.
+## Cells run when their inputs change
+
+A cell can use any name that another cell defines, whatever their order. When
+`base` changes, `doubled` runs again, and then `readout`. Cells that don't depend
+on `base` stay as they are.
+
+This is the model of [Notebook Kit](https://observablehq.com/notebook-kit/),
+Observable's open-source notebook runtime, which runs the cells.
+
+## Values move both ways
 
 ```mermaid
 flowchart LR
-  notebook["Notebook"] -->|"cells and values"| shared["Shared notebook data"]
-  notebook -->|"view(selectors...)"| view["NotebookView"]
-  shared --> browser["Notebook Kit in the browser"]
-  view --> browser
-  browser --> state["NotebookView.state"]
+  variables["notebook.variables"] -->|"Python sends"| cells["Cells in the browser"]
+  cells -->|"Python reads"| state["view.state"]
 ```
 
-`Notebook.state` is a separate, read-only snapshot of variables, files, and
-theme. [Traitlets](https://traitlets.readthedocs.io/) provides Python callbacks
-for changes to these attributes:
+| To do this                               | Use                                               |
+| ---------------------------------------- | ------------------------------------------------- |
+| Give cells a Python value                | [`notebook.variables`](connect/python-values.mdx) |
+| Read what a view has computed            | [`view.state`](connect/browser-results.mdx)       |
+| Read a whole table from a view           | [`view.data`](connect/inspect-notebooks.mdx)      |
+| Compute a value without showing anything | [`notebook.data`](server.mdx)                     |
+
+## Every view runs on its own
+
+Two views of one notebook share its values and inputs. Each one runs its cells and
+keeps its own results, so one can finish or be closed without affecting the other.
+
+Show related cells in one view when they should stay in step:
 
 ```python
-def on_state(change):
-    print(change["new"].variables)
-
-notebook.observe(on_state, names="state")
-notebook.variables["base"] = 30
+notebook.view("doubled", "readout")
 ```
 
-`NotebookView.state` reports progress, values, and errors. `view.state.values`
-holds what has finished, and `view.state.settled` tells whether everything has.
+## pyobservablejs or pyobsplot?
 
-## Python can evaluate too
-
-`notebook.data` and `render_html()` run the same cells in a JavaScript engine
-inside the Python process, without a view:
-
-```python
-notebook.data["doubled"].to_python()
-notebook.render_html("readout")
-```
-
-See [Headless Python](server.mdx).
-
-## One browser run per view
-
-Views from one notebook receive the same Python variables and supported
-`viewof` input values. Each keeps its own rendered output, progress, results,
-and errors. Select related outputs in one call when they should run
-together:
-
-```python
-dashboard = notebook.view("doubled", "readout")
-```
-
-Selected cells render in notebook order. Cells they need also run, with their
-output hidden.
-
-Continue with [Display a notebook](display/notebooks.mdx), [Select
-cells](display/cells.mdx), and [Send Python values](connect/python-values.mdx).
+Use `pyobservablejs` for whole notebooks: several cells, inputs, files, or an
+existing Observable notebook. If all you need is one [Observable
+Plot](https://observablehq.com/plot/) chart described in Python,
+[`pyobsplot`](https://github.com/juba/pyobsplot) is a smaller tool for that job.

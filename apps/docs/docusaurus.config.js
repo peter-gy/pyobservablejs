@@ -2,6 +2,7 @@
 
 import { remarkMarimo } from "@marimo-team/mdx-marimo/remark";
 
+import remarkLiveCode from "./live-code.mjs";
 import pyobservablejsLlms from "./llms.mjs";
 
 const umamiWebsiteId = "a16d4cab-d28f-4a52-9fdd-46399feffea4";
@@ -90,11 +91,11 @@ const config = {
 				docs: {
 					routeBasePath: "/",
 					sidebarPath: "./sidebars.js",
-					remarkPlugins: [[remarkMarimo, { compiler: { uvCommand: "uv" } }]],
+					remarkPlugins: [remarkLiveCode, [remarkMarimo, { compiler: { uvCommand: "uv" } }]],
 					editUrl: "https://github.com/peter-gy/pyobservablejs/edit/main/apps/docs/",
 				},
 				pages: {
-					remarkPlugins: [[remarkMarimo, { compiler: { uvCommand: "uv" } }]],
+					remarkPlugins: [remarkLiveCode, [remarkMarimo, { compiler: { uvCommand: "uv" } }]],
 				},
 				blog: false,
 				theme: {
@@ -148,10 +149,10 @@ const config = {
 					label: "Guide",
 					items: [
 						{ label: "Quickstart", to: "/guide/quickstart/" },
-						{ label: "Create notebooks", to: "/guide/create/" },
-						{ label: "Display views", to: "/guide/display/" },
-						{ label: "Connect Python and Observable", to: "/guide/connect/" },
-						{ label: "Customize and export", to: "/guide/customize/" },
+						{ label: "Create a notebook", to: "/guide/create/" },
+						{ label: "Show it", to: "/guide/display/" },
+						{ label: "Connect it to Python", to: "/guide/connect/" },
+						{ label: "Use it elsewhere", to: "/guide/customize/" },
 						{ label: "Troubleshooting", to: "/guide/troubleshooting/" },
 					],
 				},
@@ -185,7 +186,7 @@ const config = {
 					title: "Guide",
 					items: [
 						{ label: "Quickstart", to: "/guide/quickstart/" },
-						{ label: "How it works", to: "/guide/how-it-works/" },
+						{ label: "Key concepts", to: "/guide/how-it-works/" },
 						{ label: "Troubleshooting", to: "/guide/troubleshooting/" },
 					],
 				},

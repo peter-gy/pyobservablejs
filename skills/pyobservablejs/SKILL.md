@@ -110,10 +110,9 @@ script, a test, and any host with a native wheel:
 assert notebook.data["rowCount"].to_python() == 2
 ```
 
-In a marimo reactive cell, use:
+In marimo, use a separate cell, which reruns when the view changes:
 
 ```python
-_ = view.value
 view.raise_for_errors()
 ```
 

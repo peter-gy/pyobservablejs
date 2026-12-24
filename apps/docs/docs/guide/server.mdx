@@ -1,17 +1,12 @@
 ---
-title: Headless Python
-description: Evaluate notebooks in Python scripts, read their values, and render HTML and images.
+title: Run without a browser
+description: Compute values, HTML, and images from a notebook in scripts, tests, and servers.
 ---
 
-# Headless Python
+# Run without a browser
 
-`notebook.data` evaluates notebook cells inside the Python process and returns
-their values as Python objects, Arrow tables, or dataframes. Install the package
-with the dataframe library you want to use:
-
-```sh
-pip install pyobservablejs polars
-```
+`notebook.data` runs cells inside Python and gives you their values. Use it in
+scripts, tests, and servers:
 
 ```python
 import observablejs as obs
@@ -23,168 +18,71 @@ notebook = obs.Notebook(
           {day: "Mon", amount: 4 * price},
           {day: "Tue", amount: 7 * price}
         ];
-        const summary = {total: d3.sum(sales, (d) => d.amount), days: ["Mon", "Tue"]};
+        const total = d3.sum(sales, (d) => d.amount);
         """,
         key="sales",
     ),
-    obs.js(
-        'Plot.plot({marks: [Plot.barY(sales, {x: "day", y: "amount"})]})',
-        key="chart",
-    ),
+    obs.js('Plot.barY(sales, {x: "day", y: "amount"}).plot()', key="chart"),
     variables={"price": 2},
 )
 
+notebook.data["total"].to_python()  # 22
 notebook.data["sales"].to_polars()
-notebook.data["summary"]["total"].to_python()   # 22
+```
 
+Change a variable and read again. Only the first read waits for the engine to start:
+
+```python
 notebook.variables["price"] = 3
-notebook.data["summary"]["total"].to_python()   # 33
+notebook.data["total"].to_python()  # 33
 ```
 
-A read evaluates the cell that defines the value and its dependencies. The engine
-starts with the first read and stays warm for later ones. `notebook.close()` stops
-it, and so does leaving a `with obs.Notebook(...) as notebook:` block.
-
-`notebook.with_variables(price=9)` returns an independent notebook, for comparing
-scenarios without changing the original.
-
-Select columns, rows, and nested values before converting them:
-
-```python
-notebook.data["sales"].select("amount")[:1000].to_polars()
-notebook.data["summary"]["days"][0].to_python()   # "Mon"
-```
-
-[Data and files](../reference/data-access.mdx) covers every selection and
-conversion.
-
-## Embedded engine
-
-Each execution runs in its own [V8](https://v8.dev/) JavaScript isolate inside
-the Python process, with a [Happy DOM](https://github.com/capricorn86/happy-dom)
-document for HTML, SVG, and input construction. The engine has no browser layout
-or graphics. Its `width` is 640 and `dark` is false.
-
-Native wheels carry the engine for Linux x86_64 and aarch64 with glibc 2.28 or
-newer, macOS 12 or newer on Apple silicon and Intel, and Windows x86_64. Other
-platforms, including [Pyodide](https://pyodide.org/) in marimo WebAssembly
-notebooks and JupyterLite, install the pure Python wheel. It displays views and
-reads their data through [`view.data`](connect/inspect-notebooks.mdx). Headless
-reads, rendering, and `notebook.graph` raise `ImportError` there.
-
-A timeout terminates the affected execution, including a synchronous JavaScript
-loop. A subsequent unpinned read starts a new execution. Exceptions retain
-JavaScript stacks, source excerpts, and structured diagnostics. An execution that
-exceeds its 4 GiB JavaScript heap stops with `errors.EngineError`.
-
-Engines belong to the process that started them. A child process created with
-`fork` after its parent ran headless reads must start with the `spawn`
-[start method](https://docs.python.org/3/library/multiprocessing.html#contexts-and-start-methods)
-to use `notebook.data`.
-
-Supply Python-owned values to bypass input construction:
-
-```python
-with obs.Notebook(
-    obs.ojs("viewof threshold = Inputs.range([0, 1])"),
-    obs.ojs("answer = threshold * 2"),
-    variables={"threshold": 0.5},
-) as controls:
-    print(controls.data["answer"].to_python())  # 1
-```
-
-## Inspect and discover
-
-```python
-list(notebook.data)                      # variables that the cells define
-notebook.cells["chart"].upstream()       # cells that a cell depends on
-catalog = notebook.data.discover()       # datasets among the values
-```
-
-Listing names and dependencies analyzes the source without evaluating a cell.
-`discover()` evaluates the notebook and returns references to its datasets, beside
-diagnostics for the cells that failed.
-
-## Network access
-
-Headless reads can fetch attachments, modules, and public Observable notebook
-imports by default:
-
-```python
-with obs.Notebook.from_observablehq("@d3/sized-donut-multiples") as donuts:
-    frame = donuts.data["data"].to_polars()
-```
-
-Use `network=False` for offline execution, or a host list to restrict requests:
-
-```python
-offline = notebook.data.using(network=False)
-restricted = notebook.data.using(
-    network=["esm.sh", "static.observableusercontent.com"]
-)
-```
-
-Notebook Kit libraries and `npm:` imports load from `esm.sh`. Chromium also needs
-`cdn.jsdelivr.net` for notebooks that use the classic Observable library.
-A host entry matches every port of that host. Write `host:port` to allow one
-port. The policy applies to `fetch`, attachments, and module imports. The
-embedded engine also checks every redirect target.
-
-The embedded engine keeps downloaded module source in the user cache directory for the
-lifetime its server declares through `Cache-Control: max-age`. Later processes
-read fresh entries from that cache. Set `PYOBSERVABLEJS_CACHE_DIR` to choose
-another directory. Classic `require()` loads packages through native ESM
-entries while preserving declared package versions. Use Chromium for libraries
-that require AMD globals or browser-specific behavior.
-
-### Supply imported notebooks
-
-Cells can import definitions from other notebooks. Pass those notebooks as
-`imports` to use local ones, or to run offline:
-
-```python
-constants = obs.Notebook(obs.ojs("factor = 3"))
-main = obs.Notebook(
-    obs.ojs('import {factor} from "@example/constants"'),
-    obs.ojs("answer = factor * 7"),
-    imports={"@example/constants": constants},
-)
-print(main.data["answer"].to_python())  # 21
-```
-
-Other notebook imports load from `api.observablehq.com`. A host list must include
-that host for them. See [Supply imported
-notebooks](../reference/notebook.mdx#supply-imported-notebooks).
-
-## Render HTML and images
-
-`render_html()` returns what cells display as an HTML string, for reports, emails,
-and static pages:
-
-```python
-page = notebook.render_html()
-chart = notebook.render_html("chart")
-```
-
-The markup is static, so inputs in it have no effect. It carries no stylesheet, so
-the page that includes it controls fonts and colors. Pass
-`engine="chromium"` for cells that measure their layout.
-
-`render_png()` returns an image with the notebook's theme and needs Chromium:
+## Get HTML or an image
 
 ```python
 from pathlib import Path
 
+html = notebook.render_html("chart")
 Path("chart.png").write_bytes(notebook.render_png("chart", scale=2))
 ```
 
-Both take cell keys like `notebook.view()` and raise an error when a cell fails.
+`render_html` returns static markup for a report or an email, and leaves the styling to
+your page. `render_png` looks like the displayed notebook, and needs
+[Chromium](#use-chromium). Name the cells you want, or leave the names out for all of
+them.
 
-## Chromium
+## Compare scenarios
 
-Use Chromium for canvas, layout, DuckDB, and browser APIs. Install the `chromium` extra,
-which adds [Playwright](https://playwright.dev/python/), a browser automation
-library:
+`with_variables` returns a separate copy, so the original keeps its values:
+
+```python
+for price in (2, 3, 4):
+    with notebook.with_variables(price=price) as scenario:
+        print(price, scenario.data["total"].to_python())
+```
+
+`with` closes the copy when you're done. Close long-lived notebooks with
+`notebook.close()`.
+
+## Work with inputs
+
+There is no one to move a slider, so inputs keep their starting value. Set another
+one from Python:
+
+```python
+notebook = obs.Notebook(
+    obs.ojs("viewof threshold = Inputs.range([0, 1])"),
+    obs.ojs("answer = threshold * 2"),
+    variables={"threshold": 0.5},
+)
+notebook.data["answer"].to_python()  # 1
+```
+
+## Use Chromium
+
+The built-in engine is [V8](https://v8.dev/), the JavaScript engine of Chrome, without
+a page around it. It can't draw on a canvas, measure layout, or run DuckDB. For those,
+install the Chromium extra:
 
 ```sh
 pip install 'pyobservablejs[chromium]'
@@ -192,33 +90,46 @@ pip install 'pyobservablejs[chromium]'
 
 ```python
 browser = notebook.data.using(engine="chromium")
-frame = browser["sales"].to_polars()
-png = notebook.render_png("chart", scale=2, timeout=120)
+browser["sales"].to_polars()
 ```
 
-`scale` is the number of image pixels for each CSS pixel. A scale of `2` doubles
-the width and height of the image and keeps the layout.
+[Playwright](https://playwright.dev/python/) downloads Chromium the first time.
 
-Playwright downloads its matching Chromium build on first use. Engine
-preparation has a separate three-minute deadline, so the initial download does
-not consume the read timeout. Each execution uses a fresh browser context and
-closes the browser with the notebook. The network policy applies to Chromium
-page requests and WebSockets. Browser installation is separate from notebook
-network access.
+## Limit network access
 
-Engine selection is explicit. A failing embedded computation is not
-reexecuted in Chromium automatically, which could repeat its side effects.
+Cells can use the network. Turn it off, or name the hosts they may reach:
+
+```python
+notebook.data.using(network=False)
+notebook.data.using(network=["esm.sh", "static.observableusercontent.com"])
+```
+
+Libraries come from `esm.sh`, and imported notebooks from `api.observablehq.com`. To
+run a notebook that imports others offline, [supply them from
+Python](../reference/notebook.mdx#supply-imported-notebooks).
+
+The engine caches the modules it downloads. Set `PYOBSERVABLEJS_CACHE_DIR` to choose
+where.
 
 ## Read without blocking
 
-An async application can await reads instead:
+In async code, use `aio`:
 
 ```python
 frame = await notebook.data.aio["sales"].to_polars()
 ```
 
-`notebook.files.aio[name]` reads [attachments](../reference/data-access.mdx#files)
-the same way.
+## Limits
 
-`view.data` reads the values of a displayed view, including its current inputs.
-See [Inspect notebooks](connect/inspect-notebooks.mdx).
+- **Time.** A read stops after 30 seconds, even in an endless loop. Pass
+  `timeout=120` to wait longer.
+- **Memory.** A notebook can use up to 4 GiB of JavaScript memory.
+- **Processes.** With `multiprocessing`, use the `spawn` [start
+  method](https://docs.python.org/3/library/multiprocessing.html#contexts-and-start-methods).
+  A forked process can't use engines that its parent started.
+- **Platforms.** The engine comes with the wheels for Linux (x86_64 and ARM, glibc
+  2.28 or newer), macOS 13 or newer, and Windows (x86_64). Elsewhere, including
+  [Pyodide](https://pyodide.org/), display the notebook and read [`view.data`](connect/inspect-notebooks.mdx).
+
+[Data and files](../reference/data-access.mdx) covers selections, dataframes, and
+dataset discovery.

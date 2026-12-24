@@ -1,24 +1,22 @@
 ---
-title: Load an existing notebook with local files
-description: Load Notebook Kit HTML from disk and embed its FileAttachment data.
+title: Open a notebook with its data
+description: Open a Notebook Kit file from disk together with the CSV it reads.
 ---
 
-# Load an existing notebook with local files
+# Open a notebook with its data
 
-A Notebook Kit document on disk often references data files next to it. This
-example reads the document with Python, passes its text to `Notebook.from_html`,
-and embeds the referenced CSV so the widget carries its data wherever it
-renders.
+Open an HTML notebook that reads a CSV next to it. `Notebook.from_file` brings both, so
+the notebook works wherever you display it.
 
-The example writes the document and its data file to a temporary directory
-first, standing in for a notebook you already have.
+The first half of this example only creates the two files, in place of a notebook you
+already have.
 
 ```marimo-config
 requires-python = ">=3.11"
 dependencies = ["pyobservablejs"]
 ```
 
-```python
+```python live
 from pathlib import Path
 import tempfile
 
@@ -40,11 +38,7 @@ Plot.barY(penguinCounts, {
   x: "species",
   y: "count",
   fill: "species",
-  tip: {
-    // This example references a theme variable used by mdx-marimo.
-    // Replace it with a CSS color or remove `fill` in another host.
-    fill: "var(--marimo-island-background)"
-  }
+  tip: true
 }).plot({
   height: 260,
   color: {legend: true},
@@ -60,73 +54,22 @@ notebook = obs.Notebook.from_file(source_path)
 notebook
 ```
 
-```python marimo echo=false server-output=false
-from pathlib import Path
-import tempfile
+## How it works
 
-import observablejs as obs
+`from_file` finds `FileAttachment("penguins.csv")` in the source, reads the file next to
+the document, and sends it along. The theme and the cells come from the document
+unchanged.
 
-base = Path(tempfile.mkdtemp(prefix="observable-source-"))
-(base / "penguins.csv").write_text(
-    "species,count\nAdelie,152\nChinstrap,68\nGentoo,124\n",
-    encoding="utf-8",
-)
-
-source = """
-<notebook theme="glacier">
-  <script type="module">
-const penguinCounts = FileAttachment("penguins.csv").csv({typed: true});
-  </script>
-  <script type="module">
-Plot.barY(penguinCounts, {
-  x: "species",
-  y: "count",
-  fill: "species",
-  tip: {
-    // This example references a theme variable used by mdx-marimo.
-    // Replace it with a CSS color or remove `fill` in another host.
-    fill: "var(--marimo-island-background)"
-  }
-}).plot({
-  height: 260,
-  color: {legend: true},
-  y: {grid: true, label: "Penguins"}
-})
-  </script>
-</notebook>
-"""
-source_path = base / "penguins.html"
-source_path.write_text(source, encoding="utf-8")
-
-notebook = obs.Notebook.from_file(source_path)
-notebook
-```
-
-The output renders species counts from the local CSV. The counts come from
-the [Palmer Penguins
-dataset](https://allisonhorst.github.io/palmerpenguins/).
-
-## How the notebook carries the file
-
-- `Notebook.from_file` takes the `glacier` theme and both cells from the
-  document.
-- It finds the literal `FileAttachment("penguins.csv")` call, reads the file next
-  to the document, and registers it as an attachment. `list(notebook.files)` is
-  `["penguins.csv"]`.
-- The source keeps its `FileAttachment` call. The attachment carries the bytes.
-
-Python can read the same data back, before and after the cells process it:
+Python can read the data too, as a file or as the cell sees it:
 
 ```python
 notebook.files["penguins.csv"].to_polars()
 notebook.data["penguinCounts"].to_polars()
 ```
 
-## Add modules or keep files remote
+## Make it yours
 
-- Local JavaScript modules that the document imports with relative specifiers are
-  embedded as well. See [Add files and local
-  modules](../guide/create/files-and-modules.mdx#load-an-html-notebook-with-its-files).
-- When a page already serves the files, load the text with `Notebook.from_html`
-  and no `base_path`. The browser then resolves the names against the page.
-- Pass `variables=` to override values of the notebook from Python.
+- **Replace a value.** Pass `variables=` to override something the notebook defines.
+- **Replace a file.** Pass `files={"penguins.csv": "newer.csv"}` to use other data.
+- **Use modules.** JavaScript files that the notebook imports come along as well. See
+  [Use files and modules](../guide/create/files-and-modules.mdx).

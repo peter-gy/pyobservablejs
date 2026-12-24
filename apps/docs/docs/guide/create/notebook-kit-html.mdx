@@ -1,23 +1,29 @@
 ---
-title: Load Notebook Kit HTML
-description: Create notebooks from Notebook Kit HTML text or files.
+title: Open a Notebook Kit file
+description: Open a Notebook Kit HTML document from a file or from text.
 ---
 
-# Load Notebook Kit HTML
+# Open a Notebook Kit file
 
-`Notebook.from_html` creates a notebook from Notebook Kit HTML text, and
-[`Notebook.from_file`](#load-from-a-file) loads an HTML file. The example uses
-Notebook Kit's built-in AAPL sample.
+[Notebook Kit](https://observablehq.com/notebook-kit/) saves notebooks as HTML
+files. Open one from disk:
 
-Imported cells run with the host page's browser privileges. Review the trust
-boundary in [Browser execution](../customize/browser-execution.mdx).
+```python
+import observablejs as obs
+
+notebook = obs.Notebook.from_file("notebooks/report.html")
+notebook
+```
+
+This also brings the [data files and modules](files-and-modules.mdx#open-a-notebook-with-its-files)
+next to it. If you already have the HTML as text, use `from_html`:
 
 ```marimo-config
 requires-python = ">=3.11"
 dependencies = ["pyobservablejs"]
 ```
 
-```python
+```python live
 import observablejs as obs
 
 source = """
@@ -26,18 +32,8 @@ source = """
 # Apple closing price
   </script>
   <script type="module">
-Plot.areaY(aapl, {
-  x: "Date",
-  y: "Close",
-  tip: {
-    // This example references a theme variable used by mdx-marimo.
-    // Replace it with a CSS color or remove `fill` in another host.
-    fill: "var(--marimo-island-background)"
-  }
-}).plot({
-  height: 280,
-  y: {grid: true, label: "Close ($)"}
-})
+Plot.areaY(aapl, {x: "Date", y: "Close", tip: true})
+  .plot({height: 280, y: {grid: true, label: "Close ($)"}})
   </script>
 </notebook>
 """
@@ -46,67 +42,27 @@ notebook = obs.Notebook.from_html(source)
 notebook
 ```
 
-```python marimo echo=false server-output=false
-import observablejs as obs
+:::warning
 
-source = """
-<notebook theme="glacier">
-  <script type="text/markdown">
-# Apple closing price
-  </script>
-  <script type="module">
-Plot.areaY(aapl, {
-  x: "Date",
-  y: "Close",
-  tip: {
-    // This example references a theme variable used by mdx-marimo.
-    // Replace it with a CSS color or remove `fill` in another host.
-    fill: "var(--marimo-island-background)"
-  }
-}).plot({
-  height: 280,
-  y: {grid: true, label: "Close ($)"}
-})
-  </script>
-</notebook>
-"""
+Opening a notebook runs its JavaScript in your page. Only open files you trust.
 
-notebook = obs.Notebook.from_html(source)
-notebook
-```
+:::
 
-The widget preserves the `glacier` theme and renders the built-in AAPL sample
-as an area chart.
+## Work with it from Python
 
-## Source-backed notebooks
-
-A notebook loaded from HTML keeps that Notebook Kit document as its
-definition. Its theme comes from the document. Assigning `notebook.theme` raises
-`traitlets.TraitError`.
-
-Everything else works as in a notebook written in Python. `variables` overrides
-named values, `view()` selects cells, and `data` reads computed values.
+An opened notebook behaves like one you wrote in Python. You can replace its values,
+show some of its cells, and read its results:
 
 ```python
-notebook = obs.Notebook.from_html(source, variables={"threshold": 0.5})
+notebook = obs.Notebook.from_file("notebooks/report.html", variables={"year": 2026})
+notebook.cells.keys()
+notebook.data["total"].to_python()
 ```
 
-## Load from a file
+The theme is the exception. It belongs to the file, so change the
+`<notebook theme="...">` attribute there.
 
-```python
-notebook = obs.Notebook.from_file("notebooks/report.html")
-```
+## Save it again
 
-`from_file` also embeds the local files and JavaScript modules that the document
-refers to. See [Add files and local modules](files-and-modules.mdx) for what it
-finds, and [Load an existing notebook with local
-files](../../examples/notebook-with-files.mdx) for a complete notebook.
-
-## Round trip
-
-`notebook.to_html()` returns the Notebook Kit document for any
-notebook, so HTML can round-trip through Python. See [Export Notebook Kit
+`notebook.to_html()` returns the document as text. See [Save as Notebook Kit
 HTML](../customize/export-html.mdx).
-
-[Source constructors](../../reference/source-constructors.mdx) defines the full
-contract, including accepted source shapes and error behavior.

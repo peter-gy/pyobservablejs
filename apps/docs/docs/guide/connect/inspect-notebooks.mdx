@@ -1,136 +1,90 @@
 ---
-title: Inspect notebooks
-description: Read the values, datasets, and dependencies of a displayed notebook.
+title: Read full data from a view
+description: Get complete values, tables, and files from a notebook that is on screen.
 ---
 
-# Inspect notebooks
+# Read full data from a view
 
-A displayed view answers questions from Python about the notebook that is running
-in the browser. `view.data` reads its values, `view.files` its attachments, and
-`view.graph` its dependencies. They work with every wheel, including the pure
-Python wheel that [Pyodide](https://pyodide.org/) installs.
-
-## Display a notebook
-
-In Jupyter, display the view first:
+`view.data` reads complete values from a displayed notebook, with the current
+position of every slider and menu:
 
 ```python
 import observablejs as obs
 
 notebook = obs.Notebook(
-    obs.ojs("rows = [{amount: 2}, {amount: 4}, {amount: 6}]", key="rows"),
-    obs.ojs("total = rows.reduce((sum, row) => sum + row.amount, 0)", key="total"),
+    obs.js("const rows = [{amount: 2}, {amount: 4}, {amount: 6}];", key="rows"),
+    obs.js("d3.sum(rows, (d) => d.amount)", key="total"),
 )
-view = notebook.view("total", capture_state=False)
+view = notebook.view("total")
 view
 ```
 
-The view displays `12`. It evaluates `rows` without showing it. Reads do not need
-state capture, so `capture_state=False` avoids sending previews to Python.
-
-## Read a value
-
-Run this in a later Jupyter cell:
+In a later cell:
 
 ```python
-rows = await view.data["rows"].to_python()
-print(rows)
+await view.data["rows"].to_polars()
 ```
 
-```text
-[{'amount': 2}, {'amount': 4}, {'amount': 6}]
-```
+`rows` isn't on screen, but the view runs it for `total`, so you can read it.
 
-The read waits for the value and returns a detached Python object. It uses the
-current values of the browser inputs.
+:::tip[No view needed?]
 
-Select what you need, then convert it. The browser applies the selection before
-it sends any data:
+In a script, or when the current inputs don't matter, use
+[`notebook.data`](../server.mdx). It has the same methods, without `await`.
+
+:::
+
+## Take only what you need
+
+Select first, then convert. Only the selection travels to Python:
 
 ```python
-first = await view.data["rows"][0]["amount"].to_python()
-frame = await view.data["rows"].select("amount")[:2].to_polars()
-table = await view.data["rows"].to_arrow()
+await view.data["rows"].select("amount")[:100].to_polars()
+await view.data["rows"][0]["amount"].to_python()  # 2
 ```
 
-`to_polars()` and `to_arrow()` need [Polars](https://docs.pola.rs/) and
-[PyArrow](https://arrow.apache.org/docs/python/).
+Convert with `to_python()`, `to_polars()`, `to_pandas()`, or `to_arrow()`.
 
-## Follow dependencies
+## Read in marimo
+
+marimo delivers the browser's reply after the running cell ends, so a cell that awaits
+a read times out. Start the read as a task, and store the result in
+[state](https://docs.marimo.io/guides/state/):
 
 ```python
-list(view.data)                          # ["rows", "total"]
-view.notebook.cells["total"].upstream()  # (NotebookCell('rows', mode='ojs'),)
-view.graph.external_references           # ()
+import asyncio
+import marimo as mo
+
+get_rows, set_rows = mo.state(None)
+
+async def load():
+    set_rows(await view.data["rows"].to_python())
+
+task = asyncio.create_task(load())
 ```
 
-These come from an analysis of the source that the browser reports when the view
-starts. Until then `view.graph` is `None` and `list(view.data)` is empty. In
-native wheels, `notebook.graph` provides the same information before anything is
-displayed. See [Inspect dependencies](dependencies.mdx).
+```python
+rows = get_rows()
+mo.ui.table(rows) if rows is not None else mo.md("Loading…")
+```
 
-## Discover datasets
+## Find the tables in a notebook
+
+For a notebook you didn't write, list its datasets first:
 
 ```python
 catalog = await view.data.discover()
 for dataset in catalog.datasets:
     print(dataset.name, await dataset.describe())
-frame = await catalog.datasets["rows"].to_polars()
 ```
 
-`catalog.errors` reports failed cells beside the datasets that succeeded.
-`catalog.pending` marks unfinished cells. A discovered dataset is pinned to the
-value that was found, so get a new catalog after a value changes.
+## Read a file
 
-`view.datasets` is a trait with the same descriptions. In marimo, `view.value`
-makes a cell rerun when it changes.
-
-## Run full reads in marimo
-
-[marimo](https://docs.marimo.io/) handles browser messages after a running cell
-finishes. Start the read in a background task, so the cell can finish and the
-browser can reply:
+`view.files` reads a file through the page, with the page's own access to it:
 
 ```python
-import asyncio
-import marimo as mo
-import observablejs as obs
-
-notebook = obs.Notebook(
-    obs.ojs("rows = [{amount: 2}, {amount: 4}, {amount: 6}]", key="rows"),
-)
-view = notebook.view(capture_state=False)
-get_rows, set_rows = mo.state(None)
-
-async def collect_rows():
-    rows = await view.data["rows"].to_python()
-    set_rows(rows)
-
-read_task = asyncio.create_task(collect_rows())
-view
+await view.files["sales.csv"].to_polars()
 ```
 
-Display the result in another cell:
-
-```python
-rows = get_rows()
-mo.ui.table(rows) if rows is not None else mo.md("Loading data")
-```
-
-Keep `read_task` to cancel outstanding work. `view.close()` also ends pending
-requests. Exceptions should be handled in the coroutine when the UI needs to
-show an error state.
-
-## Read original files
-
-```python
-raw = await view.files["sales.csv"].read_bytes()
-frame = await view.files["sales.csv"].to_polars()
-```
-
-These methods use the page's URL resolution and credentials. `view.data[name]`
-returns the value that a cell computes from a file instead.
-
-In a Python script, read values without a browser through [headless
-Python](../server.mdx). See [Data and files](../../reference/data-access.mdx) for
-every selection and conversion.
+[Data and files](../../reference/data-access.mdx) covers every selection and
+conversion.

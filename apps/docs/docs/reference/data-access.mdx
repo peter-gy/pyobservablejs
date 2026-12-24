@@ -147,7 +147,7 @@ browser = notebook.data.using(engine="chromium")
 ```
 
 `using()` returns the same mapping under another [engine or network
-policy](../guide/server.mdx#network-access). Each configuration keeps one engine,
+policy](../guide/server.mdx#limit-network-access). Each configuration keeps one engine,
 and repeated calls reuse it.
 
 ## Read without blocking
@@ -180,8 +180,8 @@ Reads cover the displayed cells and the cells that they depend on. They work wit
 is empty until then.
 
 Await these reads in a later Jupyter cell than the one that displays the view.
-In marimo, run them in a background task as described in [Inspect
-notebooks](../guide/connect/inspect-notebooks.mdx).
+In marimo, run them [as a
+task](../guide/connect/inspect-notebooks.mdx#read-in-marimo).
 
 ## Files
 

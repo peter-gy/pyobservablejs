@@ -1,22 +1,19 @@
 ---
-title: Python data to an interactive chart
-description: Publish Python records as a graph variable and explore them with an Observable input.
+title: Chart Python data
+description: Send Python records to the browser and explore them with a menu.
 ---
 
-# Python data to an interactive chart
+# Chart Python data
 
-A Python list of dictionaries becomes a JavaScript array of objects. This
-example passes per-species statistics from the [Palmer Penguins
-dataset](https://allisonhorst.github.io/palmerpenguins/) to the browser,
-where an Observable input chooses the plotted metric. The switch recomputes
-entirely in the browser. Python is not involved after the initial render.
+Send a list of records from Python, then let readers choose what to plot. The menu
+works entirely in the browser, so switching is instant and Python can be idle.
 
 ```marimo-config
 requires-python = ">=3.11"
 dependencies = ["pyobservablejs"]
 ```
 
-```python
+```python live
 import observablejs as obs
 
 species_stats = [
@@ -44,11 +41,7 @@ notebook = obs.Notebook(
           x: metric,
           y: "species",
           fill: "species",
-          tip: {
-            // This example references a theme variable used by mdx-marimo.
-            // Replace it with a CSS color or remove `fill` in another host.
-            fill: "var(--marimo-island-background)"
-          }
+          tip: true
         }).plot({
           height: 240,
           marginLeft: 76,
@@ -62,76 +55,24 @@ notebook = obs.Notebook(
     variables={"speciesStats": species_stats},
 )
 
-full_view = notebook.view()
-full_view
+notebook
 ```
 
-```python marimo echo=false server-output=false
-import observablejs as obs
+The numbers come from the [Palmer
+Penguins](https://allisonhorst.github.io/palmerpenguins/) dataset.
 
-species_stats = [
-    {"species": "Adelie", "count": 152, "mean_mass_g": 3701},
-    {"species": "Chinstrap", "count": 68, "mean_mass_g": 3733},
-    {"species": "Gentoo", "count": 124, "mean_mass_g": 5076},
-]
+## How it works
 
-notebook = obs.Notebook(
-    obs.js(
-        """
-        const metric = view(Inputs.select(
-          new Map([
-            ["Penguin count", "count"],
-            ["Mean body mass (g)", "mean_mass_g"]
-          ]),
-          {label: "Metric"}
-        ));
-        """,
-        key="metric_control",
-    ),
-    obs.js(
-        """
-        Plot.barX(speciesStats, {
-          x: metric,
-          y: "species",
-          fill: "species",
-          tip: {
-            // This example references a theme variable used by mdx-marimo.
-            // Replace it with a CSS color or remove `fill` in another host.
-            fill: "var(--marimo-island-background)"
-          }
-        }).plot({
-          height: 240,
-          marginLeft: 76,
-          color: {legend: true},
-          x: {grid: true, label: metric === "count" ? "Penguins" : "Body mass (g)"},
-          y: {label: null}
-        })
-        """,
-        key="chart",
-    ),
-    variables={"speciesStats": species_stats},
-)
+- `variables` makes the Python list available to cells as `speciesStats`.
+- `view(Inputs.select(...))` shows the menu and defines `metric`. Only the chart uses
+  `metric`, so only the chart runs again.
 
-full_view = notebook.view()
-full_view
-```
+## Make it yours
 
-## Data crosses once
-
-- The `variables` mapping publishes the Python list under the JavaScript
-  name `speciesStats`. The chart cell reads it like any graph variable.
-- `view(Inputs.select(...))` defines `metric` in the browser. Changing it
-  invalidates only the chart cell.
-- A pandas or Polars `DataFrame` works in place of the literal list. It
-  arrives as the same array of row objects. See [Variables and
-  serialization](../reference/variables-and-serialization.mdx#python-to-browser-conversion).
-
-## Update or scale the data path
-
-- Assign `notebook.variables["speciesStats"]` to update the records after
-  render. The chart recomputes while
-  the input keeps its selection. See [Python to
-  Observable](../guide/connect/python-values.mdx).
-- For large tables, register a file with
-  [`files=`](../guide/create/files-and-modules.mdx) and load it in the browser
-  with `FileAttachment(...).csv()`.
+- **Use a dataframe.** Pass a pandas or Polars dataframe in place of the list. Cells see
+  the same rows.
+- **Update the data.** Assign `notebook.variables["speciesStats"]` again. The chart
+  follows, and the menu keeps its choice. See [Send values from
+  Python](../guide/connect/python-values.mdx).
+- **Load a large table.** Put it in a [file](../guide/create/files-and-modules.mdx), so
+  the browser reads it directly.
