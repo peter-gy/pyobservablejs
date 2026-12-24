@@ -47,10 +47,12 @@ catalog:
   "@mdx-js/react": ^3.1.1
   react: ^19.3.1
   react-dom: ^19.3.1
-  anywidget-bundle: 0.1.1
+  anywidget-bundle: 0.2.1
 
 minimumReleaseAge: 2880
 minimumReleaseAgeStrict: true
+minimumReleaseAgeExclude:
+  - anywidget-bundle@0.2.1
 
 overrides:
   # Notebook Kit 2.12 selects an unknown "js" dialect, which later releases reject.

@@ -75,7 +75,8 @@ extension.
 
 Pixi `exclude-newer`, pnpm `minimumReleaseAge`, and uv `exclude-newer` accept
 releases at least two days old. `minimumReleaseAgeExclude` in
-`pnpm-workspace.yaml` lists security patches published inside that window.
+`pnpm-workspace.yaml` and `exclude-newer-package` in `pyproject.toml` name the
+packages accepted inside that window: `anywidget-bundle` and security patches.
 
 `pixi task list` shows every task. The main tasks:
 

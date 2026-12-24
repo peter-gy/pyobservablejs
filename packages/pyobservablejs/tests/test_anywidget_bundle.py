@@ -51,7 +51,7 @@ def test_notebook_view_serves_manifest_app_module_as_binary_buffer(
         view._handle_custom_msg(
             {
                 "type": "anywidget-bundle:request",
-                "version": 1,
+                "version": 2,
                 "id": "request-1",
                 "path": app_name,
             },
@@ -62,7 +62,7 @@ def test_notebook_view_serves_manifest_app_module_as_binary_buffer(
             (
                 {
                     "type": "anywidget-bundle:response",
-                    "version": 1,
+                    "version": 2,
                     "id": "request-1",
                     "path": app_name,
                 },
