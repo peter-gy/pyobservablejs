@@ -138,6 +138,9 @@ struct Spawn {
 fn spawn_isolate_thread(task: Task) -> Result<JoinHandle<()>, Error> {
     let platform = PLATFORM
         .get_or_init(|| {
+            // V8 reads locale data from ICU as it starts, so install it first.
+            v8::icu::set_common_data_78(deno_core_icudata::ICU_DATA)
+                .map_err(|code| format!("ICU rejected its locale data with code {code}"))?;
             let (tx, rx) = mpsc::sync_channel::<Spawn>(32);
             thread::Builder::new()
                 .name("observablejs-v8-platform".into())

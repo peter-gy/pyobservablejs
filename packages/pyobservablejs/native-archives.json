@@ -1,66 +1,66 @@
 {
-	"v8Version": "150.4.0",
+	"v8Version": "158.1.0",
 	"features": ["simdutf", "use_custom_libcxx"],
-	"macosDeploymentTarget": "12.0",
+	"macosDeploymentTarget": "13.0",
 	"targets": {
 		"x86_64-unknown-linux-gnu": {
 			"archive": {
-				"url": "https://github.com/denoland/rusty_v8/releases/download/v150.4.0/librusty_v8_simdutf_release_x86_64-unknown-linux-gnu.a.gz",
-				"sha256": "f48762ca10d1f1fc605a441c5ae430ec8ce1e9e80f14d78fbc42cb878c30b476",
-				"size": 38799023
+				"url": "https://github.com/denoland/rusty_v8/releases/download/v158.1.0/librusty_v8_release_x86_64-unknown-linux-gnu.a.gz",
+				"sha256": "c5182b69b5530da17d086a99deb595509af439cc26cc3612713087ebd75b7894",
+				"size": 41726845
 			},
 			"binding": {
-				"url": "https://github.com/denoland/rusty_v8/releases/download/v150.4.0/src_binding_simdutf_release_x86_64-unknown-linux-gnu.rs",
-				"sha256": "7727826ae479bdb645e807239fb12d1f8e2e23de7a6cf16f5ee592690d1d8506",
-				"size": 39884
+				"url": "https://github.com/denoland/rusty_v8/releases/download/v158.1.0/src_binding_release_x86_64-unknown-linux-gnu.rs",
+				"sha256": "b983a214c4ae807bb3cf733ac77f252c2c21f00ec32fd145036dc429db21021f",
+				"size": 40327
 			}
 		},
 		"aarch64-unknown-linux-gnu": {
 			"archive": {
-				"url": "https://github.com/denoland/rusty_v8/releases/download/v150.4.0/librusty_v8_simdutf_release_aarch64-unknown-linux-gnu.a.gz",
-				"sha256": "539e283815a396a5796f32858b42e517b858ebaaeaaad05d03290ee8c864a527",
-				"size": 37577326
+				"url": "https://github.com/denoland/rusty_v8/releases/download/v158.1.0/librusty_v8_release_aarch64-unknown-linux-gnu.a.gz",
+				"sha256": "cba08428385cbcd7f62e0ebd47646a65656372d6e762356f7212cb0d5dfafbe7",
+				"size": 39927251
 			},
 			"binding": {
-				"url": "https://github.com/denoland/rusty_v8/releases/download/v150.4.0/src_binding_simdutf_release_aarch64-unknown-linux-gnu.rs",
-				"sha256": "7727826ae479bdb645e807239fb12d1f8e2e23de7a6cf16f5ee592690d1d8506",
-				"size": 39884
+				"url": "https://github.com/denoland/rusty_v8/releases/download/v158.1.0/src_binding_release_aarch64-unknown-linux-gnu.rs",
+				"sha256": "b983a214c4ae807bb3cf733ac77f252c2c21f00ec32fd145036dc429db21021f",
+				"size": 40327
 			}
 		},
 		"x86_64-apple-darwin": {
 			"archive": {
-				"url": "https://github.com/denoland/rusty_v8/releases/download/v150.4.0/librusty_v8_simdutf_release_x86_64-apple-darwin.a.gz",
-				"sha256": "a750271fec6b211457ed0a5cf7d2eab1924b265621a82da86ab959d6ff0823e4",
-				"size": 39073447
+				"url": "https://github.com/denoland/rusty_v8/releases/download/v158.1.0/librusty_v8_release_x86_64-apple-darwin.a.gz",
+				"sha256": "7df8397d1e516232b0d773368c346f9d1e242bc6819a1304391d3e565708e603",
+				"size": 40877833
 			},
 			"binding": {
-				"url": "https://github.com/denoland/rusty_v8/releases/download/v150.4.0/src_binding_simdutf_release_x86_64-apple-darwin.rs",
-				"sha256": "ca5adf0cf89c9a70ad460ae73648b2fe89b74aa113b3cb7f757b6a02b758394f",
-				"size": 39895
+				"url": "https://github.com/denoland/rusty_v8/releases/download/v158.1.0/src_binding_release_x86_64-apple-darwin.rs",
+				"sha256": "9dc8fb82f9bc3b815396f4a0a59755aa3600192df0602167de801cad2c007506",
+				"size": 40338
 			}
 		},
 		"aarch64-apple-darwin": {
 			"archive": {
-				"url": "https://github.com/denoland/rusty_v8/releases/download/v150.4.0/librusty_v8_simdutf_release_aarch64-apple-darwin.a.gz",
-				"sha256": "5aeffd8d5a0c1b79ac1d70af83d5b19099655fd9c645a794dc43f101f779838c",
-				"size": 39039034
+				"url": "https://github.com/denoland/rusty_v8/releases/download/v158.1.0/librusty_v8_release_aarch64-apple-darwin.a.gz",
+				"sha256": "f122dc10a7007ed2f7473c3f99abef18d728f78b12bbc110ebf3254bd5d21985",
+				"size": 40540078
 			},
 			"binding": {
-				"url": "https://github.com/denoland/rusty_v8/releases/download/v150.4.0/src_binding_simdutf_release_aarch64-apple-darwin.rs",
-				"sha256": "ca5adf0cf89c9a70ad460ae73648b2fe89b74aa113b3cb7f757b6a02b758394f",
-				"size": 39895
+				"url": "https://github.com/denoland/rusty_v8/releases/download/v158.1.0/src_binding_release_aarch64-apple-darwin.rs",
+				"sha256": "9dc8fb82f9bc3b815396f4a0a59755aa3600192df0602167de801cad2c007506",
+				"size": 40338
 			}
 		},
 		"x86_64-pc-windows-msvc": {
 			"archive": {
-				"url": "https://github.com/denoland/rusty_v8/releases/download/v150.4.0/rusty_v8_simdutf_release_x86_64-pc-windows-msvc.lib.gz",
-				"sha256": "f231f82cbacb9aefe6d9af57e6df2e8959a40e001f79306485133e3c075b98f0",
-				"size": 39225458
+				"url": "https://github.com/denoland/rusty_v8/releases/download/v158.1.0/rusty_v8_release_x86_64-pc-windows-msvc.lib.gz",
+				"sha256": "6eda664328789d105601de0388a136ab603c291a1ae2b77e6be99faae0b71745",
+				"size": 41460378
 			},
 			"binding": {
-				"url": "https://github.com/denoland/rusty_v8/releases/download/v150.4.0/src_binding_simdutf_release_x86_64-pc-windows-msvc.rs",
-				"sha256": "574c7abef53a0f065f615cb0c9e2f4041d22f21da3b7d94bca45ca3147750e58",
-				"size": 40865
+				"url": "https://github.com/denoland/rusty_v8/releases/download/v158.1.0/src_binding_release_x86_64-pc-windows-msvc.rs",
+				"sha256": "ec958ad68647b06165accd18020b589042d79deebd35a729d5f3410ef6b2d320",
+				"size": 40159
 			}
 		}
 	}
