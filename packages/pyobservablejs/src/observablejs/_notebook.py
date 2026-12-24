@@ -1,51 +1,50 @@
-"""Python notebook sessions, cell handles, and renderable views."""
+"""The notebook controller: definition, Python variables, and namespaces."""
 
 from __future__ import annotations
 
+import math
 import pathlib
-import threading
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Iterable, Iterator, Mapping, MutableMapping, Sequence
 from types import MappingProxyType
-from typing import TYPE_CHECKING, Any, Self, Unpack, cast
+from typing import TYPE_CHECKING, Any, Self, cast
 
 import traitlets
 
 from ._cells import Cell, NotebookCellInput
 from ._controller import NotebookController
-from ._inspection import NotebookInspection
+from ._data import NotebookData, Selection
+from ._evaluation_pool import EvaluationPool
+from ._file_access import Files
+from ._host import EngineName, Network, validate_network
+from ._imports import import_models
+from ._lookup import unknown_name
 from ._model import (
     NotebookModel,
     notebook_model_from_cells,
     notebook_model_from_html,
 )
+from ._notebook_cells import Cells, NotebookCell
 from ._observable_fetch import fetch_observablehq_document
 from ._observable_model import notebook_model_from_observablehq_document
 from ._serialize import RuntimeProfile
-from ._variables import (
-    deserialize_value,
-    freeze_value,
-)
+from ._variables import deserialize_value, freeze_value
 from ._view import NotebookView
-from ._view_options import (
-    ResolvedNotebookViewOptions,
-    resolve_notebook_view_options,
-)
 from ._widget_session import _NotebookSession
 from .types import (
     CellSelector,
     FileInput,
     FileSnapshot,
     NotebookState,
-    NotebookViewOptions,
     ObservableDocument,
     Theme,
     ThemeSnapshot,
 )
 
 if TYPE_CHECKING:
-    from ._data import NotebookData
-    from ._file_access import Files
-    from ._namespaces import Cells, Graph, Render
+    from _typeshed import SupportsKeysAndGetItem
+
+    from ._analysis import NotebookAnalysis
+    from ._graph import NotebookGraph
 
 
 def _wrap_marimo(instance: Any) -> Any:
@@ -59,79 +58,69 @@ def _wrap_marimo(instance: Any) -> Any:
     return instance
 
 
-class NotebookCell:
-    """Canonical handle for one cell owned by a ``Notebook``."""
+class Variables(MutableMapping[str, object]):
+    """Python values that the notebook reads as JavaScript variables.
 
-    __slots__ = ("_data", "_index", "_owner")
-    _owner: Notebook
-    _index: int
-    _data: NotebookData
+    Assigning, deleting, and ``update`` change every open view and later
+    evaluation. ``update`` sends all of its names as one change. Lookup returns a
+    detached read-only copy of the value.
+    """
 
-    def __init__(self) -> None:
-        raise TypeError("NotebookCell objects are accessed through notebook.cells")
+    def __init__(self, notebook: Notebook) -> None:
+        self._notebook = notebook
 
-    @classmethod
-    def _create(cls, notebook: Notebook, index: int) -> NotebookCell:
-        cell = object.__new__(cls)
-        cell._owner = notebook
-        cell._index = index
-        cell._data = notebook.data._scoped(index)
-        return cell
+    def __getitem__(self, name: str) -> object:
+        values = self._notebook.state.variables
+        if name not in values:
+            raise unknown_name("Python variable", name, values)
+        return values[name]
 
-    @property
-    def index(self) -> int:
-        """Zero-based position in the notebook definition."""
+    def __setitem__(self, name: str, value: object) -> None:
+        self.update({name: value})
 
-        return self._index
+    def __delitem__(self, name: str) -> None:
+        if name not in self:
+            raise unknown_name("Python variable", name, self)
+        if self._notebook._controller.release_variable(name):
+            self._notebook._publish_variables([name])
 
-    @property
-    def key(self) -> str | None:
-        """Public cell identity, or ``None`` for an anonymous cell."""
+    def __iter__(self) -> Iterator[str]:
+        return iter(self._notebook.state.variables)
 
-        return self._owner._controller._cell_keys[self._index] or None
+    def __len__(self) -> int:
+        return len(self._notebook.state.variables)
 
-    @property
-    def id(self) -> int:
-        """Notebook Kit serialization identifier."""
+    def update(
+        self,
+        values: SupportsKeysAndGetItem[str, object] | Iterable[tuple[str, object]] = (),
+        /,
+        **named: object,
+    ) -> None:
+        """Set several variables as one change."""
 
-        return self._owner._controller._cell_ids[self._index]
+        controller = self._notebook._controller
+        if controller.set_variables(dict(values, **named)):
+            self._notebook._publish_variables(controller._variable_update["values"])
 
-    @property
-    def source(self) -> str:
-        """Prepared Notebook Kit source for this cell."""
+    def clear(self) -> None:
+        """Release every name to the notebook."""
 
-        return self._owner._nodes[self._index].value
+        self._replace({})
 
-    @property
-    def mode(self) -> str:
-        return self._owner._nodes[self._index].mode
+    def _replace(self, values: Mapping[str, object]) -> None:
+        if self._notebook._controller.replace_variables(values):
+            self._notebook._publish_variables()
 
-    @property
-    def hidden(self) -> bool:
-        return self._owner._nodes[self._index].hidden
-
-    @property
-    def pinned(self) -> bool:
-        return self._owner._nodes[self._index].pinned
-
-    @property
-    def output(self) -> str | None:
-        return self._owner._nodes[self._index].output
-
-    @property
-    def database(self) -> str | None:
-        return self._owner._nodes[self._index].database
-
-    @property
-    def data(self) -> NotebookData:
-        return self._data
+    def __repr__(self) -> str:
+        return f"Variables({list(self)!r})"
 
 
 class Notebook(traitlets.HasTraits):
-    """Notebook definition and Python-owned session state.
+    """An Observable notebook that Python can build, display, and compute with.
 
-    ``state`` is a detached read-only snapshot. Observe that trait in reactive
-    environments and use the mutation methods to change variables or ``theme``.
+    ``cells``, ``graph``, ``data``, ``files``, and ``variables`` expose its parts.
+    Displaying the notebook, or ``view()``, renders it in the browser.
+    ``state`` is a read-only snapshot trait for reactive environments.
     """
 
     state: NotebookState = cast(Any, traitlets.Any(read_only=True))
@@ -141,326 +130,75 @@ class Notebook(traitlets.HasTraits):
         *cells: NotebookCellInput,
         title: str = "Untitled",
         theme: Theme = "air",
-        files: Mapping[str, FileInput] | None = None,
-        base_path: str | pathlib.Path | None = None,
         variables: Mapping[str, object] | None = None,
+        files: Mapping[str, FileInput] | None = None,
+        imports: Mapping[str, Notebook] | None = None,
+        base_path: str | pathlib.Path | None = None,
         show_pinned_source: bool = False,
     ) -> None:
-        """Create a notebook from Python-authored cells."""
+        """Create a notebook from cells written in Python.
 
-        model = notebook_model_from_cells(
-            cells,
-            title=title,
-            theme=theme,
-            files=files,
-            base_path=base_path,
-        )
-        self._initialize_model(
-            model,
+        ``variables`` sets JavaScript names from Python. ``files`` provides
+        ``FileAttachment`` names, with relative paths resolved against
+        ``base_path``. ``imports`` provides notebooks by the specifier that a cell
+        imports, such as ``"@user/notebook"``.
+        """
+
+        self._initialize(
+            notebook_model_from_cells(
+                cells, title=title, theme=theme, files=files, base_path=base_path
+            ),
+            imports=imports,
             variables=variables,
             show_pinned_source=show_pinned_source,
         )
 
     @classmethod
-    def _from_model(
+    def from_file(
         cls,
-        model: NotebookModel,
+        path: str | pathlib.Path,
         *,
-        variables: Mapping[str, object] | None,
-        show_pinned_source: bool,
+        variables: Mapping[str, object] | None = None,
+        files: Mapping[str, FileInput] | None = None,
+        imports: Mapping[str, Notebook] | None = None,
+        show_pinned_source: bool = False,
     ) -> Notebook:
-        notebook = cls.__new__(cls)
-        notebook._initialize_model(
-            model,
+        """Load a Notebook Kit HTML file with the local files it refers to.
+
+        Relative JavaScript imports, ``FileAttachment`` files, and ``file:``
+        databases are embedded from the file's directory.
+        """
+
+        path = pathlib.Path(path).expanduser()
+        return cls.from_html(
+            path.read_text(encoding="utf-8"),
+            base_path=path.parent,
             variables=variables,
+            files=files,
+            imports=imports,
             show_pinned_source=show_pinned_source,
         )
-        return notebook
-
-    def _initialize_model(
-        self,
-        model: NotebookModel,
-        *,
-        variables: Mapping[str, object] | None,
-        show_pinned_source: bool,
-    ) -> None:
-        traitlets.HasTraits.__init__(self)
-        self._model = model
-        self._analysis_cache: NotebookInspection | None = None
-        self._nodes = model.nodes
-        self._runtime_profile = model.runtime_profile
-        self._source_document: Mapping[str, object] | None = None
-        self._cell_cache: dict[int, NotebookCell] = {}
-        self._cell_lock = threading.Lock()
-        self._controller = NotebookController(
-            model,
-            variables=variables,
-            show_pinned_source=show_pinned_source,
-        )
-        from ._data import NotebookData
-        from ._file_access import Files
-        from ._namespaces import Cells, Graph, Render
-
-        self._cells = Cells(self)
-        self._files = Files(self)
-        self._data = NotebookData(self)
-        self._graph = Graph(self)
-        self._render = Render(self)
-        self._session: _NotebookSession | None = None
-        self._publish_state()
-
-    def _publish_state(self) -> None:
-        variables = deserialize_value(self._controller._variables)
-        snapshot = NotebookState(
-            variables=cast(Mapping[str, object], freeze_value(variables)),
-            attachments=cast(
-                Mapping[str, FileSnapshot],
-                freeze_value(dict(self._controller._attachments)),
-            ),
-            theme=cast(ThemeSnapshot, freeze_value(self._controller.theme)),
-        )
-        self.set_trait("state", snapshot)
-
-    def _publish_variables(self, names: Iterable[str] | None = None) -> None:
-        previous = self.state
-        wire = self._controller._variables
-        if names is None:
-            variables = freeze_value(deserialize_value(wire))
-        else:
-            values = dict(previous.variables)
-            for name in names:
-                if name in wire:
-                    values[name] = freeze_value(deserialize_value(wire[name]))
-                else:
-                    values.pop(name, None)
-            variables = MappingProxyType(values)
-        self.set_trait(
-            "state", NotebookState(variables, previous.attachments, previous.theme)
-        )
-
-    @property
-    def runtime_profile(self) -> RuntimeProfile:
-        """The Notebook Kit or classic Observable runtime used by this notebook."""
-
-        return self._runtime_profile
-
-    @property
-    def source_document(self) -> Mapping[str, object] | None:
-        """Detached original Observable document, or ``None`` for other sources.
-
-        This snapshot retains original nodes, data operations, and provenance.
-        ``NotebookCell.source`` contains the prepared Notebook Kit cell source.
-        """
-
-        return self._source_document
-
-    @property
-    def variables(self) -> Mapping[str, object]:
-        """Detached read-only snapshot of Python-owned variables.
-
-        Initially empty unless ``variables`` were supplied. Use
-        ``data.names()`` to list notebook definitions and ``data[name]`` to
-        read their evaluated values.
-
-        Mutating construction inputs does not change the session. The snapshot
-        cannot update the notebook. Use ``update_variables``,
-        ``replace_variables``, or ``reset_variables`` for writes and observe
-        ``state`` in reactive environments.
-        """
-
-        return self.state.variables
-
-    @property
-    def theme(self) -> ThemeSnapshot:
-        """Immutable snapshot of the Notebook Kit theme.
-
-        Mutating construction inputs does not change the session. Assign this
-        property to update the notebook and observe ``state`` in reactive
-        environments.
-        """
-
-        return self.state.theme
-
-    @theme.setter
-    def theme(self, value: Theme) -> None:
-        previous = self._controller.theme
-        self._controller.theme = value
-        if previous != self._controller.theme:
-            self._analysis_cache = None
-            self.set_trait(
-                "state",
-                NotebookState(
-                    self.state.variables,
-                    self.state.attachments,
-                    freeze_value(self._controller.theme),
-                ),
-            )
-
-    def update_variables(
-        self,
-        values: Mapping[str, object],
-        /,
-    ) -> None:
-        """Merge Python-owned variable updates into every active view."""
-
-        if self._controller.update_variables(values):
-            self._publish_variables(self._controller._variable_update["values"])
-
-    def replace_variables(
-        self,
-        values: Mapping[str, object],
-        /,
-    ) -> None:
-        """Replace the Python-owned variable environment for every active view."""
-
-        if self._controller.replace_variables(values):
-            self._publish_variables()
-
-    def reset_variables(self, *names: str) -> None:
-        """Release Python ownership of variables in every active view."""
-
-        if self._controller.reset_variables(*names):
-            self._publish_variables(names)
-
-    @property
-    def cells(self) -> Cells:
-        return self._cells
-
-    @property
-    def files(self) -> Files:
-        return self._files
-
-    @property
-    def data(self) -> NotebookData:
-        return self._data
-
-    @property
-    def graph(self) -> Graph:
-        return self._graph
-
-    @property
-    def render(self) -> Render:
-        return self._render
-
-    def _cell_at(self, index: int) -> NotebookCell:
-        with self._cell_lock:
-            cached = self._cell_cache.get(index)
-            if cached is None:
-                cached = NotebookCell._create(self, index)
-                self._cell_cache[index] = cached
-            return cached
-
-    def view(
-        self,
-        *selectors: CellSelector,
-        **options: Unpack[NotebookViewOptions],
-    ) -> NotebookView:
-        """Create one view for all cells or positional cell selectors.
-
-        Selectors may be keys, keyed authored ``Cell`` objects, or
-        ``NotebookCell`` handles from this notebook. Selected outputs render in
-        notebook order. In a running marimo notebook, the returned UI element
-        proxies the underlying ``NotebookView``.
-
-        Use ``capture_state=False`` when the rendered output is all the caller
-        needs. The view remains interactive while ``NotebookView.state`` stays
-        at its initial value.
-        """
-
-        return self._create_view(selectors, resolve_notebook_view_options(options))
-
-    def _create_view(
-        self,
-        selectors: Sequence[CellSelector],
-        options: ResolvedNotebookViewOptions,
-    ) -> NotebookView:
-        self._controller._require_open()
-        indexes = None if not selectors else self._normalize_view_cells(selectors)
-        return _wrap_marimo(
-            NotebookView._create(
-                self,
-                indexes,
-                options=options,
-            )
-        )
-
-    def _widget_session(self) -> _NotebookSession:
-        self._controller._require_open()
-        if self._session is None:
-            self._session = _NotebookSession(self._controller)
-        return self._session
-
-    def with_variables(self, **variables: object) -> Notebook:
-        """Return an independent notebook with merged Python bindings."""
-        self._controller._require_open()
-        notebook = Notebook._from_model(
-            self._model,
-            variables={**self._controller.variables, **variables},
-            show_pinned_source=self._controller._options["show_source"],
-        )
-        notebook._source_document = self._source_document
-        if not self._controller._source:
-            notebook.theme = self._controller.theme
-        return notebook
-
-    def __enter__(self) -> Self:
-        self._controller._require_open()
-        return self
-
-    def __exit__(self, *_exc: object) -> None:
-        self.close()
-
-    def _normalize_view_cells(self, selectors: Sequence[CellSelector]) -> list[int]:
-        indexes: list[int] = []
-        for selection in selectors:
-            if isinstance(selection, NotebookCell):
-                if selection._owner is not self:
-                    raise ValueError("NotebookCell belongs to another Notebook")
-                index = selection.index
-            elif isinstance(selection, Cell):
-                if selection.key is None:
-                    raise ValueError("authored cell selectors require a key")
-                index = self.cells[selection.key].index
-            elif isinstance(selection, str):
-                index = self.cells[selection].index
-            else:
-                raise TypeError("cell selector must be a key, Cell, or NotebookCell")
-            if index in indexes:
-                raise ValueError("view selectors must identify distinct cells")
-            indexes.append(index)
-        return sorted(indexes)
-
-    def close(self) -> None:
-        """Close the session and every live view created from it."""
-
-        self._cell_cache.clear()
-        self._controller.close()
-        if self._session is not None:
-            self._session.close()
 
     @classmethod
     def from_html(
         cls,
         source: str,
         *,
-        files: Mapping[str, FileInput] | None = None,
         base_path: str | pathlib.Path | None = None,
-        embed_file_attachments: bool = False,
-        rewrite_imports: bool = False,
         variables: Mapping[str, object] | None = None,
+        files: Mapping[str, FileInput] | None = None,
+        imports: Mapping[str, Notebook] | None = None,
         show_pinned_source: bool = False,
     ) -> Notebook:
-        """Create a notebook from Notebook Kit HTML text."""
+        """Create a notebook from Notebook Kit HTML text.
 
-        model = notebook_model_from_html(
-            source,
-            files=files,
-            base_path=base_path,
-            embed_file_attachments=embed_file_attachments,
-            rewrite_imports=rewrite_imports,
-        )
+        ``base_path`` is the directory of the source. Setting it embeds the local
+        files that the source refers to.
+        """
+
         return cls._from_model(
-            model,
+            notebook_model_from_html(source, files=files, base_path=base_path),
+            imports=imports,
             variables=variables,
             show_pinned_source=show_pinned_source,
         )
@@ -472,16 +210,17 @@ class Notebook(traitlets.HasTraits):
         *,
         variables: Mapping[str, object] | None = None,
         files: Mapping[str, FileInput] | None = None,
+        imports: Mapping[str, Notebook] | None = None,
         show_pinned_source: bool = False,
         timeout: float | None = 30,
     ) -> Notebook:
-        """Fetch a public notebook from the ObservableHQ document API."""
+        """Fetch a public notebook from ObservableHQ."""
 
-        document = fetch_observablehq_document(specifier, timeout=timeout)
         return cls.from_observablehq_document(
-            document,
-            files=files,
+            fetch_observablehq_document(specifier, timeout=timeout),
             variables=variables,
+            files=files,
+            imports=imports,
             show_pinned_source=show_pinned_source,
         )
 
@@ -493,24 +232,348 @@ class Notebook(traitlets.HasTraits):
         title: str | None = None,
         variables: Mapping[str, object] | None = None,
         files: Mapping[str, FileInput] | None = None,
+        imports: Mapping[str, Notebook] | None = None,
         show_pinned_source: bool = False,
     ) -> Notebook:
-        """Create a notebook from classic nodes or a native Notebook Kit model."""
+        """Create a notebook from an ObservableHQ document.
 
-        model = notebook_model_from_observablehq_document(
-            document,
-            title=title,
-            files=files,
-        )
+        Accepts classic documents and Notebook Kit documents.
+        """
+
         notebook = cls._from_model(
-            model,
+            notebook_model_from_observablehq_document(
+                document, title=title, files=files
+            ),
+            imports=imports,
             variables=variables,
             show_pinned_source=show_pinned_source,
         )
         notebook._source_document = freeze_value(document)
         return notebook
 
-    def to_notebook_html(self) -> str:
-        """Return Notebook Kit HTML for saving or inspecting the definition."""
+    @classmethod
+    def _from_model(
+        cls,
+        model: NotebookModel,
+        *,
+        imports: Mapping[str, Notebook] | None = None,
+        variables: Mapping[str, object] | None,
+        show_pinned_source: bool,
+    ) -> Notebook:
+        notebook = cls.__new__(cls)
+        notebook._initialize(
+            model,
+            imports=imports,
+            variables=variables,
+            show_pinned_source=show_pinned_source,
+        )
+        return notebook
 
-        return self._controller.to_notebook_html()
+    def _initialize(
+        self,
+        model: NotebookModel,
+        *,
+        imports: Mapping[str, Notebook] | None,
+        variables: Mapping[str, object] | None,
+        show_pinned_source: bool,
+    ) -> None:
+        traitlets.HasTraits.__init__(self)
+        self._model = model.with_imports(import_models(imports))
+        self._nodes = model.nodes
+        self._controller = NotebookController(
+            model, variables=variables, show_pinned_source=show_pinned_source
+        )
+        self._source_document: Mapping[str, object] | None = None
+        self._analysis_cache: NotebookAnalysis | None = None
+        self._pools: dict[tuple[EngineName, Network], EvaluationPool] = {}
+        self._session: _NotebookSession | None = None
+        self._cells = Cells(
+            [NotebookCell._create(self, index) for index in range(len(model.nodes))]
+        )
+        self._variables = Variables(self)
+        self._files = Files(self)
+        self._data = NotebookData(self, self._pool("embedded", True))
+        self.set_trait(
+            "state",
+            NotebookState(
+                variables=freeze_value(deserialize_value(self._controller._variables)),
+                files=cast(
+                    Mapping[str, FileSnapshot], freeze_value(dict(model.attachments))
+                ),
+                theme=freeze_value(self._controller.theme),
+            ),
+        )
+
+    def _publish_variables(self, names: Iterable[str] | None = None) -> None:
+        wire = self._controller._variables
+        if names is None:
+            variables = freeze_value(deserialize_value(wire))
+        else:
+            values = dict(self.state.variables)
+            for name in names:
+                if name in wire:
+                    values[name] = freeze_value(deserialize_value(wire[name]))
+                else:
+                    values.pop(name, None)
+            variables = MappingProxyType(values)
+        self.set_trait(
+            "state", NotebookState(variables, self.state.files, self.state.theme)
+        )
+
+    @property
+    def title(self) -> str:
+        """Notebook title."""
+
+        return self._model.title
+
+    @property
+    def runtime_profile(self) -> RuntimeProfile:
+        """Standard library in use: ``"notebook-kit"`` or classic ``"observable"``."""
+
+        return self._model.runtime_profile
+
+    @property
+    def source_document(self) -> Mapping[str, object] | None:
+        """The ObservableHQ document that the notebook was created from, if any."""
+
+        return self._source_document
+
+    @property
+    def theme(self) -> ThemeSnapshot:
+        """Notebook Kit theme. Assign it to restyle every open view."""
+
+        return self.state.theme
+
+    @theme.setter
+    def theme(self, value: Theme) -> None:
+        previous = self._controller.theme
+        self._controller.theme = value
+        if previous != self._controller.theme:
+            self.set_trait(
+                "state",
+                NotebookState(
+                    self.state.variables,
+                    self.state.files,
+                    freeze_value(self._controller.theme),
+                ),
+            )
+
+    @property
+    def variables(self) -> Variables:
+        """Python values that the notebook reads, as a mutable mapping.
+
+        Assign a mapping to replace every value at once.
+        """
+
+        return self._variables
+
+    @variables.setter
+    def variables(self, values: Mapping[str, object]) -> None:
+        self._variables._replace(dict(values))
+
+    @property
+    def cells(self) -> Cells:
+        """Cells in notebook order, selected by key or position."""
+
+        return self._cells
+
+    @property
+    def graph(self) -> NotebookGraph:
+        """Dependencies between cells, from static analysis of the source."""
+
+        return self._analyze().graph
+
+    @property
+    def data(self) -> NotebookData:
+        """Values that the notebook computes, evaluated when they are read."""
+
+        return self._data
+
+    @property
+    def files(self) -> Files:
+        """Attachments by name."""
+
+        return self._files
+
+    def view(
+        self, *selectors: CellSelector, capture_state: bool = True
+    ) -> NotebookView:
+        """Create a view of the selected cells, or of the whole notebook.
+
+        Selectors are cell keys, keyed ``Cell`` objects, or handles from
+        ``cells``. The view evaluates their dependencies and shows the selected
+        cells in notebook order. In marimo the result is a UI element.
+
+        ``capture_state=False`` skips sending evaluated values to Python, which
+        leaves ``view.state`` empty.
+        """
+
+        self._controller._require_open()
+        if not isinstance(capture_state, bool):
+            raise TypeError("capture_state must be a boolean")
+        return _wrap_marimo(
+            NotebookView._create(
+                self,
+                self._indexes(selectors) if selectors else None,
+                capture_state=capture_state,
+            )
+        )
+
+    def render_html(
+        self,
+        *selectors: CellSelector,
+        engine: EngineName = "embedded",
+        network: Network = True,
+        timeout: float | None = 30,
+    ) -> str:
+        """Evaluate the selected cells, or all cells, and return their HTML.
+
+        The result holds the displayed elements as static markup, without the
+        notebook's stylesheet.
+        """
+
+        from ._execution import Evaluation
+
+        indexes = self._indexes(selectors)
+        with Evaluation(
+            self, indexes, engine=engine, network=network, timeout=timeout
+        ) as evaluation:
+            evaluation.ready(timeout=timeout)
+            parts = [
+                evaluation.read(Selection(self._cells[index]), "html", timeout=timeout)
+                for index in indexes
+            ]
+        return "\n".join(part for part in parts if part)
+
+    def render_png(
+        self,
+        *selectors: CellSelector,
+        scale: float = 1.0,
+        network: Network = True,
+        timeout: float | None = 30,
+    ) -> bytes:
+        """Evaluate the selected cells, or all cells, and return a PNG image.
+
+        Needs the ``chromium`` extra. ``scale`` is the number of image pixels per
+        CSS pixel, so ``scale=2`` doubles both dimensions and keeps the layout.
+        """
+
+        from ._execution import Evaluation
+
+        if isinstance(scale, bool) or not isinstance(scale, int | float):
+            raise TypeError("scale must be a positive finite number")
+        if not math.isfinite(scale) or scale <= 0:
+            raise ValueError("scale must be a positive finite number")
+        with Evaluation(
+            self,
+            self._indexes(selectors),
+            engine="chromium",
+            scale=scale,
+            network=network,
+            timeout=timeout,
+        ) as evaluation:
+            evaluation.ready(timeout=timeout)
+            return evaluation.screenshot(timeout=timeout)
+
+    def with_variables(
+        self, values: Mapping[str, object] | None = None, /, **named: object
+    ) -> Notebook:
+        """Return an independent notebook with these variables added."""
+
+        self._controller._require_open()
+        notebook = Notebook._from_model(
+            self._model,
+            variables={**self._controller.variables, **(values or {}), **named},
+            show_pinned_source=self._controller._options["show_source"],
+        )
+        notebook._source_document = self._source_document
+        if not self._controller._source:
+            notebook.theme = self._controller.theme
+        return notebook
+
+    def to_html(self) -> str:
+        """Return the notebook definition as Notebook Kit HTML.
+
+        ``from_html`` reads it back. Variables, attachments, and supplied imports
+        stay in Python.
+        """
+
+        return self._controller.to_html()
+
+    def close(self) -> None:
+        """Close every view and engine of this notebook."""
+
+        self._controller.close()
+        if self._session is not None:
+            self._session.close()
+
+    def __enter__(self) -> Self:
+        self._controller._require_open()
+        return self
+
+    def __exit__(self, *_exc: object) -> None:
+        self.close()
+
+    def _display_(self) -> object:
+        # marimo prefers this hook, which gives each output its own UI element.
+        return self.view()
+
+    def _repr_mimebundle_(self, **kwargs: Any) -> Any:
+        return self.view()._repr_mimebundle_(**kwargs)
+
+    def __repr__(self) -> str:
+        return f"Notebook({self.title!r}, cells={len(self._cells)})"
+
+    def _analyze(self) -> NotebookAnalysis:
+        self._controller._require_open()
+        if self._analysis_cache is None:
+            from ._analyzer import analyze
+
+            self._analysis_cache = analyze(self)
+        return self._analysis_cache
+
+    async def _analyze_async(self) -> NotebookAnalysis:
+        self._controller._require_open()
+        if self._analysis_cache is None:
+            from ._analyzer import analyze_async
+
+            self._analysis_cache = await analyze_async(self)
+        return self._analysis_cache
+
+    def _pool(self, engine: EngineName, network: Network) -> EvaluationPool:
+        if engine not in {"embedded", "chromium"}:
+            raise ValueError("engine must be embedded or chromium")
+        key = engine, validate_network(network)
+        return self._pools.setdefault(key, EvaluationPool(self, *key))
+
+    def _widget_session(self) -> _NotebookSession:
+        self._controller._require_open()
+        if self._session is None:
+            self._session = _NotebookSession(self._controller, self._model)
+        return self._session
+
+    def _indexes(self, selectors: Sequence[CellSelector]) -> tuple[int, ...]:
+        """Return the selected positions in notebook order, or every position."""
+
+        if not selectors:
+            return tuple(range(len(self._cells)))
+        indexes: list[int] = []
+        for selector in selectors:
+            index = self._cell(selector).index
+            if index in indexes:
+                raise ValueError("cell selectors must identify distinct cells")
+            indexes.append(index)
+        return tuple(sorted(indexes))
+
+    def _cell(self, selector: CellSelector) -> NotebookCell:
+        if isinstance(selector, NotebookCell):
+            if selector._owner is not self:
+                raise ValueError("NotebookCell belongs to another Notebook")
+            return selector
+        if isinstance(selector, Cell):
+            if selector.key is None:
+                raise ValueError("authored cell selectors require a key")
+            return self._cells[selector.key]
+        if isinstance(selector, str):
+            return self._cells[selector]
+        raise TypeError("cell selector must be a key, Cell, or NotebookCell")

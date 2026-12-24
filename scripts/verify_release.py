@@ -7,15 +7,7 @@ from importlib.metadata import version as distribution_version
 
 import observablejs
 import observablejs.agent as observablejs_agent
-from observablejs import (
-    Notebook,
-    NotebookView,
-    js,
-    view_from_code,
-    view_from_html,
-    view_from_observablehq,
-    view_from_observablehq_document,
-)
+from observablejs import Notebook, NotebookView, js
 
 
 def verify_engine(wheel: str) -> None:
@@ -57,28 +49,12 @@ def verify_release(expected_version: str, wheel: str) -> None:
             f"{expected_version}"
         )
 
-    factories = {
-        "view_from_code": view_from_code,
-        "view_from_html": view_from_html,
-        "view_from_observablehq": view_from_observablehq,
-        "view_from_observablehq_document": view_from_observablehq_document,
-    }
-    invalid_factories = [
-        name for name, factory in factories.items() if not callable(factory)
-    ]
-    if invalid_factories:
-        raise SystemExit(
-            f"ObservableJS factories are not callable: {', '.join(invalid_factories)}"
-        )
-
-    view = view_from_code("answer = 42")
-    try:
+    with Notebook(js("const answer = 42")) as notebook:
+        view = notebook.view()
         if not isinstance(view, NotebookView):
             raise SystemExit(
-                f"view_from_code returned {type(view).__name__}, expected NotebookView"
+                f"Notebook.view returned {type(view).__name__}, expected NotebookView"
             )
-    finally:
-        view.close()
 
     capabilities = [
         entry_point

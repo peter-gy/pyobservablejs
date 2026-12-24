@@ -134,64 +134,40 @@ full_view = notebook.view()
 ```
 
 ```python
-notebook.update_variables({"floor": floor_slider.value})
+notebook.variables["floor"] = floor_slider.value
 mo.vstack([floor_slider, full_view])
 ```
 
 ```python marimo echo=false server-output=false
-notebook.update_variables({"floor": floor_slider.value})
+notebook.variables["floor"] = floor_slider.value
 mo.vstack([floor_slider, full_view])
 ```
 
 ```python
 full_view.value  # subscribe this cell to view synchronization
-state = full_view.state
-
-if (
-    not state.pending
-    and state.input_revision is not None
-    and state.settled_revision == state.input_revision
-):
-    gain = state.result("gain_control")
-    gain_report = (
-        f"Python reads `gain = {gain.values['gain']}` "
-        f"while Python sets `floor = {notebook.variables['floor']}`."
-        if gain.status == "success"
-        else f"Browser error: {gain.errors}"
-    )
-else:
-    gain_report = "Waiting for the Observable view to render."
-mo.md(gain_report)
+gain = full_view.state.values.get("gain", "waiting for the view")
+mo.md(
+    f"Python reads `gain = {gain}` "
+    f"while Python sets `floor = {notebook.variables['floor']}`."
+)
 ```
 
 ```python marimo echo=false server-output=false
 full_view.value  # subscribe this cell to view synchronization
-state = full_view.state
-
-if (
-    not state.pending
-    and state.input_revision is not None
-    and state.settled_revision == state.input_revision
-):
-    gain = state.result("gain_control")
-    gain_report = (
-        f"Python reads `gain = {gain.values['gain']}` "
-        f"while Python sets `floor = {notebook.variables['floor']}`."
-        if gain.status == "success"
-        else f"Browser error: {gain.errors}"
-    )
-else:
-    gain_report = "Waiting for the Observable view to render."
-mo.md(gain_report)
+gain = full_view.state.values.get("gain", "waiting for the view")
+mo.md(
+    f"Python reads `gain = {gain}` "
+    f"while Python sets `floor = {notebook.variables['floor']}`."
+)
 ```
 
 ## Where each value comes from
 
-| Value     | Set by  | Path                                                               |
-| --------- | ------- | ------------------------------------------------------------------ |
-| `letters` | Python  | `variables=` when the notebook is created                          |
-| `floor`   | Python  | `update_variables` after each marimo slider change                 |
-| `gain`    | Browser | `view(Inputs.range(...))`, then the finished `gain_control` result |
+| Value     | Set by  | Path                                                             |
+| --------- | ------- | ---------------------------------------------------------------- |
+| `letters` | Python  | `variables=` when the notebook is created                        |
+| `floor`   | Python  | `notebook.variables["floor"]` after each marimo slider change    |
+| `gain`    | Browser | `view(Inputs.range(...))`, then `full_view.state.values["gain"]` |
 
 Two rules keep this pattern predictable:
 

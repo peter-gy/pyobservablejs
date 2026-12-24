@@ -1,12 +1,13 @@
 ---
 title: Send Python values
-description: Publish Python values and update the reactive browser graph.
+description: Give cells Python values, and change them while the notebook is displayed.
 ---
 
 # Send Python values
 
-`variables` sends named Python values to the browser. `update_variables`
-changes them while views stay open. Cells that use a changed value run again.
+`notebook.variables` holds the Python values that cells read as JavaScript
+variables. Assign a name to change a value while the notebook is displayed. Cells
+that use it run again.
 
 ```marimo-config
 requires-python = ">=3.11"
@@ -71,7 +72,7 @@ view = notebook.view()
 ```
 
 ```python
-notebook.update_variables({"minimumMass": minimum_mass.value})
+notebook.variables["minimumMass"] = minimum_mass.value
 mo.vstack([minimum_mass, view])
 ```
 
@@ -131,29 +132,32 @@ view = notebook.view()
 ```
 
 ```python marimo echo=false server-output=false
-notebook.update_variables({"minimumMass": minimum_mass.value})
+notebook.variables["minimumMass"] = minimum_mass.value
 mo.vstack([minimum_mass, view])
 ```
 
-## Update, replace, or release
+## Set, replace, or release
 
-Both write methods accept exactly one mapping:
+`notebook.variables` is a mutable mapping:
 
 ```python
-notebook.update_variables({"minimumMass": 3500})
-notebook.replace_variables({"minimumMass": 4000, "rows": rows})
-notebook.reset_variables("minimumMass")
+notebook.variables["minimumMass"] = 3500
+notebook.variables.update(minimumMass=3500, rows=rows)
+notebook.variables = {"minimumMass": 4000, "rows": rows}
+del notebook.variables["minimumMass"]
 ```
 
-Update changes the listed names and keeps the rest. Replace uses the new mapping
-as the complete set of Python values. Reset removes selected Python values so
-the notebook can define them again. A real change reaches every active view.
-An unchanged value is a no-op unless the browser has changed a shared input with
-that name. In that case, the update clears the browser-owned value and reapplies
-the Python value.
+`update()` sends several values as one change, so no cell runs with a mixture of
+old and new values. Assigning a mapping replaces every Python value. Deleting a
+name returns it to the cell that defines it.
 
-`Notebook.variables` is a separate read-only snapshot. Frameworks that listen
-to traitlets can observe `Notebook.state` for changes.
+Every change reaches all open views of the notebook. Setting an equal value does
+nothing, except when a browser input has changed a shared name. The Python value
+then replaces the browser value.
+
+Reading `notebook.variables[name]` returns a read-only copy of the value.
+Frameworks that listen to [traitlets](https://traitlets.readthedocs.io/) can
+observe `notebook.state` for changes.
 
 See [Variables and
 serialization](../../reference/variables-and-serialization.mdx) for supported

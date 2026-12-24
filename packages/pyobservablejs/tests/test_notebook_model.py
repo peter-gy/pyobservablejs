@@ -5,6 +5,7 @@ from typing import cast
 import observablejs as obs
 import pytest
 from helpers import DocumentTitle, ScriptTags
+from observablejs._analyzer import _parameters, _shared
 from observablejs._model import (
     NotebookModel,
     NotebookNode,
@@ -40,7 +41,7 @@ def test_notebook_model_serializes_python_authored_nodes(
             }
         ],
     }
-    [script] = script_tags(model.to_notebook_html())
+    [script] = script_tags(model.to_html())
     assert script["attrs"].get("id") == "7"
     assert script["attrs"].get("type") == "application/vnd.observable.javascript"
     assert script["attrs"].get("data-pyobservablejs-key") == "answer"
@@ -78,8 +79,6 @@ def test_html_model_preserves_source_and_exposes_cell_nodes() -> None:
         source,
         files=None,
         base_path=None,
-        embed_file_attachments=False,
-        rewrite_imports=False,
     )
 
     assert model.source == source
@@ -111,10 +110,14 @@ def test_html_cells_without_ids_match_notebook_kit() -> None:
 
     with obs.Notebook.from_html(source) as notebook:
         ids = [cell.id for cell in notebook.cells]
-        graph = notebook.graph.snapshot()
+        engine = _shared.acquire()
+        try:
+            reply = engine.request("inspect", **_parameters(notebook))
+        finally:
+            _shared.release(engine)
 
     # Notebook Kit parses the same source inside the engine.
-    assert [cell.id for cell in graph.cells] == ids
+    assert [cell["id"] for cell in reply.message["result"]["cells"]] == ids
     assert (ids[1], ids[4]) == (2, 4)
     assert ids[6] == ids[5] + 1
 
@@ -159,8 +162,6 @@ def test_html_model_matches_ecmascript_number_for_cell_ids(
             f"<notebook><script{attribute}>first = 1</script></notebook>",
             files=None,
             base_path=None,
-            embed_file_attachments=False,
-            rewrite_imports=False,
         )
         return model.nodes[0].id
 
@@ -176,8 +177,6 @@ def test_html_model_rejects_ids_above_the_javascript_safe_range() -> None:
             source,
             files=None,
             base_path=None,
-            embed_file_attachments=False,
-            rewrite_imports=False,
         )
 
 
@@ -273,11 +272,11 @@ def test_notebook_accepts_observablehq_document_nodes_with_files(
     )
 
     assert notebook.variables == {"py_value": 7}
-    assert notebook.state.attachments["rows.csv"] == {
+    assert notebook.state.files["rows.csv"] == {
         "url": "https://static.example/rows.csv",
         "mimeType": "text/csv",
     }
-    source = notebook.to_notebook_html()
+    source = notebook.to_html()
     assert document_title(source) == "Raw nodes"
     [script] = script_tags(source)
     assert script["attrs"].get("type") == "application/vnd.observable.javascript"

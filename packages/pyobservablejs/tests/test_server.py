@@ -43,9 +43,9 @@ def test_names_and_graph_do_not_execute_cells_or_open_widgets() -> None:
         obs.js("const x = 3", key="input"),
         obs.js('throw new Error("must not execute"); const y = x * 2', key="result"),
     ) as notebook:
-        assert notebook.data.names() == ("x", "y")
-        assert notebook.graph.upstream("result") == (notebook.cells["input"],)
-        assert notebook.graph.downstream("input") == (notebook.cells["result"],)
+        assert tuple(notebook.data) == ("x", "y")
+        assert notebook.cells["result"].upstream() == (notebook.cells["input"],)
+        assert notebook.cells["input"].downstream() == (notebook.cells["result"],)
         assert notebook._session is None
 
 
@@ -56,21 +56,21 @@ def test_graph_traversals_preserve_direction_scope_and_cycles() -> None:
         obs.ojs("c = a + b", key="c", id=20),
         obs.ojs("d = c", key="d", id=40),
     ) as notebook:
-        assert notebook.graph.upstream("d", transitive=False) == (notebook.cells["c"],)
-        assert notebook.graph.upstream("d") == notebook.cells[:3]
-        assert notebook.graph.upstream("a") == (notebook.cells["b"],)
-        assert notebook.graph.downstream("b") == (
+        assert notebook.cells["d"].upstream(transitive=False) == (notebook.cells["c"],)
+        assert notebook.cells["d"].upstream() == notebook.cells[:3]
+        assert notebook.cells["a"].upstream() == (notebook.cells["b"],)
+        assert notebook.cells["b"].downstream() == (
             notebook.cells["a"],
             notebook.cells["c"],
             notebook.cells["d"],
         )
-        assert notebook.graph.downstream("b", transitive=False) == (
+        assert notebook.cells["b"].downstream(transitive=False) == (
             notebook.cells["a"],
             notebook.cells["c"],
         )
         with notebook.with_variables(a=1) as bound:
-            assert bound.graph.upstream("d") == bound.cells[:3]
-            assert bound.graph.upstream("a") == (bound.cells["b"],)
+            assert bound.cells["d"].upstream() == bound.cells[:3]
+            assert bound.cells["a"].upstream() == (bound.cells["b"],)
 
 
 def test_selected_reads_bindings_and_detached_python_values() -> None:
@@ -87,9 +87,9 @@ def test_selected_reads_bindings_and_detached_python_values() -> None:
         assert isinstance(value[0], dict)
         cast(dict[str, object], value[0])["value"] = 99
         assert reference.to_python() == [{"value": 6}]
-        notebook.update_variables({"x": 10})
+        notebook.variables.update({"x": 10})
         assert reference.to_python() == [{"value": 20}]
-        notebook.reset_variables("x")
+        del notebook.variables["x"]
         assert reference.to_python() == [{"value": 6}]
         with notebook.with_variables(x=7) as bound:
             assert bound.data["rows"].to_python() == [{"value": 14}]
@@ -134,14 +134,14 @@ const bytes = new Uint8Array([0, 128, 255]);
         assert polars_frame.to_dicts() == expected
         assert pandas_frame.to_dict("records") == expected
         assert arrow_table.to_pylist() == expected
-        assert rows.to_polars(columns=["a"], offset=1, limit=1).to_dicts() == [{"a": 2}]
-        assert rows.to_python(columns=["a"], limit=1) == [{"a": 1}]
+        assert rows.select("a")[1:2].to_polars().to_dicts() == [{"a": 2}]
+        assert rows.select("a")[:1].to_python() == [{"a": 1}]
         description = rows.describe()
         assert description.row_count == 2
         assert description.schema_source == "sampled"
         assert data["bytes"].to_python() == b"\x00\x80\xff"
-        notebook.update_variables({"input": 7})
-        assert rows.to_python(columns=["a", "b"]) == [
+        notebook.variables.update({"input": 7})
+        assert rows.select("a", "b").to_python() == [
             {"a": 7, "b": "one"},
             {"a": 2, "b": "two"},
         ]
@@ -159,7 +159,7 @@ def test_discovery_keeps_data_when_other_cells_fail_and_pins_revisions() -> None
         reference = catalog.datasets["rows"]
         assert reference.describe().schema == {"a": "number"}
         assert reference.to_python() == [{"a": 1}]
-        notebook.update_variables({"x": 2})
+        notebook.variables.update({"x": 2})
         with pytest.raises(obs.errors.ObservableError, match="stale"):
             reference.to_python()
         assert notebook.data["rows"].to_python() == [{"a": 2}]
@@ -172,17 +172,15 @@ def test_static_attachment_lineage_and_file_loading() -> None:
         files={"data.json": "data:application/json,%7B%22items%22:[1,2]%7D"},
     ) as notebook:
         ref = notebook.data["result"]
-        sources = ref.sources
-        assert sources is not None
-        assert [(s.kind, s.name, s.provenance) for s in sources] == [
-            ("file", "data.json", "static")
-        ]
-        assert sources[0].url == notebook.files["data.json"].url
+        assert ref.sources == (
+            obs.types.DataSource("file", "data.json", notebook.files["data.json"].url),
+        )
+        assert notebook.cells["load"].files == ("data.json",)
         assert ref.to_python() == [1, 2]
         assert notebook.files["data.json"].to_python() == {"items": [1, 2]}
 
 
-def test_classic_imports_preserve_keys_and_python_binding_lifecycle() -> None:
+def test_supplied_imports_preserve_keys_and_python_binding_lifecycle() -> None:
     with (
         obs.Notebook(obs.ojs("x = 7")) as dependency,
         obs.Notebook.from_observablehq_document(
@@ -196,27 +194,28 @@ def test_classic_imports_preserve_keys_and_python_binding_lifecycle() -> None:
                     },
                     {"id": 2, "mode": "js", "value": "answer = x * 6"},
                 ],
-            }
+                "resolutions": [
+                    {
+                        "type": "notebook",
+                        "specifier": "@test/dependency",
+                        "value": "fedcba9876543210@4",
+                    }
+                ],
+            },
+            imports={"@test/dependency": dependency},
         ) as notebook,
     ):
-        sources: list[str] = []
-
-        def resolve(specifier: str) -> obs.Notebook:
-            sources.append(specifier)
-            return dependency
-
-        assert notebook.data.names() == ("x", "answer")
+        assert tuple(notebook.data) == ("x", "answer")
         answer = notebook.cells["cell-2"]
         assert notebook.data["answer"].cell is answer
-        assert notebook.graph.upstream(answer) == (notebook.cells["cell-1"],)
-        reference = answer.data.using(resolve_notebook=resolve)["answer"]
+        assert answer.upstream() == (notebook.cells["cell-1"],)
+        reference = notebook.data.using(network=False)["answer"]
         assert reference.to_python() == 42
-        assert sources == ["@test/dependency"]
         assert notebook.variables == {}
-        notebook.update_variables({"x": 3})
+        notebook.variables.update({"x": 3})
         assert reference.to_python() == 18
         assert notebook.variables == {"x": 3}
-        notebook.reset_variables("x")
+        del notebook.variables["x"]
         assert reference.to_python() == 42
         assert notebook.variables == {}
 
@@ -242,7 +241,7 @@ def test_python_types_and_console_output() -> None:
         }
 
 
-def test_cell_local_reads_and_diagnostic_recovery() -> None:
+def test_cell_reads_and_diagnostic_recovery() -> None:
     with obs.Notebook(
         obs.js(
             'if (x === 0) throw new Error("zero", {cause: new Error("inner")}); const result = 10 / x',
@@ -250,31 +249,31 @@ def test_cell_local_reads_and_diagnostic_recovery() -> None:
         ),
         variables={"x": 0},
     ) as notebook:
-        reference = notebook.cells["calc"].data["result"]
+        reference = notebook.cells["calc"].data
         with pytest.raises(obs.errors.NotebookError) as caught:
             reference.to_python()
         diagnostic = caught.value.diagnostics[0]
         assert diagnostic.cell and diagnostic.cell.key == "calc"
         assert diagnostic.cause and diagnostic.cause.message == "inner"
-        notebook.update_variables({"x": 2})
+        notebook.variables.update({"x": 2})
         assert reference.to_python() == 5
 
 
-def test_concurrent_reads_share_execution_across_namespaces_and_keep_bindings_isolated() -> (
-    None
-):
+def test_reads_share_one_evaluation_for_each_engine_configuration() -> None:
     async def run() -> None:
         with obs.Notebook(
             obs.js("const identity = crypto.randomUUID()", key="cell")
         ) as notebook:
             root, scoped = await asyncio.gather(
                 notebook.data.aio["identity"].to_python(),
-                notebook.cells["cell"].data.aio["identity"].to_python(),
+                notebook.data.aio[notebook.cells["cell"]].to_python(),
             )
             assert scoped == root
-            assert notebook.cells["cell"].data["identity"].to_python() == root
+            assert notebook.cells["cell"].data.to_python() == root
             assert notebook.data["identity"].to_python() == root
-            assert notebook.cells["cell"].data.using()["identity"].to_python() != root
+            offline = notebook.data.using(network=False)["identity"].to_python()
+            assert offline != root
+            assert notebook.data.using(network=False)["identity"].to_python() == offline
 
     asyncio.run(run())
 
@@ -289,11 +288,13 @@ def test_discovery_reuses_enclosing_reads_and_isolates_exact_catalog_scopes() ->
         assert not catalog.errors
         rows = catalog.datasets["rows"].to_python()
         assert notebook.data["rows"].to_python() == rows
-        assert notebook.cells["rows"].data["rows"].to_python() == rows
-        assert asyncio.run(notebook.cells["rows"].data.aio["rows"].to_python()) == rows
+        assert notebook.cells["rows"].data.to_python() == rows
+        assert (
+            asyncio.run(notebook.data.aio[notebook.cells["rows"]].to_python()) == rows
+        )
         repeated = notebook.data.discover("other", "rows")
         assert repeated.datasets["rows"].to_python() == rows
-        scoped = notebook.cells["rows"].data.discover()
+        scoped = notebook.data.discover("rows")
         assert scoped.datasets.keys() == ("rows",)
         assert scoped.datasets["rows"].to_python() != rows
         full = notebook.data.discover()
@@ -312,7 +313,7 @@ def test_python_owned_inputs_bypass_browser_controls() -> None:
         variables={"input": 3},
     ) as notebook:
         assert notebook.data["answer"].to_python() == 6
-        notebook.reset_variables("input")
+        del notebook.variables["input"]
         with pytest.raises(obs.errors.NotebookError, match="browser control"):
             notebook.data["answer"].to_python()
 
@@ -323,7 +324,6 @@ def test_async_headless_reads_and_discovery() -> None:
             obs.js("const rows = [{value: 7}]"), obs.js('throw new Error("bad chart")')
         ) as notebook:
             data = notebook.data.aio
-            assert await data.names() == ("rows",)
             assert await data["rows"].to_python() == [{"value": 7}]
             assert (await data["rows"].to_polars()).height == 1
             catalog = await data.discover()
@@ -493,12 +493,12 @@ def test_chromium_canvas_reads_and_png_pixel_density() -> None:
             0,
             255,
         ]
-        png = notebook.render.png("chart")
+        png = notebook.render_png("chart")
         assert png.startswith(b"\x89PNG")
         width, height = struct.unpack(">II", png[16:24])
         for scale in (0.5, 2):
-            notebook.update_variables({"expectedScale": scale})
-            scaled = notebook.render.png("chart", scale=scale)
+            notebook.variables.update({"expectedScale": scale})
+            scaled = notebook.render_png("chart", scale=scale)
             assert struct.unpack(">II", scaled[16:24]) == (
                 width * scale,
                 height * scale,
@@ -572,14 +572,14 @@ def test_missing_nested_list_and_struct_values_become_null() -> None:
         ]
 
 
-def test_cell_scope_is_preserved_for_sync_and_async_data_access() -> None:
+def test_cells_that_define_the_same_name_are_read_by_cell() -> None:
     async def check(notebook: obs.Notebook) -> None:
-        data = notebook.cells["selected"].data.aio
-        reference = data["rows"]
+        selected = notebook.cells["selected"]
+        reference = notebook.data.aio[selected]
         assert await reference.to_python() == [{"x": 1}, {"x": 2}]
-        assert reference.cell is notebook.cells["selected"]
+        assert reference.cell is selected
         assert (await reference.describe()).row_count == 2
-        catalog = await data.discover()
+        catalog = await notebook.data.aio.discover(selected)
         assert not catalog.errors
         assert catalog.datasets.keys() == ("rows",)
         assert await catalog.datasets["rows"].to_python() == [{"x": 1}, {"x": 2}]
@@ -589,9 +589,11 @@ def test_cell_scope_is_preserved_for_sync_and_async_data_access() -> None:
         obs.js("const rows = [{x: 9}]", key="same-name"),
         obs.js('throw new Error("outside selected scope")', key="other"),
     ) as notebook:
-        data = notebook.cells["selected"].data
-        assert data["rows"].describe().row_count == 2
-        assert not data.discover().errors
+        selected = notebook.cells["selected"]
+        assert selected.data.describe().row_count == 2
+        assert not notebook.data.discover(selected).errors
+        with pytest.raises(KeyError, match="Several cells define 'rows'"):
+            notebook.data["rows"]
         asyncio.run(check(notebook))
 
 
@@ -621,7 +623,7 @@ def test_async_discovered_references_expire_before_read_and_describe() -> None:
         ) as notebook:
             catalog = await notebook.data.aio.discover()
             rows = catalog.datasets["rows"]
-            notebook.replace_variables({"x": 2})
+            notebook.variables = {"x": 2}
             with pytest.raises(obs.errors.StaleViewError, match="expired"):
                 await rows.to_python()
             with pytest.raises(obs.errors.StaleViewError, match="expired"):
@@ -655,7 +657,7 @@ def test_cancelled_noncooperative_read_stops_execution_and_can_recover(
         with obs.Notebook(obs.js(source), variables={"spin": False}) as notebook:
             data = notebook.data.aio
             assert await data["result"].to_python() == 1
-            notebook.update_variables({"spin": True})
+            notebook.variables.update({"spin": True})
             task = asyncio.create_task(data["result"].to_python())
             assert await asyncio.to_thread(entered.wait, 5)
             task.cancel()
@@ -663,7 +665,7 @@ def test_cancelled_noncooperative_read_stops_execution_and_can_recover(
                 await task
             assert evaluation_engines
             assert all(engine.closed for engine in evaluation_engines)
-            notebook.update_variables({"spin": False})
+            notebook.variables.update({"spin": False})
             assert await data["result"].to_python() == 1
 
     try:
@@ -710,7 +712,158 @@ def test_cancelled_cold_acquisition_closes_engine_before_returning(
 
     with obs.Notebook(obs.js("const result = 42")) as notebook:
         if prepared_analysis:
-            assert notebook.data.names() == ("result",)
+            assert tuple(notebook.data) == ("result",)
         monkeypatch.setattr(EngineHost, "_wait_ready", pause_startup)
         monkeypatch.setattr(EngineHost, "close", close)
         asyncio.run(run(notebook))
+
+
+@pytest.mark.parametrize("engine", ["embedded", "chromium"])
+def test_html_rendering_returns_what_the_selected_cells_display(
+    engine: Literal["embedded", "chromium"],
+) -> None:
+    with obs.Notebook(
+        obs.js("const total = 40 + amount;", key="total"),
+        obs.js(
+            """
+            const label = document.createElement("b");
+            label.append(total);
+            display(label);
+            """,
+            key="summary",
+        ),
+        obs.js(
+            """
+            const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+            svg.setAttribute("width", total);
+            display(svg);
+            """,
+            key="chart",
+        ),
+        obs.js('throw new Error("outside selection")', key="broken"),
+        variables={"amount": 2},
+    ) as notebook:
+        chart = notebook.cells["chart"]
+        page = notebook.render_html(chart, "summary", engine=engine)
+        assert page.index("<b>42</b>") < page.index('<svg width="42">')
+        assert notebook.render_html("total", engine=engine) == ""
+        with pytest.raises(obs.errors.NotebookError, match="outside selection"):
+            notebook.render_html(engine=engine)
+        with pytest.raises(obs.errors.SerializationError, match="rendered element"):
+            chart.data.to_python()
+
+
+def test_references_compose_paths_columns_and_rows() -> None:
+    with obs.Notebook(
+        obs.js(
+            """
+            const report = {
+                rows: Array.from({length: 10}, (_, id) => ({id, half: id / 2, "a b": -id})),
+                labels: {en: ["one", "two"]}
+            };
+            """,
+            key="report",
+        ),
+        obs.js("1 + report.rows.length", key="count"),
+    ) as notebook:
+        report = notebook.data["report"]
+        rows = report["rows"]
+        assert report["labels"]["en"][1].to_python() == "two"
+        assert rows[2]["id"].to_python() == 2
+        assert rows[2:8][1:3].select("id").to_python() == [{"id": 3}, {"id": 4}]
+        assert rows[8:].to_polars()["a b"].to_list() == [-8, -9]
+        assert rows[3:3].to_python() == []
+        assert rows.select("half", "id").to_arrow().column_names == ["half", "id"]
+        assert rows.describe().schema == {
+            "id": "number",
+            "half": "number",
+            "a b": "number",
+        }
+        assert notebook.cells["count"].data.to_python() == 11
+        assert notebook.cells["count"].data.describe().kind == "number"
+        assert (report.name, rows.cell) == ("report", notebook.cells["report"])
+
+
+def test_references_reject_selections_they_cannot_express() -> None:
+    with obs.Notebook(
+        obs.js("const rows = [1, 2]", key="cell"),
+        obs.js("rows.length", key="count"),
+        variables={"rate": 2},
+    ) as notebook:
+        rows = notebook.data["rows"]
+        with pytest.raises(TypeError, match="not iterable"):
+            iter(cast(Any, rows))
+        with pytest.raises(TypeError, match="before selecting columns or rows"):
+            rows[:1][0]
+        for selection in (slice(None, None, 2), slice(-1, None), slice("a", None)):
+            with pytest.raises(ValueError, match="non-negative bounds"):
+                rows[selection]
+        with pytest.raises(ValueError, match="non-negative"):
+            rows[-1]
+        with pytest.raises(TypeError, match="by name or index"):
+            rows[cast(Any, 1.5)]
+        with pytest.raises(TypeError, match="column names"):
+            rows.select()
+        for name, message in (
+            ("rwos", "Did you mean 'rows'"),
+            ("count", r"notebook\.cells\['count'\]\.data"),
+            ("rate", r"notebook\.variables\['rate'\]"),
+        ):
+            with pytest.raises(KeyError, match=message):
+                notebook.data[name]
+        with (
+            obs.Notebook(obs.js("1", key="other")) as other,
+            pytest.raises(ValueError, match="another notebook"),
+        ):
+            notebook.data[other.cells["other"]]
+        assert ("rows" in notebook.data, "rate" in notebook.data) == (True, False)
+
+
+def test_missing_imports_name_both_remedies_offline() -> None:
+    with obs.Notebook(
+        obs.js('import {rate} from "observable:@me/rates";\nconst twice = rate * 2;')
+    ) as notebook:
+        assert notebook.cells[0].imports == (
+            obs.types.ImportInfo(
+                "static",
+                "observable:@me/rates",
+                "https://observablehq.com/@me/rates",
+                (obs.types.ImportBinding("rate", "rate"),),
+                (),
+            ),
+        )
+        with pytest.raises(obs.errors.NotebookError, match="imports=.*network="):
+            notebook.data.using(network=["example.test"])["twice"].to_python()
+
+
+def test_supplied_imports_keep_their_own_attachments_and_imports() -> None:
+    with (
+        obs.Notebook(obs.js("const base = 10;")) as base,
+        obs.Notebook(
+            obs.js(
+                'import {base} from "observable:@me/base";\n'
+                'const rows = await FileAttachment("rows.json").json();\n'
+                "const total = base + rows.length;"
+            ),
+            files={"rows.json": "data:application/json,[1,2]"},
+            imports={"@me/base": base},
+        ) as middle,
+        obs.Notebook(
+            obs.js('import {total} from "observable:@me/middle";', key="import"),
+            obs.md("Total ${total}", key="text"),
+            imports={"@me/middle": middle},
+        ) as notebook,
+    ):
+        assert notebook.data["total"].to_python() == 12
+        offline = notebook.render_html("text", network=False)
+        assert "Total 12" in offline
+        with notebook.with_variables(unused=1) as bound:
+            assert bound.data["total"].to_python() == 12
+
+
+def test_duckdb_in_the_embedded_engine_names_the_engines_that_run_it() -> None:
+    with (
+        obs.Notebook(obs.sql("SELECT 1 AS x", key="rows", output="rows")) as notebook,
+        pytest.raises(obs.errors.NotebookError, match="headless Chromium"),
+    ):
+        notebook.data["rows"].to_python()

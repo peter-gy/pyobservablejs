@@ -1,163 +1,105 @@
 ---
 title: NotebookView and NotebookCell
-description: Renderable views, cell handles, and observable browser state.
+description: Displayed views and handles for the cells of a notebook.
 ---
 
 # `NotebookView` and `NotebookCell`
 
-Call `Notebook.view(...)` to create a renderable view backed by a
-`NotebookView`. `Notebook.cells` provides stable
-`NotebookCell` handles.
-
-## Standalone view factories
-
-The standalone factories construct a notebook and return its full renderable
-view. The view keeps its controller available as `view.notebook` and owns that
-notebook session. Calling `view.close()` closes the view and session.
+`Notebook.view(...)` returns a `NotebookView`. `Notebook.cells` and `view.cells`
+contain `NotebookCell` handles. The examples use this notebook:
 
 ```python
 import observablejs as obs
 
-view = obs.view_from_code("viewof n = Inputs.range([0, 10])")
+notebook = obs.Notebook(
+    obs.js("const total = d3.sum(rows, (d) => d.amount);", key="total"),
+    obs.md("The total is ${total}.", key="summary"),
+    variables={"rows": [{"amount": 40}, {"amount": 2}]},
+)
 ```
-
-```python
-view_from_code(
-    code,
-    *,
-    mode="ojs",
-    title="Untitled",
-    theme="air",
-    files=None,
-    base_path=None,
-    variables=None,
-    **view_options,
-) -> NotebookView
-
-view_from_html(
-    source,
-    *,
-    files=None,
-    base_path=None,
-    embed_file_attachments=False,
-    rewrite_imports=False,
-    variables=None,
-    show_pinned_source=False,
-    **view_options,
-) -> NotebookView
-
-view_from_observablehq(
-    specifier,
-    *,
-    variables=None,
-    files=None,
-    show_pinned_source=False,
-    timeout=30,
-    **view_options,
-) -> NotebookView
-
-view_from_observablehq_document(
-    document,
-    *,
-    title=None,
-    variables=None,
-    files=None,
-    show_pinned_source=False,
-    **view_options,
-) -> NotebookView
-```
-
-The imported-source factories accept the same keyword options as their
-matching `Notebook.from_*` constructors. `view_from_code` accepts notebook
-title, theme, files, base path, and initial variables. The `specifier` may be a
-public ObservableHQ URL, slug, id, or document API URL. `document` accepts an
-`observablejs.types.ObservableDocument` mapping.
-
-Each factory accepts the typed `Notebook.view()` options through
-`**view_options`. `capture_state` matches the option on `Notebook.view()`. Set
-it to `False` when the rendered output is all you need and Python will not read
-`NotebookView.state`. The view remains interactive and its state stays at its
-initial value.
-
-Cell, notebook, file, and network errors come from the matching constructor.
-Invalid view options raise `TypeError` before file or network access. See [Skip
-Python state capture](../guide/display/notebooks.mdx#skip-python-state-capture)
-for guidance.
 
 ## `NotebookCell`
 
+A handle identifies one cell and describes it.
+
 ```python
-cell = notebook.cells["answer"]
-print(cell.key, cell.index, cell.id)
+cell = notebook.cells["summary"]
+cell.source
+cell.references                                # ("md", "total")
+cell.upstream()                                # (NotebookCell('total', mode='js'),)
+notebook.cells["total"].data.to_python()       # 42
 ```
 
-| Member               | Contract                                                   |
-| -------------------- | ---------------------------------------------------------- |
-| `key`                | Portable public identity, or `None` for an anonymous cell. |
-| `index`              | Zero-based notebook order metadata.                        |
-| `id`                 | Notebook Kit serialization metadata.                       |
-| `source`, `mode`     | Prepared cell source and Notebook Kit language.            |
-| `pinned`, `hidden`   | Source visibility and authored output visibility.          |
-| `output`, `database` | Declared output and SQL database, when present.            |
+These members come from the definition:
 
-Use the key or handle as a `Notebook.view(...)` selector. The id and index do
-not select cells.
+| Member               | Contract                                                          |
+| -------------------- | ----------------------------------------------------------------- |
+| `key`                | Public identity, or `None` for an anonymous cell                  |
+| `index`              | Zero-based position                                               |
+| `id`                 | Notebook Kit serialization identifier                             |
+| `mode`, `source`     | Cell language and prepared source                                 |
+| `display`, `pinned`  | Whether the cell displays its value and shows its source          |
+| `output`, `database` | Name of a Markdown, HTML, or SQL result, and the queried database |
+| `format`, `since`    | Output format and oldest acceptable cached result                 |
+
+These members come from static analysis. It parses the source and evaluates
+nothing:
+
+| Member                        | Contract                                                                  |
+| ----------------------------- | ------------------------------------------------------------------------- |
+| `defines`, `references`       | Variables that the cell defines and reads                                 |
+| `upstream(transitive=True)`   | Cells that it depends on                                                  |
+| `downstream(transitive=True)` | Cells that depend on it                                                   |
+| `imports`                     | [`ImportInfo`](types.mdx#analysis-and-data) records                       |
+| `files`, `urls`               | Literal `FileAttachment` names, and URLs passed to `fetch` or a D3 loader |
+| `databases`, `secrets`        | Literal names passed to `DatabaseClient` and `Secret`                     |
+| `error`                       | Syntax or analysis error, or `None`                                       |
+
+`transitive=False` limits `upstream()` and `downstream()` to direct neighbors.
+Analysis uses the engine in the native wheels, or the report of a displayed view.
+
+`cell.data` is a [data reference](data-access.mdx) to the cell's value, equal to
+`notebook.data[cell]`. Use it for cells that define no variable.
 
 ## `NotebookView`
 
-The underlying `NotebookView` is an anywidget model with one browser run. It
-evaluates its selected cells and any other cells they need.
+A view is an [anywidget](https://anywidget.dev/) that runs its cells in one
+browser output. Views of the same notebook share Python variables and
+browser inputs, and each keeps its own results.
 
 ```python
-view = notebook.view("answer")
+view = notebook.view("summary")
 view
 ```
 
-In a running marimo notebook, `Notebook.view()` returns a marimo UI element
-that proxies the underlying `NotebookView`. Use the returned view directly in
-cell output and layouts. Other anywidget hosts receive the `NotebookView`
-model directly.
+| Member               | Contract                                                                                                           |
+| -------------------- | ------------------------------------------------------------------------------------------------------------------ |
+| `notebook`           | Notebook that the view displays                                                                                    |
+| `cells`              | Displayed cells in notebook order                                                                                  |
+| `state`              | [`ViewState`](values-and-graph.mdx#viewstate) with the evaluated values                                            |
+| `graph`              | [`NotebookGraph`](values-and-graph.mdx#notebookgraph) of the evaluated cells, or `None` before the browser reports |
+| `data`, `files`      | [Awaitable reads](data-access.mdx#read-from-a-view) through the browser                                            |
+| `datasets`           | Descriptions of the datasets that the view has evaluated                                                           |
+| `diagnostics`        | [Current failures](errors.mdx) with source and stack                                                               |
+| `await ready()`      | Waits for current updates and raises for failures                                                                  |
+| `raise_for_errors()` | Raises for the latest reported failures                                                                            |
+| `close()`            | Ends this view and leaves the notebook open                                                                        |
 
-| Member                                             | Contract                                                |
-| -------------------------------------------------- | ------------------------------------------------------- |
-| `notebook`                                         | The owning `Notebook` controller.                       |
-| `cells`                                            | Selected `NotebookCell` handles in notebook order.      |
-| `state`                                            | Current immutable `ViewState` browser snapshot.         |
-| `data`, `files`, `graph`, `inspection`, `datasets` | [Explicit inspection and data access](data-access.mdx). |
-
-`await view.ready()` checks a settled evaluation after current Python updates.
-`view.raise_for_errors()` raises the latest received failure immediately.
-`view.diagnostics` carries detailed errors even with preview capture disabled.
-See [Errors and diagnostics](errors.mdx) for signatures and exception types.
-
-Before a browser mounts the view, `state.input_revision` and
-`state.settled_revision` are `None`, `pending` is false, and no results or graph
-exist. Each accepted browser snapshot replaces `state` once. Frameworks that
-listen to traitlets can observe it:
+`state`, `datasets`, and `diagnostics` are read-only
+[traitlets](https://traitlets.readthedocs.io/) traits. In marimo, the UI element
+that wraps the view exposes the same members and reruns dependent cells when the
+view changes. Elsewhere, observe them:
 
 ```python
-def on_view_state(change):
-    state = change["new"]
-    if not state.pending:
-        print(state.results)
+def on_state(change):
+    if change["new"].settled:
+        print(change["new"].values)
 
-view.observe(on_view_state, names="state")
+view.observe(on_state, names="state")
 ```
 
-With `capture_state=False`, `state` remains at this initial value. Rendering,
-Python variable updates, and supported input synchronization continue.
-Explicit inspection and data reads also remain available.
+With `capture_state=False`, `state` stays empty while rendering, inputs, `data`,
+`datasets`, and `diagnostics` keep working.
 
-One `NotebookView` can have one live writable render at a time. Create another
-view from the notebook when the same selection must appear in two outputs.
-
-## `NotebookView.close()`
-
-For a view created by `Notebook.view()`, this closes the view and its browser
-runtime while the notebook session remains active. A view returned by a
-standalone factory owns its notebook session, so closing it also closes any
-other views created from `view.notebook`. Repeated calls are no-ops. Late
-browser callbacks cannot publish new state after close.
-
-See [View state and graph](values-and-graph.mdx) for the result, error, revision,
-and dependency records.
+A view renders in one live output. Create another view to show the same cells
+twice.

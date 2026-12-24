@@ -1,12 +1,12 @@
 ---
 title: Inspect dependencies
-description: Inspect keyed cells, variable dependencies, and diagram exports.
+description: See which cells depend on each other, and export the graph as a diagram.
 ---
 
 # Inspect dependencies
 
-Each displayed view reports the dependencies for its selected cells and the
-cells they need. Read them from `view.state.graph`.
+`notebook.graph` lists the cells of a notebook and the variables that connect
+them. It analyzes the source without evaluating a cell.
 
 ```marimo-config
 requires-python = ">=3.11"
@@ -52,8 +52,7 @@ notebook = obs.Notebook(
     ),
 )
 
-view = notebook.view()
-view
+notebook
 ```
 
 ```python marimo echo=false server-output=false
@@ -95,34 +94,47 @@ notebook = obs.Notebook(
     ),
 )
 
-view = notebook.view()
-view
+notebook
 ```
 
-After the graph arrives:
+Ask a cell what it uses and what uses it:
 
 ```python
-graph = view.state.graph
-
-if graph is not None:
-    chart = graph.cell("chart")
-    print(chart.references)
-    for edge in graph.edges:
-        print(edge.source.key, "->", edge.target.key, "via", edge.variable)
+chart = notebook.cells["chart"]
+chart.references       # ("Plot", "filteredCars")
+chart.upstream()       # the filter and the control
+notebook.cells["cylinder_control"].downstream()
 ```
 
-`graph.cell(key)` uses public cell identity. Anonymous cells remain in
-`graph.cells`. `cell_for_variable(name)` finds one unique defining cell.
-`external_references` lists names supplied outside evaluated cells, including
-referenced builtins and Python variables.
-
-Export the same snapshot as Mermaid or D2:
+The graph lists every connection:
 
 ```python
-if graph is not None:
-    mermaid_source = graph.to_mermaid()
-    d2_source = graph.to_d2()
+for edge in notebook.graph.edges:
+    print(edge.source.key, "->", edge.target.key, "via", edge.variable)
 ```
 
-Diagram labels prefer cell keys and fall back to notebook position. See [View
-state and graph](../../reference/values-and-graph.mdx) for record fields.
+```text
+cylinder_control -> filtered_cars via cylinders
+filtered_cars -> chart via filteredCars
+```
+
+`notebook.graph.external_references` lists the names that no cell defines, such
+as `cars`, `Plot`, and Python variables. Check it when a cell seems to miss a
+value.
+
+Export the graph as [Mermaid](https://mermaid.js.org/) or
+[D2](https://d2lang.com/) source:
+
+```python
+notebook.graph.to_mermaid()
+notebook.graph.to_d2()
+```
+
+In marimo, `mo.mermaid(notebook.graph.to_mermaid())` draws it. Labels use the cell
+key, or the position of an anonymous cell.
+
+`view.graph` covers the cells that one view evaluates. Platforms without a native
+wheel, such as [Pyodide](https://pyodide.org/), analyze a notebook in the browser.
+There, both graphs become available after a view is displayed.
+
+See [View state and graph](../../reference/values-and-graph.mdx) for every member.

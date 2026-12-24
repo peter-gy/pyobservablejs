@@ -8,7 +8,6 @@ from typing import TYPE_CHECKING, Any, cast
 import traitlets
 
 from . import errors
-from ._graph import graph_from_raw
 from ._variables import deserialize_value, freeze_value
 from .types import CellError, CellResult, CellStatus, ErrorPhase, ViewError, ViewState
 
@@ -26,7 +25,6 @@ def validate_readback_wire(
         "input_revision",
         "settled_revision",
         "pending",
-        "graph",
         "results",
         "errors",
     }
@@ -38,13 +36,10 @@ def validate_readback_wire(
         value["settled_revision"], "settled_revision"
     )
     pending = value["pending"]
-    raw_graph = value["graph"]
     raw_results = value["results"]
     raw_errors = value["errors"]
     if not isinstance(pending, bool):
         raise traitlets.TraitError("_readback pending must be a boolean")
-    if not isinstance(raw_graph, Mapping):
-        raise traitlets.TraitError("_readback graph must be a mapping")
     if not isinstance(raw_results, Mapping):
         raise traitlets.TraitError("_readback results must be a mapping")
     if not isinstance(raw_errors, list | tuple):
@@ -78,124 +73,14 @@ def validate_readback_wire(
     if pending != (pending_results > 0):
         raise traitlets.TraitError("readback pending state does not match results")
     errors = [_validate_error_wire(item, cell=False) for item in raw_errors]
-    graph = _validate_graph_wire(raw_graph)
     return {
         "revision": revision,
         "input_revision": input_revision,
         "settled_revision": settled_revision,
         "pending": pending,
-        "graph": dict(graph),
         "results": results,
         "errors": errors,
     }
-
-
-def _validate_graph_wire(value: Mapping[Any, Any]) -> dict[str, Any]:
-    if not value:
-        return {}
-    if set(value) != {"cells", "edges"}:
-        raise traitlets.TraitError("_readback graph has an invalid field set")
-    raw_cells = value["cells"]
-    raw_edges = value["edges"]
-    if not isinstance(raw_cells, list | tuple) or not isinstance(
-        raw_edges, list | tuple
-    ):
-        raise traitlets.TraitError("_readback graph cells and edges must be lists")
-
-    required_cell_fields = {
-        "id",
-        "index",
-        "key",
-        "mode",
-        "defines",
-        "references",
-        "output",
-        "outputs",
-        "runtime_outputs",
-        "autodisplay",
-        "autoview",
-        "automutable",
-    }
-    cells: list[dict[str, Any]] = []
-    ids: set[int] = set()
-    indexes: set[int] = set()
-    for item in raw_cells:
-        if not isinstance(item, Mapping):
-            raise traitlets.TraitError("graph cells must be mappings")
-        item = cast(Mapping[Any, Any], item)
-        fields = set(item)
-        if (
-            fields - (required_cell_fields | {"error"})
-            or not required_cell_fields <= fields
-        ):
-            raise traitlets.TraitError("graph cell has an invalid shape")
-        cell_id = _wire_revision(item["id"], "graph cell id")
-        index = _wire_revision(item["index"], "graph cell index")
-        key = item["key"]
-        mode = item["mode"]
-        output = item["output"]
-        error = item.get("error")
-        if cell_id == 0:
-            raise traitlets.TraitError("graph cell id must be positive")
-        if cell_id in ids or index in indexes:
-            raise traitlets.TraitError("graph cell ids and indexes must be unique")
-        if not isinstance(key, str) or not isinstance(mode, str) or not mode:
-            raise traitlets.TraitError("graph cell key and mode must be strings")
-        if output is not None and not isinstance(output, str):
-            raise traitlets.TraitError("graph cell output must be a string or null")
-        if error is not None and not isinstance(error, str):
-            raise traitlets.TraitError("graph cell error must be a string")
-        sequences = {
-            field: _validate_string_sequence(item[field], f"graph cell {field}")
-            for field in ("defines", "references", "outputs", "runtime_outputs")
-        }
-        flags = {}
-        for field in ("autodisplay", "autoview", "automutable"):
-            flag = item[field]
-            if not isinstance(flag, bool):
-                raise traitlets.TraitError(f"graph cell {field} must be a boolean")
-            flags[field] = flag
-        ids.add(cell_id)
-        indexes.add(index)
-        cells.append(
-            {
-                "id": cell_id,
-                "index": index,
-                "key": key,
-                "mode": mode,
-                **sequences,
-                "output": output,
-                **flags,
-                **({"error": error} if error is not None else {}),
-            }
-        )
-
-    edges: list[dict[str, Any]] = []
-    for item in raw_edges:
-        if not isinstance(item, Mapping) or set(item) != {
-            "from",
-            "to",
-            "variable",
-        }:
-            raise traitlets.TraitError("graph edge has an invalid shape")
-        item = cast(Mapping[Any, Any], item)
-        source = _wire_revision(item["from"], "graph edge source")
-        target = _wire_revision(item["to"], "graph edge target")
-        variable = item["variable"]
-        if source not in ids or target not in ids:
-            raise traitlets.TraitError("graph edge must reference known cells")
-        if not isinstance(variable, str) or not variable:
-            raise traitlets.TraitError("graph edge variable must be a non-empty string")
-        edges.append({"from": source, "to": target, "variable": variable})
-    return {"cells": cells, "edges": edges}
-
-
-def _validate_string_sequence(value: object, field: str) -> list[str]:
-    if not isinstance(value, list | tuple) or any(
-        not isinstance(item, str) for item in value
-    ):
-        raise traitlets.TraitError(f"{field} must be a list of strings")
-    return list(value)
 
 
 def _validate_result_wire(value: object, input_revision: int | None) -> dict[str, Any]:
@@ -353,7 +238,7 @@ def state_from_readback(
         }
         results.append(
             CellResult(
-                cell=notebook._cell_at(index),
+                cell=notebook.cells[index],
                 revision=cast(int, raw["revision"]),
                 status=cast(CellStatus, raw["status"]),
                 values=cast(Mapping[str, object], freeze_value(decoded)),
@@ -369,7 +254,6 @@ def state_from_readback(
         pending=cast(bool, value["pending"]),
         results=tuple(results),
         errors=view_errors,
-        graph=graph_from_raw(value["graph"]),
     )
 
 

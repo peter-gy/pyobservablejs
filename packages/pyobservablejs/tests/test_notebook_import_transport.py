@@ -2,9 +2,10 @@ from __future__ import annotations
 
 import asyncio
 import threading
-from typing import Any
+from typing import Any, cast
 
 import observablejs as obs
+import pytest
 from helpers import notebook_session
 
 
@@ -59,7 +60,7 @@ def test_import_requests_share_source_and_cancel_independently(monkeypatch):
             )
             release.set()
             await asyncio.wait_for(received.wait(), 5)
-            assert fetched == ["https://observablehq.com/@example/source"]
+            assert fetched == ["@example/source"]
             assert [reply["id"] for reply in replies] == ["active"]
             source = replies[0]["result"]
             restored = obs.Notebook.from_html(source["source"])
@@ -79,7 +80,7 @@ def test_failed_imports_are_reported_and_can_be_retried(monkeypatch):
     async def run():
         attempts = 0
 
-        def fetch(_specifier):
+        def fetch(_specifier, **_options):
             nonlocal attempts
             attempts += 1
             if attempts == 1:
@@ -116,3 +117,60 @@ def test_failed_imports_are_reported_and_can_be_retried(monkeypatch):
             notebook.close()
 
     asyncio.run(run())
+
+
+def test_views_receive_supplied_imports_without_a_fetch(monkeypatch):
+    def fetch(specifier: str, **_options: Any):
+        raise AssertionError(f"fetched {specifier}")
+
+    monkeypatch.setattr("observablejs._imports.fetch_observablehq_document", fetch)
+    base = obs.Notebook(
+        obs.js("const rate = 0.2;", key="rate"),
+        files={"rates.csv": "https://example.test/rates.csv"},
+    )
+    middle = obs.Notebook(
+        obs.js('import {rate} from "observable:@me/base";', key="middle"),
+        imports={"@me/base": base},
+    )
+    notebook = obs.Notebook(
+        obs.js('import {rate} from "observable:@me/middle";', key="main"),
+        imports={"observable:@me/middle": middle},
+    )
+
+    async def run():
+        session = notebook_session(notebook)
+        replies: asyncio.Queue[dict[str, Any]] = asyncio.Queue()
+        monkeypatch.setattr(session, "send", replies.put_nowait)
+        for index, specifier in enumerate(("@me/middle", "@me/base@12")):
+            session._handle_custom_msg(
+                {
+                    "kind": "observablejs:import",
+                    "protocol": 1,
+                    "type": "request",
+                    "id": str(index),
+                    "specifier": specifier,
+                },
+                [],
+            )
+        results = {}
+        for _ in range(2):
+            reply = await asyncio.wait_for(replies.get(), 5)
+            results[reply["id"]] = reply["result"]
+        assert results["0"] == {"source": middle.to_html(), "attachments": {}}
+        assert results["1"]["source"] == base.to_html()
+        assert results["1"]["attachments"]["rates.csv"]["url"] == (
+            "https://example.test/rates.csv"
+        )
+
+    try:
+        asyncio.run(run())
+    finally:
+        for item in (notebook, middle, base):
+            item.close()
+
+
+def test_imports_require_notebooks():
+    with pytest.raises(TypeError, match="must be a Notebook"):
+        obs.Notebook(imports=cast(Any, {"@me/base": "<notebook></notebook>"}))
+    with pytest.raises(TypeError, match="imports must map"):
+        obs.Notebook(imports=cast(Any, [obs.Notebook()]))

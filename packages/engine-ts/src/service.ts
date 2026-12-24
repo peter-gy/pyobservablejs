@@ -15,7 +15,6 @@ import {
 	executeRead,
 	describeResponse,
 	encodeCellResult,
-	toWireGraph,
 	createWireBudget,
 	type WireValues,
 } from "@pyobservablejs/protocol";
@@ -91,7 +90,6 @@ export function createService(send: Send, createNotebook: CreateNotebook) {
 				input_revision: native.inputRevision,
 				settled_revision: native.settledRevision,
 				pending: native.pending,
-				graph: toWireGraph(native.graph),
 				results: Object.fromEntries(Object.entries(serialized).map(([index, cell]) => [index, cell.value])),
 				errors: native.errors,
 			},
@@ -136,9 +134,6 @@ export function createService(send: Send, createNotebook: CreateNotebook) {
 					case "replace":
 						notebook.replaceVariables(decodeVariables(variables(message.variables)));
 						generation++;
-						result = snapshot();
-						break;
-					case "snapshot":
 						result = snapshot();
 						break;
 					case "ready":

@@ -8,8 +8,6 @@ import observablejs as obs
 import pytest
 import traitlets
 from helpers import (
-    BrowserGraphCellBuilder,
-    BrowserGraphSync,
     BrowserValueSync,
     ScriptTags,
     notebook_session,
@@ -28,7 +26,7 @@ def test_png_rejects_invalid_scale_before_starting_browser(
     with obs.Notebook(obs.md("# Chart")) as notebook:
         expected = TypeError if isinstance(scale, bool | str) else ValueError
         with pytest.raises(expected, match="scale must be a positive finite number"):
-            notebook.render.png(scale=scale)
+            notebook.render_png(scale=scale)
 
 
 def test_cell_defaults_to_observable_js_and_dedents(script_tags: ScriptTags) -> None:
@@ -38,7 +36,7 @@ def test_cell_defaults_to_observable_js_and_dedents(script_tags: ScriptTags) -> 
         """
     )
 
-    scripts = script_tags(obs.Notebook(item).to_notebook_html())
+    scripts = script_tags(obs.Notebook(item).to_html())
     assert scripts[0]["attrs"].get("type") == "application/vnd.observable.javascript"
     assert scripts[0]["text"].strip() == "answer = 42"
 
@@ -72,11 +70,13 @@ def test_notebook_cell_lookup_accepts_keys_and_rejects_metadata_selectors() -> N
         obs.ojs("last = 2", key="last"),
     )
 
-    with pytest.raises(KeyError, match="Unknown Observable cell key"):
+    with pytest.raises(KeyError, match="Unknown cell key"):
         notebook.cells["missing"]
     assert notebook.cells[0] is notebook.cells["first"]
-    for selector in (True, None, 1.5):
-        with pytest.raises(TypeError, match="cell selection"):
+    with pytest.raises(KeyError, match="Did you mean 'first'"):
+        notebook.cells["frst"]
+    for selector in (None, 1.5):
+        with pytest.raises(TypeError, match="indices must be integers or slices"):
             cast(Any, notebook.cells)[selector]
 
 
@@ -91,7 +91,7 @@ def test_selected_view_keys_preserve_order_and_exclude_other_cells() -> None:
             assert view.cells.keys() == ("last",)
             assert view.cells["last"] is notebook.cells["last"]
             assert view.cells[0] is notebook.cells[1]
-            with pytest.raises(KeyError, match="Unknown Observable cell key"):
+            with pytest.raises(KeyError, match="Unknown cell key"):
                 view.cells["first"]
         finally:
             view.close()
@@ -111,18 +111,6 @@ def test_notebook_view_calls_create_distinct_stable_display_models() -> None:
     assert first is not second
     assert first_id != _display_model_id(formatter, second)
     assert _display_model_id(formatter, first) == first_id
-
-
-def test_notebook_is_controller_and_notebook_view_is_displayable() -> None:
-    notebook = obs.Notebook(obs.ojs("answer = 42"))
-    view = notebook.view()
-    formatter = DisplayFormatter()
-
-    notebook_data, _metadata = formatter.format(notebook)
-    view_data, _metadata = formatter.format(view)
-
-    assert "application/vnd.jupyter.widget-view+json" not in notebook_data
-    assert "application/vnd.jupyter.widget-view+json" in view_data
 
 
 def test_notebook_view_serializes_session_and_cell_selection() -> None:
@@ -147,10 +135,9 @@ def test_notebook_view_serializes_session_and_cell_selection() -> None:
 
 def test_notebook_view_capture_state_defaults_and_can_be_disabled() -> None:
     notebook = obs.Notebook(obs.ojs("answer = 42", key="answer"))
-    options: obs.types.NotebookViewOptions = {"capture_state": False}
 
     default_view = notebook.view()
-    view = notebook.view(**options)
+    view = notebook.view(capture_state=False)
 
     assert default_view.get_state(["_capture_state"]) == {"_capture_state": True}
     assert view.get_state(["_capture_state"]) == {"_capture_state": False}
@@ -180,7 +167,7 @@ def test_notebook_view_options_validate_dynamic_inputs() -> None:
 
     with pytest.raises(TypeError, match="capture_state must be a boolean"):
         notebook.view(capture_state=cast(Any, "no"))
-    with pytest.raises(TypeError, match="unexpected Notebook view option 'unknown'"):
+    with pytest.raises(TypeError, match="unexpected keyword argument 'unknown'"):
         notebook.view(**cast(Any, {"unknown": True}))
 
 
@@ -222,15 +209,13 @@ def test_notebook_view_validates_selections() -> None:
         notebook.view(answer, "answer")
     with pytest.raises(ValueError, match="another Notebook"):
         notebook.view(other.cells["other"])
-    with pytest.raises(KeyError, match="Unknown Observable cell key"):
+    with pytest.raises(KeyError, match="Unknown cell key"):
         notebook.view("missing")
     with pytest.raises(ValueError, match="require a key"):
         notebook.view(obs.ojs("anonymous = 1"))
     for selection in (0, True, ["answer"], {"answer"}):
         with pytest.raises(TypeError, match="cell selector"):
             cast(Any, notebook.view)(selection)
-    with pytest.raises(TypeError, match="unexpected Notebook view option 'cells'"):
-        cast(Any, notebook.view)(cells=["answer"])
 
 
 def test_cell_and_view_objects_are_created_by_notebook_factories() -> None:
@@ -269,76 +254,40 @@ def test_notebook_view_rejects_an_empty_wire_selection() -> None:
         view.set_state({"_cell_indexes": []})
 
 
-def test_notebook_graph_exposes_symbolic_cell_metadata(
-    browser_graph_sync: BrowserGraphSync,
-    browser_graph_cell: BrowserGraphCellBuilder,
-) -> None:
-    notebook = obs.Notebook(
+def test_graph_connects_cells_through_their_variables() -> None:
+    with obs.Notebook(
         obs.ojs("a = 1", key="a"),
-        obs.ojs("b = a + rows.length", key="b"),
+        obs.ojs("viewof b = Inputs.range([0, a])", key="b"),
+        obs.ojs("b + rows.length"),
         variables={"rows": [{"x": 1}]},
-    )
-    view = notebook.view()
-    browser_graph_sync(
-        view,
-        cells=[
-            browser_graph_cell(
-                "a",
-                defines=["a"],
-                output="a",
-                runtime_outputs=["a"],
-            ),
-            browser_graph_cell(
-                "b",
-                defines=["b"],
-                references=["a", "rows"],
-                output="b",
-                runtime_outputs=["b"],
-            ),
-        ],
-        edges=[("a", "b", "a")],
-    )
-
-    graph = view.state.graph
-
-    assert graph is not None
-    assert graph.defines == ("a", "b")
-    assert graph.references == ("a", "rows")
-    assert graph.external_references == ("rows",)
-    assert graph.cell("a").key == "a"
-    assert graph.cell("b").key == "b"
-    with pytest.raises(KeyError, match="Unknown Observable cell key"):
-        graph.cell("missing")
-    assert graph.cell_for_variable("a").key == "a"
-    assert graph.cell_for_variable("b").key == "b"
-    assert [
-        edge.variable
-        for edge in graph.edges
-        if edge.source is graph.cell_for_variable("a")
-        and edge.target is graph.cell_for_variable("b")
-    ] == ["a"]
-    assert notebook.cells["b"].key == "b"
+    ) as notebook:
+        a, b, total = notebook.cells
+        graph = notebook.graph
+        assert notebook.graph is graph
+        assert graph.cells == (a, b, total)
+        assert graph.defines == ("a", "b")
+        assert graph.references == ("Inputs", "a", "b", "rows")
+        assert graph.external_references == ("Inputs", "rows")
+        assert [(edge.source, edge.target, edge.variable) for edge in graph.edges] == [
+            (a, b, "a"),
+            (b, total, "b"),
+        ]
+        assert (total.upstream(), total.upstream(transitive=False)) == ((a, b), (b,))
 
 
-def test_view_graph_waits_for_a_complete_snapshot() -> None:
-    view = obs.Notebook().view()
-
-    assert view.state.graph is None
-
-    view.set_trait(
-        "_readback",
-        {
-            "revision": 1,
-            "input_revision": None,
-            "settled_revision": None,
-            "pending": False,
-            "graph": {"cells": [], "edges": []},
-            "results": {},
-            "errors": [],
-        },
-    )
-
-    assert view.state.graph == obs.NotebookGraph(cells=(), edges=())
+def test_view_graph_covers_the_cells_that_the_view_evaluates() -> None:
+    with obs.Notebook(
+        obs.ojs("a = 1", key="a"),
+        obs.ojs("b = a + 1", key="b"),
+        obs.ojs("c = 3", key="c"),
+    ) as notebook:
+        view = notebook.view("b")
+        assert view.graph is None
+        a, b, _ = notebook.graph.cells
+        assert view.graph is not None
+        assert view.graph.cells == (a, b)
+        assert view.graph.defines == ("a", "b")
+        assert list(view.data) == ["a", "b"]
 
 
 @pytest.mark.parametrize("transport", ["trait", "frontend"])
@@ -357,7 +306,6 @@ def test_view_readback_rejects_an_out_of_order_browser_snapshot(transport: str) 
             "input_revision": 0,
             "settled_revision": 0,
             "pending": False,
-            "graph": {"cells": [], "edges": []},
             "results": {
                 "0": {
                     "revision": 0,
@@ -376,14 +324,12 @@ def test_view_readback_rejects_an_out_of_order_browser_snapshot(transport: str) 
             "input_revision": None,
             "settled_revision": None,
             "pending": False,
-            "graph": {"cells": [], "edges": []},
             "results": {},
             "errors": [],
         },
     )
 
     assert view.state.settled_revision == 0
-    assert view.state.graph == obs.NotebookGraph(cells=(), edges=())
     assert view.state.result("answer").values == {"answer": 42}
 
 
@@ -404,7 +350,6 @@ def test_view_state_moves_from_idle_through_pending_to_settled() -> None:
             "input_revision": 0,
             "settled_revision": None,
             "pending": True,
-            "graph": {},
             "results": {
                 "0": {
                     "revision": 0,
@@ -421,6 +366,8 @@ def test_view_state_moves_from_idle_through_pending_to_settled() -> None:
     assert pending.input_revision == 0
     assert pending.settled_revision is None
     assert pending.pending is True
+    assert not pending.settled
+    assert pending.values == {}
     assert pending.result("answer").status == "pending"
     assert len(changes) == 1
 
@@ -431,7 +378,6 @@ def test_view_state_moves_from_idle_through_pending_to_settled() -> None:
             "input_revision": 0,
             "settled_revision": 0,
             "pending": False,
-            "graph": {"cells": [], "edges": []},
             "results": {
                 "0": {
                     "revision": 0,
@@ -448,7 +394,8 @@ def test_view_state_moves_from_idle_through_pending_to_settled() -> None:
     assert settled.input_revision == settled.settled_revision == 0
     assert settled.pending is False
     assert settled.result("answer").values == {"answer": 42}
-    assert settled.graph == obs.NotebookGraph(cells=(), edges=())
+    assert settled.settled
+    assert settled.values == {"answer": 42}
     assert len(changes) == 2
 
 
@@ -465,7 +412,6 @@ def test_view_state_exposes_structured_partial_cell_failures() -> None:
             "input_revision": 0,
             "settled_revision": 0,
             "pending": False,
-            "graph": {},
             "results": {
                 "0": {
                     "revision": 0,
@@ -516,7 +462,6 @@ def test_view_state_exposes_structured_view_failures() -> None:
             "input_revision": 0,
             "settled_revision": 0,
             "pending": False,
-            "graph": {},
             "results": {},
             "errors": [
                 {
@@ -580,7 +525,6 @@ def test_view_readback_rejects_malformed_wire_snapshots(
         "input_revision": None,
         "settled_revision": None,
         "pending": False,
-        "graph": {},
         "results": {},
         "errors": [],
     }
@@ -604,43 +548,26 @@ def test_view_state_keeps_results_separate_by_cell_key(
 
     assert view.state.result("first").values == {"answer": 1}
     assert view.state.result("second").values == {"answer": 2}
+    with pytest.raises(KeyError, match="Unknown cell key"):
+        view.state.result("third")
 
 
 @pytest.mark.parametrize(
     ("diagram", "expected_direction"), [("mermaid", "LR"), ("d2", "right")]
 )
-def test_notebook_graph_exports_dependency_topology(
-    diagram: str,
-    expected_direction: str,
-    browser_graph_sync: BrowserGraphSync,
-    browser_graph_cell: BrowserGraphCellBuilder,
+def test_graph_exports_dependency_topology(
+    diagram: str, expected_direction: str
 ) -> None:
-    notebook = obs.Notebook(
+    with obs.Notebook(
         obs.ojs("a = 1", key="alpha"),
         obs.ojs("b = a + rows.length", key="beta"),
         variables={"rows": [{"x": 1}]},
-    )
-    view = notebook.view()
-    browser_graph_sync(
-        view,
-        cells=[
-            browser_graph_cell("alpha", defines=["a"], output="a"),
-            browser_graph_cell(
-                "beta",
-                defines=["b"],
-                references=["a", "rows"],
-                output="b",
-            ),
-        ],
-        edges=[("alpha", "beta", "a")],
-    )
-
-    assert view.state.graph is not None
-    direction, nodes, edges = (
-        _mermaid_topology(view.state.graph.to_mermaid())
-        if diagram == "mermaid"
-        else _d2_topology(view.state.graph.to_d2())
-    )
+    ) as notebook:
+        direction, nodes, edges = (
+            _mermaid_topology(notebook.graph.to_mermaid())
+            if diagram == "mermaid"
+            else _d2_topology(notebook.graph.to_d2())
+        )
 
     assert direction == expected_direction
     assert nodes == {
@@ -654,56 +581,23 @@ def test_notebook_graph_exports_dependency_topology(
     }
 
 
-def test_notebook_graph_diagram_exports_escape_labels(
-    browser_graph_sync: BrowserGraphSync,
-    browser_graph_cell: BrowserGraphCellBuilder,
-) -> None:
-    notebook = obs.Notebook(
+def test_graph_diagram_exports_escape_labels() -> None:
+    with obs.Notebook(
         obs.ojs("answer = 42", key='quote " cell'),
-        obs.ojs("answer + row_count", key="readout"),
-    )
-    view = notebook.view()
-    browser_graph_sync(
-        view,
-        cells=[
-            browser_graph_cell('quote " cell', defines=['answer "1"'], output="answer"),
-            browser_graph_cell(
-                "readout",
-                defines=["result"],
-                references=['answer "1"', "row|count"],
-                output="result",
-            ),
-        ],
-        edges=[('quote " cell', "readout", 'answer "1"')],
-    )
+        obs.ojs("result = answer", key="row|count"),
+    ) as notebook:
+        _, mermaid_nodes, mermaid_edges = _mermaid_topology(notebook.graph.to_mermaid())
+        _, d2_nodes, d2_edges = _d2_topology(notebook.graph.to_d2())
 
-    graph = view.state.graph
-    assert graph is not None
-    mermaid_direction, mermaid_nodes, mermaid_edges = _mermaid_topology(
-        graph.to_mermaid()
+    mermaid = (
+        "quote #quot; cell, defines: answer",
+        "row#124;count, defines: result",
     )
-    escaped_first_label = "quote #quot; cell, defines: answer #quot;1#quot;"
-    escaped_target_label = "readout, defines: result"
-    assert mermaid_direction == "LR"
-    assert escaped_first_label in mermaid_nodes
-    assert (
-        escaped_first_label,
-        "answer #quot;1#quot;",
-        escaped_target_label,
-    ) in mermaid_edges
-    assert (
-        "external: row#124;count",
-        "row#124;count",
-        escaped_target_label,
-    ) in mermaid_edges
-
-    d2_direction, d2_nodes, d2_edges = _d2_topology(graph.to_d2())
-    first_label = 'quote " cell, defines: answer "1"'
-    target_label = "readout, defines: result"
-    assert d2_direction == "right"
-    assert first_label in d2_nodes
-    assert (first_label, 'answer "1"', target_label) in d2_edges
-    assert ("external: row|count", "row|count", target_label) in d2_edges
+    assert mermaid_nodes == set(mermaid)
+    assert mermaid_edges == {(mermaid[0], "answer", mermaid[1])}
+    d2 = 'quote " cell, defines: answer', "row|count, defines: result"
+    assert d2_nodes == set(d2)
+    assert d2_edges == {(d2[0], "answer", d2[1])}
 
 
 _MERMAID_NODE = re.compile(r'^([A-Za-z][\w-]*)\["(.*)"\]$')
@@ -761,110 +655,7 @@ def _d2_topology(
     return direction.strip(), set(node_labels.values()), edges
 
 
-def test_view_readback_rejects_invalid_graph_entries() -> None:
-    view = obs.Notebook(obs.ojs("answer = 42", key="answer")).view()
-    with pytest.raises(traitlets.TraitError, match="graph cell has an invalid shape"):
-        view.set_trait(
-            "_readback",
-            {
-                "revision": 1,
-                "input_revision": None,
-                "settled_revision": None,
-                "pending": False,
-                "graph": {
-                    "cells": [
-                        {
-                            "id": 1,
-                            "index": 0,
-                            "key": "answer",
-                            "mode": "ojs",
-                            "defines": ["answer"],
-                        }
-                    ],
-                    "edges": [],
-                },
-                "results": {},
-                "errors": [],
-            },
-        )
-
-
-def test_view_graph_resolves_a_unique_variable(
-    browser_graph_sync: BrowserGraphSync,
-    browser_graph_cell: BrowserGraphCellBuilder,
-) -> None:
-    notebook = obs.Notebook(
-        obs.ojs("answer = 42"),
-        obs.ojs("answer + 1", key="readout"),
-    )
-    view = notebook.view()
-    browser_graph_sync(
-        view,
-        cells=[
-            browser_graph_cell(
-                "answer-cell",
-                defines=["answer"],
-                output="answer",
-                runtime_outputs=["answer"],
-            )
-        ],
-    )
-
-    with pytest.raises(KeyError, match="Unknown Observable cell key"):
-        notebook.cells["answer"]
-    assert view.state.graph is not None
-    assert view.state.graph.cell_for_variable("answer").index == 0
-    assert view.state.graph.cell_for_variable("answer").defines == ("answer",)
-
-
-def test_view_graph_rejects_an_ambiguous_variable(
-    browser_graph_sync: BrowserGraphSync,
-    browser_graph_cell: BrowserGraphCellBuilder,
-) -> None:
-    notebook = obs.Notebook(
-        obs.ojs("answer = 42"),
-        obs.ojs("answer = 43"),
-    )
-    view = notebook.view()
-    browser_graph_sync(
-        view,
-        cells=[
-            browser_graph_cell("first-answer", defines=["answer"]),
-            browser_graph_cell("second-answer", defines=["answer"]),
-        ],
-    )
-
-    with pytest.raises(KeyError, match="Ambiguous Observable variable"):
-        assert view.state.graph is not None
-        view.state.graph.cell_for_variable("answer")
-
-
-def test_view_graph_keeps_python_keys_separate_from_ojs_variables(
-    browser_graph_sync: BrowserGraphSync,
-    browser_graph_cell: BrowserGraphCellBuilder,
-) -> None:
-    notebook = obs.Notebook(
-        obs.ojs("alpha = 1", key="conflict"),
-        obs.ojs("conflict = 2", key="other"),
-    )
-    view = notebook.view()
-    browser_graph_sync(
-        view,
-        cells=[
-            browser_graph_cell("python-name", defines=["alpha"]),
-            browser_graph_cell("ojs-variable", defines=["conflict"]),
-        ],
-    )
-
-    assert notebook.cells["conflict"].key == "conflict"
-    assert view.state.graph is not None
-    assert view.state.graph.cell_for_variable("conflict").key == "ojs-variable"
-    assert view.state.graph.cell_for_variable("conflict").defines == ("conflict",)
-
-
 def test_selected_view_owns_readback_independently_from_another_view(
-    browser_graph_sync: BrowserGraphSync,
-    browser_graph_cell: BrowserGraphCellBuilder,
     browser_value_sync: BrowserValueSync,
 ) -> None:
     notebook = obs.Notebook(
@@ -873,23 +664,8 @@ def test_selected_view_owns_readback_independently_from_another_view(
     )
     full = notebook.view()
     selected = notebook.view("double")
-    browser_graph_sync(
-        selected,
-        cells=[
-            browser_graph_cell("answer", defines=["answer"], output="answer"),
-            browser_graph_cell(
-                "double",
-                defines=["double"],
-                references=["answer"],
-                output="double",
-            ),
-        ],
-        edges=[("answer", "double", "answer")],
-    )
     browser_value_sync(selected, {"double": 84}, ["double"], index=1)
 
-    assert selected.state.graph is not None
-    assert selected.state.graph.cell_for_variable("double").key == "double"
     assert selected.state.pending is False
     assert selected.state.result("double").status == "success"
     assert selected.state.result("double").values == {"double": 84}
@@ -906,7 +682,7 @@ def test_closing_notebook_closes_live_views() -> None:
 
     assert first.comm is None
     assert second.comm is None
-    with pytest.raises(RuntimeError, match="closed Notebook"):
+    with pytest.raises(RuntimeError, match="Notebook is closed"):
         notebook.view()
 
 
@@ -916,7 +692,7 @@ def test_closed_notebook_keeps_cell_handles_readable_and_rejects_views() -> None
     notebook.close()
 
     assert cell.key == "answer"
-    with pytest.raises(RuntimeError, match="closed Notebook"):
+    with pytest.raises(RuntimeError, match="Notebook is closed"):
         notebook.view()
 
 
@@ -944,7 +720,6 @@ def test_view_readback_requires_canonical_selected_indexes(index: str) -> None:
                 "input_revision": 0,
                 "settled_revision": 0,
                 "pending": False,
-                "graph": {},
                 "results": {
                     index: {
                         "revision": 0,
@@ -970,7 +745,6 @@ def test_view_readback_rejects_invalid_values_before_consuming_revision(
         "input_revision": 0,
         "settled_revision": 0,
         "pending": False,
-        "graph": {},
         "results": {
             "0": {
                 "revision": 0,

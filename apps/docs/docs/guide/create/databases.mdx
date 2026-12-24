@@ -36,7 +36,7 @@ notebook.view()
 ```
 
 The table shows `Main theme`, and `total` is `312`. `${minimum}` becomes a query
-parameter, so `notebook.update_variables({"minimum": 0})` runs the query again
+parameter, so `notebook.variables["minimum"] = 0` runs the query again
 and `total` becomes `407`.
 
 ## Choose a database
@@ -85,8 +85,7 @@ with duckdb.connect() as connection:
     connection.execute("CREATE TABLE sales.orders AS SELECT 42 AS amount")
 ```
 
-`Notebook.from_html(..., embed_file_attachments=True)` embeds the local files
-that SQL cells name with `file:`.
+`Notebook.from_file` embeds the local files that SQL cells name with `file:`.
 
 ## Plot from DuckDB
 

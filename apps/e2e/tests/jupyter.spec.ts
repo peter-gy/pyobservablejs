@@ -15,7 +15,7 @@ test("JupyterLab synchronizes Python variables and browser readback", async ({ p
 	await expect(threshold).toHaveValue("0.5");
 	await expect(page.getByText("Doubled threshold: 1", { exact: true })).toBeVisible();
 
-	await runCell("notebook.update_variables");
+	await runCell("notebook.variables");
 	await expect(threshold).toHaveValue("0.8");
 	await expect(page.getByText("Doubled threshold: 1.6", { exact: true })).toBeVisible();
 	await runCell('print("Python patch readback:",');
@@ -46,12 +46,18 @@ test("JupyterLab reads Arrow and attachments independently of preview capture", 
 	await expect(page.getByRole("button", { name: "Python 3 (pyobservablejs) | Idle", exact: true })).toBeVisible();
 	await page.getByRole("textbox").filter({ hasText: "import observablejs as obs" }).click();
 	await page.getByRole("button", { name: /Run this cell and advance/ }).click();
-	await expect(page.locator(".pyobservablejs-notebook")).toBeVisible();
+	await expect(page.locator(".pyobservablejs-notebook")).toHaveCount(1);
+	await page
+		.getByRole("textbox")
+		.filter({ hasText: /^data_notebook$/ })
+		.click();
+	await page.getByRole("button", { name: /Run this cell and advance/ }).click();
+	await expect(page.locator(".pyobservablejs-notebook")).toHaveCount(2);
 	await page.getByRole("textbox").filter({ hasText: "table = await data_view.data" }).click();
 	await page.getByRole("button", { name: /Run this cell and advance/ }).click();
 	const output = page.locator(".jp-OutputArea-output");
 	await expect(output.filter({ hasText: "Data Arrow: rows=1 value=2" })).toBeVisible();
-	await expect(output.filter({ hasText: "Data catalog: cells=2 datasets=1" })).toBeVisible();
+	await expect(output.filter({ hasText: "Data catalog: values=['rows', 'count'] datasets=('rows',)" })).toBeVisible();
 	await expect(output.filter({ hasText: "Data bytes: [1, 2, 3]" })).toBeVisible();
 	await expect(output.filter({ hasText: "Data preview: None" })).toBeVisible();
 	await page.getByRole("textbox").filter({ hasText: "data_notebook.close()" }).click();

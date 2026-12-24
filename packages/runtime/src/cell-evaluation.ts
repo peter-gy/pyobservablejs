@@ -7,6 +7,7 @@ import {
 	createDiagnostic,
 	DiagnosticError,
 	errorDetails,
+	failedInput,
 	type DiagnosticCell,
 	type DiagnosticCollector,
 	type DiagnosticContext,
@@ -17,13 +18,29 @@ type CellEvaluationOptions = {
 	signal: AbortSignal;
 	values: NotebookValues;
 	diagnostics: DiagnosticCollector;
+	/** Names that the cell and the whole notebook define. */
+	defines: readonly string[];
+	notebookNames: ReadonlySet<string>;
 	sync?: CellVariableSync;
 };
 
 /** Own native value observation and error attribution independently of display observers. */
-export function createCellEvaluation({ cell, signal, values, diagnostics, sync }: CellEvaluationOptions) {
+export function createCellEvaluation({
+	cell,
+	signal,
+	values,
+	diagnostics,
+	defines,
+	notebookNames,
+	sync,
+}: CellEvaluationOptions) {
 	const report = <Cause>(cause: Cause, context: Omit<DiagnosticContext, "cell">, channel: string) => {
-		const diagnostic = createDiagnostic(cause, { ...context, cell });
+		let diagnostic = createDiagnostic(cause, { ...context, cell });
+		// Observable Runtime repeats an upstream failure in each dependent cell and
+		// keeps the name of the input that failed.
+		const input = failedInput(cause);
+		if (input !== undefined && notebookNames.has(input) && !defines.includes(input))
+			diagnostic = Object.freeze({ ...diagnostic, message: `${input} failed: ${diagnostic.message}` });
 		if (!signal.aborted) diagnostics.report(diagnostic, channel);
 		return diagnostic;
 	};

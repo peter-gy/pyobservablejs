@@ -151,7 +151,7 @@ view
 ```
 
 The button adds `step` to its total on each click. A component keeps its state
-when a referenced value changes, so `notebook.update_variables({"step": 5})`
+when a referenced value changes, so `notebook.variables["step"] = 5`
 changes the increment and preserves the total. Closing the view unmounts the
 component. A component that throws while it renders leaves its cell empty and
 reports the error in the browser console, outside `view.diagnostics`. Wrap it in an

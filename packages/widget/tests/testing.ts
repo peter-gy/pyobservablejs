@@ -1,5 +1,5 @@
 import type { Experimental, Host, InitializeProps, RenderProps } from "@anywidget/types";
-import type { WireGraph as NotebookGraph } from "@pyobservablejs/protocol";
+import type { NotebookGraph } from "@pyobservablejs/runtime";
 import type { WireValue, WireValues } from "@pyobservablejs/protocol";
 import createWidget from "../src";
 import type { WidgetModel } from "../src/model";
@@ -169,7 +169,6 @@ export function createView(ref = "anywidget:session", cellIndexes: number[] | nu
 			input_revision: null,
 			settled_revision: null,
 			pending: false,
-			graph: {},
 			results: {},
 			errors: [],
 		},
@@ -245,10 +244,8 @@ function cellRecords(model: Model): CellRecord[] {
 }
 
 export function graphValue(model: Model): NotebookGraph | undefined {
-	const graph = readbackValue(model).graph;
-	return Array.isArray(graph.cells) && Array.isArray(graph.edges)
-		? { cells: graph.cells, edges: graph.edges }
-		: undefined;
+	const inspection = model.get("_inspection");
+	return inspection && "value" in inspection ? inspection.value?.graph : undefined;
 }
 
 export function hasRendered(model: Model): boolean {
@@ -311,7 +308,6 @@ function readbackValue(model: Model): Readback {
 			input_revision: null,
 			settled_revision: null,
 			pending: false,
-			graph: {},
 			results: {},
 			errors: [],
 		}

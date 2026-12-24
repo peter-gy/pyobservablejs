@@ -1,18 +1,93 @@
-"""Session-scoped source requests for browser-resolved notebook imports."""
+"""Sources of the notebooks that a notebook imports."""
 
 from __future__ import annotations
 
 import asyncio
+import re
 from collections.abc import Mapping
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
-from ._observable_fetch import fetch_observablehq_document, resolve_observablehq_url
+from ._host import Network
+from ._observable_fetch import (
+    DOCUMENT_API_HOST,
+    fetch_observablehq_document,
+    notebook_reference,
+    observablehq_url,
+)
 from ._observable_model import notebook_model_from_observablehq_document
 
+if TYPE_CHECKING:
+    from ._model import NotebookModel
+    from ._notebook import Notebook
 
-class NotebookImports:
-    def __init__(self, session: Any) -> None:
+_REVISION = re.compile(r"(?:@(?:\d+|latest)|~\d+)$")
+
+
+def import_models(
+    imports: Mapping[str, Notebook] | None,
+) -> dict[str, NotebookModel]:
+    """Return supplied notebooks by reference, with the notebooks they import."""
+
+    from ._notebook import Notebook
+
+    if imports is None:
+        return {}
+    if not isinstance(imports, Mapping):
+        raise TypeError("imports must map notebook specifiers to Notebook objects")
+    nested: dict[str, NotebookModel] = {}
+    models: dict[str, NotebookModel] = {}
+    for specifier, notebook in imports.items():
+        if not isinstance(specifier, str) or not specifier:
+            raise TypeError("imports keys must be notebook specifiers")
+        if not isinstance(notebook, Notebook):
+            raise TypeError(f"imports[{specifier!r}] must be a Notebook")
+        nested.update(notebook._model.imports)
+        models[notebook_reference(specifier)] = notebook._model
+    return {**nested, **models}
+
+
+def load_import(
+    model: NotebookModel,
+    specifier: str,
+    *,
+    network: Network = True,
+    timeout: float | None = 30,
+) -> dict[str, Any]:
+    """Return one imported notebook as a runtime source record."""
+
+    reference = notebook_reference(specifier)
+    # Observable documents pin their imports, so a pinned reference also answers
+    # to the specifier that the cell uses.
+    names = [
+        reference,
+        *(name for name, pinned in model.resolutions.items() if pinned == reference),
+        _REVISION.sub("", reference),
+    ]
+    for name in names:
+        if name in model.imports:
+            return _source(model.imports[name])
+    if network is not True and (not network or DOCUMENT_API_HOST not in network):
+        raise PermissionError(
+            f"The notebook imports {specifier!r}. Pass it in imports= or allow "
+            f"{DOCUMENT_API_HOST} in network="
+        )
+    document = fetch_observablehq_document(reference, timeout=timeout)
+    return {
+        **_source(notebook_model_from_observablehq_document(document)),
+        "baseUrl": observablehq_url(reference),
+    }
+
+
+def _source(model: NotebookModel) -> dict[str, Any]:
+    return {"source": model.to_html(), "attachments": dict(model.attachments)}
+
+
+class ImportChannel:
+    """Answers source requests from the views of one widget session."""
+
+    def __init__(self, session: Any, model: NotebookModel) -> None:
         self._session = session
+        self._model = model
         self._closed = False
         self._sources: dict[str, asyncio.Task[dict[str, Any]]] = {}
         self._requests: dict[str, asyncio.Task[None]] = {}
@@ -40,50 +115,43 @@ class NotebookImports:
             specifier = content.get("specifier")
             if not isinstance(specifier, str):
                 raise TypeError("Notebook import specifier must be a string")
-            url = resolve_observablehq_url(specifier)
-            task = asyncio.get_running_loop().create_task(
-                self._respond(request_id, url)
+            self._requests[request_id] = asyncio.get_running_loop().create_task(
+                self._respond(request_id, specifier)
             )
-            self._requests[request_id] = task
-        except (OSError, ValueError, TypeError, LookupError, RuntimeError) as error:
-            self._send(
-                request_id, error={"name": type(error).__name__, "message": str(error)}
-            )
+        except (ValueError, TypeError, RuntimeError) as error:
+            self._fail(request_id, error)
 
-    async def _respond(self, request_id: str, url: str) -> None:
+    async def _respond(self, request_id: str, specifier: str) -> None:
         try:
-            task = self._sources.get(url)
+            task = self._sources.get(specifier)
             if task is None:
-                task = asyncio.create_task(self._load(url))
-                self._sources[url] = task
-                task.add_done_callback(
-                    lambda completed: self._source_finished(url, completed)
+                task = asyncio.create_task(
+                    asyncio.to_thread(load_import, self._model, specifier)
                 )
-            result = await asyncio.shield(task)
-            self._send(request_id, result=result)
+                self._sources[specifier] = task
+                task.add_done_callback(
+                    lambda completed: self._source_finished(specifier, completed)
+                )
+            self._send(request_id, result=await asyncio.shield(task))
         except asyncio.CancelledError:
             pass
         except (OSError, ValueError, TypeError, LookupError, RuntimeError) as error:
-            self._send(
-                request_id, error={"name": type(error).__name__, "message": str(error)}
-            )
+            self._fail(request_id, error)
         finally:
             self._requests.pop(request_id, None)
 
-    def _source_finished(self, url: str, task: asyncio.Task[dict[str, Any]]) -> None:
+    def _source_finished(
+        self, specifier: str, task: asyncio.Task[dict[str, Any]]
+    ) -> None:
         # Retrieve failures even when every requesting view has already closed.
         failed = task.cancelled() or task.exception() is not None
-        if failed and self._sources.get(url) is task:
-            del self._sources[url]
+        if failed and self._sources.get(specifier) is task:
+            del self._sources[specifier]
 
-    async def _load(self, url: str) -> dict[str, Any]:
-        document = await asyncio.to_thread(fetch_observablehq_document, url)
-        model = notebook_model_from_observablehq_document(document)
-        return {
-            "source": model.source,
-            "attachments": dict(model.attachments),
-            "baseUrl": url,
-        }
+    def _fail(self, request_id: str, error: Exception) -> None:
+        self._send(
+            request_id, error={"name": type(error).__name__, "message": str(error)}
+        )
 
     def _send(self, request_id: str, **payload: object) -> None:
         if not self._closed:

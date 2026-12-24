@@ -8,7 +8,8 @@ import anywidget
 import traitlets
 
 from ._controller import NotebookController
-from ._imports import NotebookImports
+from ._imports import ImportChannel
+from ._model import NotebookModel
 
 
 class _NotebookSession(anywidget.AnyWidget):
@@ -18,14 +19,13 @@ class _NotebookSession(anywidget.AnyWidget):
     _spec = traitlets.Dict().tag(sync=True)
     theme = traitlets.Any(default_value="air").tag(sync=True)
     _attachments = traitlets.Dict().tag(sync=True)
-    _base_url = traitlets.Unicode("").tag(sync=True)
     _variables = traitlets.Dict().tag(sync=True)
     _variable_update = traitlets.Dict().tag(sync=True)
     _view_values = traitlets.Dict().tag(sync=True)
     _options = traitlets.Dict().tag(sync=True)
     _cell_keys = traitlets.List(traitlets.Unicode()).tag(sync=True)
 
-    def __init__(self, controller: NotebookController) -> None:
+    def __init__(self, controller: NotebookController, model: NotebookModel) -> None:
         self._controller = controller
         self._closed = False
         names = tuple(
@@ -35,7 +35,7 @@ class _NotebookSession(anywidget.AnyWidget):
         self._names = names
         controller.observe(self._publish, names=names)
         self.observe(self._inputs, names="_view_values")
-        self._imports = NotebookImports(self)
+        self._imports = ImportChannel(self, model)
 
     def _publish(self, change: Any) -> None:
         if self._closed:

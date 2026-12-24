@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import dataclasses
+import sys
 from collections.abc import Iterator
 from operator import setitem
 from typing import Any, cast
@@ -10,6 +11,7 @@ import observablejs as obs
 import pytest
 import traitlets
 from helpers import Browser, ObservableHQResponseInstaller
+from observablejs._data import AsyncDataReference, Selection
 
 
 @pytest.fixture
@@ -101,7 +103,7 @@ def test_cell_metadata_describes_prepared_source() -> None:
     )
     cell = notebook.cells["query"]
     assert (cell.id, cell.index, cell.mode, cell.source) == (17, 0, "sql", "select 1")
-    assert cell.hidden and cell.pinned
+    assert cell.pinned and not cell.display
     assert (cell.output, cell.database) == ("rows", "var:db")
     with pytest.raises(AttributeError):
         cell.__setattr__("source", "select 2")
@@ -144,7 +146,7 @@ def test_source_document_preserves_detached_provenance_and_authored_nodes() -> N
         notebook.__setattr__("source_document", None)
     copied = obs.Notebook.from_observablehq_document(source)
     assert copied.source_document == notebook.source_document
-    assert copied.to_notebook_html() == notebook.to_notebook_html()
+    assert copied.to_html() == notebook.to_html()
     assert copied.cells["preview"].id == 37
     copied.close()
     notebook.close()
@@ -164,7 +166,7 @@ def test_source_fetch_retains_the_document_and_fetches_once(
     assert cast(Any, notebook.source_document)["version"] == 9
     assert notebook.cells[0].id == 71
     assert notebook.runtime_profile == "observable"
-    restored = obs.Notebook.from_html(notebook.to_notebook_html())
+    restored = obs.Notebook.from_html(notebook.to_html())
     assert restored.runtime_profile == "observable"
     assert restored.source_document is None
     authored = obs.Notebook(obs.ojs("value = 1"))
@@ -175,34 +177,40 @@ def test_source_fetch_retains_the_document_and_fetches_once(
     notebook.close()
 
 
-def test_metadata_traits_publish_full_immutable_inspection_independently_of_capture(
+def test_browser_analysis_fills_cells_and_graph_without_an_engine(
+    browser: Browser, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setitem(sys.modules, "observablejs._engine", None)
+    view, notebook = browser.view, browser.view.notebook
+    assert view.graph is None
+    assert list(view.data) == []
+    with pytest.raises(ImportError, match="native pyobservablejs wheel"):
+        _ = notebook.graph
+
+    raw = inspection()
+    browser.ready(value=raw)
+    raw["cells"][0]["files"].append("later.csv")
+
+    rows, total = notebook.cells
+    assert notebook.graph.cells == (rows, total)
+    assert view.graph == notebook.graph
+    assert notebook.graph.edges == (obs.types.DependencyEdge(rows, total, "rows"),)
+    assert list(view.data) == list(notebook.data) == ["rows", "total"]
+    assert (total.references, total.upstream()) == (("rows",), (rows,))
+    assert (rows.files, rows.error) == (("numbers.csv",), None)
+    assert rows.imports == (obs.types.ImportInfo("dynamic", None, None, (), ()),)
+    with pytest.raises(dataclasses.FrozenInstanceError):
+        notebook.graph.__setattr__("cells", ())
+
+
+def test_datasets_trait_publishes_independently_of_state_capture(
     browser: Browser,
 ) -> None:
     events = []
-    browser.view.observe(events.append, names=["inspection", "datasets"])
-    assert browser.view.inspection is None
-    assert browser.view.datasets == ()
-    raw = inspection()
-    browser.ready(value=raw)
-    result = browser.view.inspection
-    assert result is not None
-    assert [cell.key for cell in result.cells] == ["rows", "total"]
-    assert result.cells[0].cell is browser.view.notebook.cells["rows"]
-    assert result.cells[1].cell is browser.view.notebook.cells["total"]
-    assert result.cells[0].source == "rows = [{amount: 7}]"
-    assert result.graph.cell("total").references == ("rows",)
-    assert result.graph.edges[0].variable == "rows"
-    assert result.attachments[0].url is None
-    assert result.attachments[0].cells == (browser.view.notebook.cells["rows"],)
-    assert result.imports[0].source is None
-    raw["cells"][0]["files"].append("later.csv")
-    assert result.cells[0].files == ("numbers.csv",)
-    with pytest.raises(TypeError):
-        setitem(cast(Any, result.theme), "light", "dashboard")
-    with pytest.raises(dataclasses.FrozenInstanceError):
-        result.cells[0].__setattr__("source", "changed")
+    browser.view.observe(events.append, names=["datasets"])
+    browser.ready(value=inspection())
     browser.catalog([dataset()])
-    assert [event["name"] for event in events] == ["inspection", "datasets"]
+    assert [event["name"] for event in events] == ["datasets"]
     assert browser.view.state.input_revision is None
     assert browser.messages.empty()
     with pytest.raises(traitlets.TraitError, match="read-only"):
@@ -216,32 +224,20 @@ def test_metadata_catalogs_require_the_matching_runtime_generation(
     assert browser.view.datasets == ()
     browser.ready("next", value=inspection())
     assert len(browser.view.datasets) == 1
-    observed_catalogs = []
-    browser.view.observe(
-        lambda _: observed_catalogs.append(browser.view.datasets), names="inspection"
-    )
-    browser.ready("third", value={**inspection(), "title": "Updated definition"})
+    browser.ready("third", value=inspection())
     assert browser.view.datasets == ()
-    assert observed_catalogs == [()]
     browser.catalog([dataset()], generation="next")
     assert browser.view.datasets == ()
     browser.catalog([dataset()], generation="third")
     assert browser.view.datasets[0].generation == "third"
     browser.view.set_trait("_inspection", {})
-    assert browser.view.inspection is None and browser.view.datasets == ()
+    assert browser.view.datasets == ()
 
 
-def test_metadata_replacements_are_decoded_from_reused_input_mappings(
+def test_dataset_replacements_are_decoded_from_reused_input_mappings(
     browser: Browser,
 ) -> None:
-    inspection_payload = {"generation": "first", "value": inspection()}
-    browser.view.set_state({"_inspection": inspection_payload})
-    original = browser.view.inspection
-    inspection_payload["value"] = {**inspection(), "title": "Replaced metadata"}
-    browser.view.set_state({"_inspection": inspection_payload})
-    assert browser.view.inspection is not None
-    assert browser.view.inspection.title == "Replaced metadata"
-    assert original is not None and original.title == "Research"
+    browser.ready(value=inspection())
     catalog_payload = {"generation": "first", "values": [dataset()]}
     browser.view.set_state({"_datasets": catalog_payload})
     original_datasets = browser.view.datasets
@@ -256,7 +252,7 @@ def test_metadata_replacements_are_decoded_from_reused_input_mappings(
     assert browser.view.datasets[0].revision == 5
 
 
-def test_dataset_descriptors_read_hidden_values_at_the_observed_revision(
+def test_discovered_datasets_are_read_at_the_observed_revision(
     browser: Browser,
 ) -> None:
     async def run() -> None:
@@ -266,9 +262,14 @@ def test_dataset_descriptors_read_hidden_values_at_the_observed_revision(
         assert info.cell is browser.view.notebook.cells["rows"]
         assert info.cell not in browser.view.cells
         assert info.columns == (obs.types.ColumnInfo("amount", "Int64", False),)
+        assert info.schema == {"amount": "Int64"}
         assert info.row_count == 2 and info.generation == "first"
+        reference = AsyncDataReference(browser.view.data, Selection(info))
+        assert (reference.name, reference.cell) == ("rows", info.cell)
         reading = asyncio.create_task(
-            browser.view._read(info, columns=["amount"], offset=1, limit=1)
+            browser.view._read(
+                Selection(info).select(("amount",)).rows(slice(1, 2)), "arrow"
+            )
         )
         request = await browser.message()
         assert request["params"] == {
@@ -292,79 +293,59 @@ def test_dataset_descriptors_read_hidden_values_at_the_observed_revision(
             },
             buffers=(b"IPC payload",),
         )
-        result = await reading
-        assert result.cell is info.cell and result.data == b"IPC payload"
+        assert await reading == b"IPC payload"
         browser.ready("second")
         with pytest.raises(obs.errors.StaleViewError, match="expired"):
-            await browser.view._read(info)
+            await reference.to_python()
 
     asyncio.run(run())
 
 
-def test_reads_keep_cells_variables_and_nested_paths_distinct(browser: Browser) -> None:
+def test_references_select_cells_variables_and_nested_values(browser: Browser) -> None:
     async def run() -> None:
         browser.ready()
-        reading = asyncio.create_task(
-            browser.view._read(
-                browser.view.notebook.cells["rows"],
-                name="rows",
-                path=(0, "amount"),
-                format="json",
-            )
-        )
-        request = await browser.message()
-        assert request["params"]["selector"] == {
-            "cell": 0,
-            "name": "rows",
-            "path": [0, "amount"],
-        }
-        browser.reply(request, read_result(7))
-        assert (await reading).data == 7
-        reading = asyncio.create_task(browser.view._read("rows", format="rows"))
-        request = await browser.message()
-        assert request["params"]["selector"] == {"name": "rows"}
-        browser.reply(request, read_result([{"amount": 7}], format="rows"))
-        result = await reading
-        assert result.data == [{"amount": 7}]
-        cast(Any, result.data)[0]["amount"] = 9
-
-    asyncio.run(run())
-
-
-@pytest.mark.parametrize("source", ["attachment", "value"])
-def test_binary_reads_transfer_exact_bytes(browser: Browser, source: str) -> None:
-    async def run() -> None:
-        browser.ready()
-        reading = asyncio.create_task(
-            browser.view._read_attachment("asset.bin")
-            if source == "attachment"
-            else browser.view._read("rows", format="bytes")
-        )
-        request = await browser.message()
-        expected = (
-            {"selector": {"attachment": "asset.bin"}, "options": {"format": "bytes"}}
-            if source == "attachment"
-            else {
-                "selector": {"name": "rows"},
-                "options": {"format": "bytes", "offset": 0},
+        data = browser.view.data
+        rows = browser.view.notebook.cells["rows"]
+        for reference, expected in (
+            (data["rows"], {"name": "rows"}),
+            (data[rows], {"cell": 0}),
+            (data["rows"][0]["amount"], {"name": "rows", "path": [0, "amount"]}),
+        ):
+            reading = asyncio.create_task(reference.to_python())
+            request = await browser.message()
+            assert request["params"] == {
+                "selector": expected,
+                "options": {"format": "python", "offset": 0},
             }
-        )
-        assert request["params"] == expected
+            browser.reply(request, read_result([{"amount": 7}], format="rows"))
+            assert await reading == [{"amount": 7}]
+
+    asyncio.run(run())
+
+
+def test_attachment_reads_transfer_exact_bytes(browser: Browser) -> None:
+    async def run() -> None:
+        browser.ready()
+        file = browser.view.files["asset.bin"]
+        assert file.url is None
+        reading = asyncio.create_task(file.read_bytes())
+        request = await browser.message()
+        assert request["params"] == {
+            "selector": {"attachment": "asset.bin"},
+            "options": {"format": "bytes"},
+        }
         browser.reply(
             request,
             {
-                "cell": None if source == "attachment" else 0,
-                "name": "asset.bin" if source == "attachment" else "rows",
+                "cell": None,
+                "name": "asset.bin",
                 "revision": 0,
                 "format": "bytes",
                 "binary": True,
             },
             buffers=(bytes(range(256)),),
         )
-        result = await reading
-        assert (result if isinstance(result, bytes) else result.data) == bytes(
-            range(256)
-        )
+        assert await reading == bytes(range(256))
 
     asyncio.run(run())
 
@@ -374,8 +355,8 @@ def test_concurrent_read_responses_are_correlated_and_browser_errors_propagate(
 ) -> None:
     async def run() -> None:
         browser.ready()
-        first = asyncio.create_task(browser.view._read("first", format="json"))
-        second = asyncio.create_task(browser.view._read("second", format="json"))
+        first = asyncio.create_task(browser.view.data["first"].to_python())
+        second = asyncio.create_task(browser.view.data["second"].to_python())
         request_one, request_two = await browser.message(), await browser.message()
         browser.reply(request_two, read_result(2))
         browser.deliver(
@@ -391,7 +372,7 @@ def test_concurrent_read_responses_are_correlated_and_browser_errors_propagate(
                 "operation": "read value",
             },
         )
-        assert (await second).data == 2
+        assert await second == 2
         with pytest.raises(
             obs.errors.ReadError,
             match="UnsupportedValueError: Choose a tabular value",
@@ -404,7 +385,7 @@ def test_concurrent_read_responses_are_correlated_and_browser_errors_propagate(
 def test_cancelled_and_timed_out_reads_cancel_browser_work(browser: Browser) -> None:
     async def run() -> None:
         browser.ready()
-        cancelled = asyncio.create_task(browser.view._read("rows"))
+        cancelled = asyncio.create_task(browser.view.data["rows"].to_python())
         request = await browser.message()
         cancelled.cancel()
         with pytest.raises(asyncio.CancelledError):
@@ -415,28 +396,28 @@ def test_cancelled_and_timed_out_reads_cancel_browser_work(browser: Browser) -> 
             request["id"],
             "first",
         )
-        timed = asyncio.create_task(browser.view._read("rows", timeout=0.01))
+        timed = asyncio.create_task(browser.view.data["rows"].to_python(timeout=0.01))
         request = await browser.message()
         with pytest.raises(TimeoutError):
             await timed
         assert (await browser.message())["id"] == request["id"]
         browser.reply(request, read_result("late"))
-        fresh = asyncio.create_task(browser.view._read("rows", format="json"))
+        fresh = asyncio.create_task(browser.view.data["rows"].to_python())
         request = await browser.message()
         browser.reply(request, read_result("current"))
-        assert (await fresh).data == "current"
+        assert await fresh == "current"
 
     asyncio.run(run())
 
 
 def test_read_waits_for_initial_metadata_before_sending(browser: Browser) -> None:
     async def run() -> None:
-        pending = asyncio.create_task(browser.view._read("rows", format="json"))
+        pending = asyncio.create_task(browser.view.data["rows"].to_python())
         asyncio.get_running_loop().call_soon(browser.ready)
         request = await browser.message()
         assert request["params"]["selector"] == {"name": "rows"}
         browser.reply(request, read_result(7))
-        assert (await pending).data == 7
+        assert await pending == 7
 
     asyncio.run(run())
 
@@ -446,9 +427,9 @@ def test_timeout_and_cancellation_before_metadata_keep_requests_local(
 ) -> None:
     async def run() -> None:
         with pytest.raises(obs.errors.NotebookTimeoutError) as timed:
-            await browser.view._read("rows", timeout=0.01)
+            await browser.view.data["rows"].to_python(timeout=0.01)
         assert isinstance(timed.value, TimeoutError)
-        pending = asyncio.create_task(browser.view._read("rows"))
+        pending = asyncio.create_task(browser.view.data["rows"].to_python())
         asyncio.get_running_loop().call_soon(pending.cancel)
         with pytest.raises(asyncio.CancelledError):
             await pending
@@ -462,16 +443,16 @@ def test_remount_fails_pending_reads_and_ignores_late_responses(
 ) -> None:
     async def run() -> None:
         browser.ready()
-        old = asyncio.create_task(browser.view._read("rows"))
+        old = asyncio.create_task(browser.view.data["rows"].to_python())
         old_request = await browser.message()
         browser.ready("second")
         with pytest.raises(obs.errors.StaleViewError):
             await old
-        current = asyncio.create_task(browser.view._read("rows", format="json"))
+        current = asyncio.create_task(browser.view.data["rows"].to_python())
         request = await browser.message()
         browser.reply(old_request, read_result("obsolete"))
         browser.reply(request, read_result("current"))
-        assert (await current).data == "current"
+        assert await current == "current"
 
     asyncio.run(run())
 
@@ -480,12 +461,12 @@ def test_view_close_fails_readiness_waiters(
     browser: Browser,
 ) -> None:
     async def run() -> None:
-        waiting = asyncio.create_task(browser.view._read("rows"))
+        waiting = asyncio.create_task(browser.view.data["rows"].to_python())
         asyncio.get_running_loop().call_soon(browser.view.close)
         with pytest.raises(obs.errors.ViewClosedError):
             await waiting
         with pytest.raises(obs.errors.ViewClosedError):
-            await browser.view._read("rows")
+            await browser.view.data["rows"].to_python()
 
     asyncio.run(run())
 
@@ -493,7 +474,7 @@ def test_view_close_fails_readiness_waiters(
 def test_view_close_cancels_pending_browser_work(browser: Browser) -> None:
     async def run() -> None:
         browser.ready()
-        pending = asyncio.create_task(browser.view._read("rows"))
+        pending = asyncio.create_task(browser.view.data["rows"].to_python())
         request = await browser.message()
         browser.view.close()
         with pytest.raises(obs.errors.ViewClosedError):
@@ -502,7 +483,7 @@ def test_view_close_cancels_pending_browser_work(browser: Browser) -> None:
         assert message["type"] == "cancel" and message["id"] == request["id"]
         browser.ready("second")
         with pytest.raises(obs.errors.ViewClosedError):
-            await browser.view._read("rows")
+            await browser.view.data["rows"].to_python()
 
     asyncio.run(run())
 
@@ -510,16 +491,16 @@ def test_view_close_cancels_pending_browser_work(browser: Browser) -> None:
 def test_unmounted_view_requires_a_new_metadata_generation(browser: Browser) -> None:
     async def run() -> None:
         browser.ready()
-        pending = asyncio.create_task(browser.view._read("rows"))
+        pending = asyncio.create_task(browser.view.data["rows"].to_python())
         await browser.message()
         browser.view.set_trait("_inspection", {})
         with pytest.raises(obs.errors.ViewClosedError):
             await pending
-        fresh = asyncio.create_task(browser.view._read("rows", format="json"))
+        fresh = asyncio.create_task(browser.view.data["rows"].to_python())
         asyncio.get_running_loop().call_soon(browser.ready, "second", None)
         request = await browser.message()
         browser.reply(request, read_result(7))
-        assert (await fresh).data == 7
+        assert await fresh == 7
 
     asyncio.run(run())
 
@@ -527,7 +508,7 @@ def test_unmounted_view_requires_a_new_metadata_generation(browser: Browser) -> 
 def test_binary_read_requires_a_response_buffer(browser: Browser) -> None:
     async def run() -> None:
         browser.ready()
-        pending = asyncio.create_task(browser.view._read("rows"))
+        pending = asyncio.create_task(browser.view.data["rows"].to_arrow())
         request = await browser.message()
         browser.reply(
             request,
@@ -551,15 +532,15 @@ def test_read_selectors_reject_foreign_cells_and_descriptors(
     async def run() -> None:
         other_notebook = obs.Notebook(obs.ojs("other = 1", key="other"))
         try:
-            with pytest.raises(ValueError, match="another Notebook"):
-                await browser.view._read(other_notebook.cells["other"])
+            with pytest.raises(ValueError, match="another notebook"):
+                await browser.view.data[other_notebook.cells["other"]].to_python()
             other_view = browser.view.notebook.view()
             other = Browser(other_view, monkeypatch)
             other.ready()
             other.catalog([dataset()])
             (info,) = other.view.datasets
             with pytest.raises(ValueError, match="another notebook evaluation"):
-                await browser.view._read(info)
+                await browser.view._read(Selection(info), "python")
             other_view.close()
         finally:
             other_notebook.close()

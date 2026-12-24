@@ -3,9 +3,9 @@ import { NotebookRuntime, library, main as kit, runtime as kitRuntime } from "@o
 import type { Module, RuntimeLibrary } from "@observablehq/runtime";
 import { Library } from "@observablehq/stdlib";
 import {
-	createDuckDBClient,
 	createFileAttachment,
 	extendRuntimeFileAttachments,
+	loadDuckDBClient,
 	SQLiteDatabaseClient,
 	type AttachmentRegistry,
 } from "./attachments";
@@ -76,11 +76,8 @@ export function createRuntimeBuiltins(
 	const scopedGenerators = createScopedGenerators(root);
 	const builtins: RuntimeLibrary = {
 		...selectRuntimeLibrary(options.runtimeProfile, options.headless),
-		DuckDBClient: () =>
-			Promise.resolve(library.DuckDBClient()).then((DuckDBClient) =>
-				createDuckDBClient(DuckDBClient, attachmentRegistry),
-			),
-		FileAttachment: () => createFileAttachment(options.baseUrl, attachmentRegistry),
+		DuckDBClient: () => loadDuckDBClient(attachmentRegistry),
+		FileAttachment: () => createFileAttachment(options.baseUrl, attachmentRegistry, options.headless),
 		SQLite: library.SQLite,
 		SQLiteDatabaseClient: () => SQLiteDatabaseClient,
 		document: () => scope.document,

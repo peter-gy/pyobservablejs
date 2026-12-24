@@ -1,6 +1,6 @@
 ---
 title: File attachments
-description: files mappings, local path resolution, FileAttachment access, and source HTML discovery.
+description: Register files for FileAttachment, and how names, paths, and records resolve.
 ---
 
 # File attachments
@@ -115,7 +115,8 @@ a relative path containing `..` can resolve outside that directory.
 | Call                                      | Base for a relative `files` value              |
 | ----------------------------------------- | ---------------------------------------------- |
 | `Notebook(..., base_path=path)`           | `path`                                         |
-| `Notebook(..., base_path=None)`           | Current working directory at construction time |
+| `Notebook(...)`                           | Current working directory at construction time |
+| `Notebook.from_file(file)`                | Directory of the file                          |
 | `Notebook.from_html(..., base_path=path)` | `path`                                         |
 
 The local file bytes are captured when the notebook is created. The
@@ -125,69 +126,50 @@ file and current working directory changes.
 An explicit local path raises `FileNotFoundError` when it is missing. File
 read and metadata failures raise the corresponding `OSError` subclass.
 
-## Attachment records
+## Read attachments from Python
 
-`notebook.attachments` is the attachment mapping from the latest detached,
-recursively read-only `NotebookState` snapshot. For a local file, the record
-has this shape:
+`notebook.files` maps the registered names to references with `url`, `mime_type`,
+and `size`, and reads their content:
 
 ```python
-{
-    "rows.csv": {
-        "url": "data:text/csv;base64,...",
-        "mimeType": "text/csv",
-        "size": 39,
-    }
-}
+notebook.files["rows.csv"].to_polars()
 ```
 
-The MIME type comes from the attachment name. `.arrow` and `.parquet` use
+See [Files](data-access.mdx#files) for the conversions. The URL of a local file is
+a data URL. The media type comes from the attachment name. `.arrow` and `.parquet` use
 Apache Arrow and Apache Parquet media types. `.db`, `.sqlite`, and `.sqlite3` use
 `application/vnd.sqlite3`. Unknown suffixes use `application/octet-stream`.
 
-Names absent from `notebook.attachments` resolve against the browser document
-base URI.
+`notebook.state.files` holds the same records as a read-only snapshot, which
+`files=` accepts to register them with another notebook. Attachments are fixed at
+construction.
 
-Frameworks that listen to traitlets can observe `notebook.state` for changes.
-Attachments are fixed at construction, so create a new notebook to change them.
+A cell can also name a file that is not registered. The browser then resolves the
+name against the page URL. `cell.files` lists the names that a cell opens.
 
-## Source HTML discovery
+## Files of an HTML notebook
 
-`Notebook.from_html` can discover local attachment calls in Notebook Kit
-HTML:
+`Notebook.from_file(path)` and `Notebook.from_html(source, base_path=directory)`
+register the local files that the notebook refers to:
 
 ```python
-notebook = obs.Notebook.from_html(
-    source,
-    base_path="notebooks/report",
-    embed_file_attachments=True,
-)
+notebook = obs.Notebook.from_file("notebooks/report.html")
+list(notebook.files)
 ```
 
-`embed_file_attachments=True` registers existing local files referenced by
-literal `FileAttachment("name")` calls inside JavaScript and TypeScript notebook
-cells, and by `database="file:name"` attributes of SQL cells.
-Static template literals such as ``FileAttachment(`rows.csv`)`` and imported
-aliases from `observablehq:stdlib` are also recognized. Discovery ignores
-calls in comments, string literals, regular-expression literals, Markdown
-cells, and scripts outside the `<notebook>` element. JSX text that contains `//`,
-`/*`, or a backtick can hide the calls that follow it, so pass those names in
-`files`.
+They find literal `FileAttachment("name")` calls in JavaScript and TypeScript
+cells, and `database="file:name"` attributes of SQL cells. Static template
+literals such as ``FileAttachment(`rows.csv`)`` and imported aliases from
+`observablehq:stdlib` count as well. Calls in comments, strings, regular
+expressions, Markdown cells, and scripts outside the `<notebook>` element are
+ignored. JSX text that contains `//`, `/*`, or a backtick can hide the calls that
+follow it, so pass those names in `files`.
 
-Discovery populates `notebook.attachments` with data URLs and keeps each
-`FileAttachment` call in the imported document definition. Explicit `files`
-entries take precedence when they use the same name. Each discovered name
-whose resolved path is an existing file becomes a record. Remaining names
-use browser URL resolution.
+Entries of `files` replace discovered files of the same name. Names without a
+local file resolve in the browser. The calls in the source stay unchanged.
 
-`base_path` is required when `embed_file_attachments=True`. Pass the
-directory that should resolve relative attachment names. See [Source
-constructors](source-constructors.mdx) for the source constructor contract and
-relative JavaScript import rewriting.
+## Exported HTML
 
-## Serialized HTML boundary
-
-`notebook.to_notebook_html()` returns the Notebook Kit document text, not
-its attachment records. When that text is consumed independently, its
-environment must provide the URLs used by `FileAttachment`, or the source
-must use URLs that remain reachable there.
+`notebook.to_html()` returns the document without its attachments. Pass
+`files=notebook.state.files` to load it again in Python. Another host must serve
+the names that `FileAttachment` uses.

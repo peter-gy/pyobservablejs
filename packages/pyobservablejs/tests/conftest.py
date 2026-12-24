@@ -8,9 +8,6 @@ from typing import Any, Self, cast
 import observablejs as obs
 import pytest
 from helpers import (
-    BrowserGraphCell,
-    BrowserGraphCellBuilder,
-    BrowserGraphSync,
     BrowserValueSync,
     CommentNodes,
     DocumentTitle,
@@ -128,63 +125,6 @@ def observablehq_response(
 
 
 @pytest.fixture
-def browser_graph_sync() -> BrowserGraphSync:
-    def sync(
-        widget: Any,
-        cells: Sequence[BrowserGraphCell],
-        edges: Sequence[tuple[str, str, str]] = (),
-    ) -> None:
-        cell_ids = {
-            cell.key: cell.id if cell.id is not None else index + 1
-            for index, cell in enumerate(cells)
-        }
-        _sync_browser_readback(
-            widget,
-            graph={
-                "cells": [
-                    _browser_graph_cell(index=index, id=index + 1, cell=cell)
-                    for index, cell in enumerate(cells)
-                ],
-                "edges": [
-                    {
-                        "from": cell_ids[source],
-                        "to": cell_ids[target],
-                        "variable": variable,
-                    }
-                    for source, target, variable in edges
-                ],
-            },
-        )
-
-    return sync
-
-
-@pytest.fixture
-def browser_graph_cell() -> BrowserGraphCellBuilder:
-    def build(
-        key: str,
-        *,
-        id: int | None = None,
-        index: int | None = None,
-        defines: Sequence[str] = (),
-        references: Sequence[str] = (),
-        output: str | None = None,
-        runtime_outputs: Sequence[str] = (),
-    ) -> BrowserGraphCell:
-        return BrowserGraphCell(
-            key=key,
-            id=id,
-            index=index,
-            defines=tuple(defines),
-            references=tuple(references),
-            output=output,
-            runtime_outputs=tuple(runtime_outputs),
-        )
-
-    return build
-
-
-@pytest.fixture
 def browser_value_sync() -> BrowserValueSync:
     def sync(
         view: obs.NotebookView,
@@ -223,7 +163,6 @@ def browser_value_sync() -> BrowserValueSync:
                 current["settled_revision"] if pending else input_revision
             ),
             pending=pending,
-            graph=cast(dict[str, Any], current["graph"]),
             results=records,
         )
 
@@ -236,7 +175,6 @@ def _sync_browser_readback(
     input_revision: int | None | object = ...,
     settled_revision: int | None | object = ...,
     pending: bool | None = None,
-    graph: dict[str, Any] | None = None,
     results: dict[str, Any] | None = None,
     errors: list[dict[str, Any]] | None = None,
 ) -> None:
@@ -254,34 +192,10 @@ def _sync_browser_readback(
                 else settled_revision
             ),
             "pending": current["pending"] if pending is None else pending,
-            "graph": current["graph"] if graph is None else graph,
             "results": current["results"] if results is None else results,
             "errors": current["errors"] if errors is None else errors,
         },
     )
-
-
-def _browser_graph_cell(
-    *,
-    id: int,
-    index: int,
-    cell: BrowserGraphCell,
-) -> dict[str, Any]:
-    raw: dict[str, Any] = {
-        "id": cell.id if cell.id is not None else id,
-        "index": cell.index if cell.index is not None else index,
-        "key": cell.key,
-        "mode": "ojs",
-        "defines": list(cell.defines),
-        "references": list(cell.references),
-        "output": cell.output,
-        "outputs": [],
-        "runtime_outputs": list(cell.runtime_outputs),
-        "autodisplay": False,
-        "autoview": False,
-        "automutable": False,
-    }
-    return raw
 
 
 @pytest.fixture

@@ -44,13 +44,11 @@ def test_from_html_embeds_file_attachments_and_local_imports(
 
     widget = notebook_from_html_path(notebook)
 
-    assert set(widget.state.attachments) == {"data/points.csv"}
-    mime_type, payload = decode_data_url(
-        widget.state.attachments["data/points.csv"]["url"]
-    )
+    assert set(widget.state.files) == {"data/points.csv"}
+    mime_type, payload = decode_data_url(widget.state.files["data/points.csv"]["url"])
     assert mime_type == "text/csv"
     assert payload == b"x,y\n1,2\n"
-    module_text = script_by_id(script_tags(widget.to_notebook_html()), "1")["text"]
+    module_text = script_by_id(script_tags(widget.to_html()), "1")["text"]
     assert_javascript_import_payloads(
         module_text,
         [("import", b"export const value = 1;\n", ("value",), ())],
@@ -85,17 +83,15 @@ def test_from_html_uses_explicit_base_path_for_relative_attachments(
     widget = obs.Notebook.from_html(
         notebook.read_text(encoding="utf-8"),
         base_path=notebook.parent,
-        embed_file_attachments=True,
-        rewrite_imports=True,
     )
 
-    assert set(widget.state.attachments) == {"points.csv"}
-    mime_type, payload = decode_data_url(widget.state.attachments["points.csv"]["url"])
+    assert set(widget.state.files) == {"points.csv"}
+    mime_type, payload = decode_data_url(widget.state.files["points.csv"]["url"])
     assert mime_type == "text/csv"
     assert payload == b"x,y\n1,2\n"
-    assert script_by_id(script_tags(widget.to_notebook_html()), "1")[
-        "text"
-    ].strip() == ('data = FileAttachment("points.csv").csv();')
+    assert script_by_id(script_tags(widget.to_html()), "1")["text"].strip() == (
+        'data = FileAttachment("points.csv").csv();'
+    )
 
 
 def test_from_html_recursively_embeds_local_imports(
@@ -122,7 +118,7 @@ def test_from_html_recursively_embeds_local_imports(
 
     widget = notebook_from_html_path(notebook)
 
-    module_text = script_by_id(script_tags(widget.to_notebook_html()), "1")["text"]
+    module_text = script_by_id(script_tags(widget.to_html()), "1")["text"]
     [(kind, mime_type, payload, imported, exported)] = decoded_data_imports(
         javascript_imports(module_text)
     )
@@ -169,7 +165,7 @@ def test_source_backed_script_names_do_not_create_public_keys() -> None:
 
     assert len(widget.cells) == 3
     assert [cell.key for cell in widget.cells] == [None, None, None]
-    with pytest.raises(KeyError, match="Unknown Observable cell key"):
+    with pytest.raises(KeyError, match="Unknown cell key"):
         widget.cells["display"]
 
 
@@ -189,7 +185,7 @@ def test_source_backed_data_attribute_creates_public_key() -> None:
 def test_source_backed_notebook_preserves_input_html() -> None:
     widget = obs.Notebook.from_html(SOURCE_BACKED_NAMED_CELLS)
 
-    assert widget.to_notebook_html() == SOURCE_BACKED_NAMED_CELLS
+    assert widget.to_html() == SOURCE_BACKED_NAMED_CELLS
 
 
 def test_from_html_preserves_markdown_import_text(
@@ -211,11 +207,11 @@ def test_from_html_preserves_markdown_import_text(
 
     widget = notebook_from_html_path(notebook)
 
-    markdown_text = script_by_id(script_tags(widget.to_notebook_html()), "1")["text"]
+    markdown_text = script_by_id(script_tags(widget.to_html()), "1")["text"]
     assert (
         markdown_text.strip() == 'Prose mentioning from "./helper.js" must remain text.'
     )
-    assert widget.state.attachments == {}
+    assert widget.state.files == {}
 
 
 def test_from_html_rewrites_static_and_dynamic_javascript_imports(
@@ -253,7 +249,7 @@ def test_from_html_rewrites_static_and_dynamic_javascript_imports(
 
     widget = notebook_from_html_path(notebook)
 
-    module_text = script_by_id(script_tags(widget.to_notebook_html()), "2")["text"]
+    module_text = script_by_id(script_tags(widget.to_html()), "2")["text"]
     assert_javascript_import_payloads(
         module_text,
         [
@@ -303,7 +299,7 @@ def test_from_html_preserves_non_executable_import_text(
 
     widget = notebook_from_html_path(notebook)
 
-    module_text = script_by_id(script_tags(widget.to_notebook_html()), "1")["text"]
+    module_text = script_by_id(script_tags(widget.to_html()), "1")["text"]
     assert_javascript_import_payloads(
         module_text,
         [("import", b"export const value = 1;\n", (), ())],
@@ -340,7 +336,7 @@ def test_from_html_preserves_import_named_methods(
 
     widget = notebook_from_html_path(notebook)
 
-    module_text = script_by_id(script_tags(widget.to_notebook_html()), "1")["text"]
+    module_text = script_by_id(script_tags(widget.to_html()), "1")["text"]
     assert_javascript_import_payloads(
         module_text,
         [("dynamic-import", b"export const value = 1;\n", (), ())],
@@ -376,9 +372,9 @@ def test_from_html_allows_comments_between_file_attachment_tokens(
     )
 
     widget = notebook_from_html_path(notebook)
-    module_text = script_by_id(script_tags(widget.to_notebook_html()), "1")["text"]
+    module_text = script_by_id(script_tags(widget.to_html()), "1")["text"]
 
-    assert set(widget.state.attachments) == {"block.csv", "line.csv"}
+    assert set(widget.state.files) == {"block.csv", "line.csv"}
     assert normalized_source(module_text) == normalized_source(
         """
         const a = FileAttachment /* block */ ("block.csv").csv();
@@ -386,10 +382,5 @@ def test_from_html_allows_comments_between_file_attachment_tokens(
           ("line.csv").csv();
         """
     )
-    assert (
-        decode_data_url(widget.state.attachments["block.csv"]["url"])[1]
-        == b"x,y\n1,2\n"
-    )
-    assert (
-        decode_data_url(widget.state.attachments["line.csv"]["url"])[1] == b"x,y\n3,4\n"
-    )
+    assert decode_data_url(widget.state.files["block.csv"]["url"])[1] == b"x,y\n1,2\n"
+    assert decode_data_url(widget.state.files["line.csv"]["url"])[1] == b"x,y\n3,4\n"

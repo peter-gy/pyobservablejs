@@ -9,6 +9,7 @@ from __future__ import annotations
 import dataclasses
 import pathlib
 from collections.abc import Mapping, Sequence
+from types import MappingProxyType
 from typing import (
     TYPE_CHECKING,
     Literal,
@@ -19,27 +20,16 @@ from typing import (
     overload,
 )
 
-from ._async_data import AsyncDataReference
-from ._data import DataReference
-from ._data_types import DataCatalog, DataDescription, DataSource
+from ._analysis import ImportBinding, ImportInfo
+from ._data import AsyncDataReference, DataCatalog, DataReference, DataSource
+from ._datasets import ColumnInfo, DataDescription, DatasetInfo
 from ._file_access import AsyncFileReference, FileReference
-from ._inspection import (
-    AttachmentInspection,
-    CellInspection,
-    ColumnInfo,
-    DatasetDescription,
-    DatasetInfo,
-    DatasetKind,
-    ImportBinding,
-    ImportInfo,
-    NotebookInspection,
-)
+from ._graph import DependencyEdge, NotebookGraph
 from .errors import DiagnosticCell, ErrorDetail, Origin
 
 if TYPE_CHECKING:
     from ._cells import Cell
-    from ._graph import NotebookGraph
-    from ._notebook import NotebookCell
+    from ._notebook_cells import NotebookCell
 
 CellMode: TypeAlias = Literal[
     "js",
@@ -105,12 +95,6 @@ ThemeSnapshot: TypeAlias = (
 )
 
 
-class NotebookViewOptions(TypedDict, total=False):
-    """Options accepted by ``Notebook.view()`` and standalone view factories."""
-
-    capture_state: bool
-
-
 class _OptionalFileSpec(TypedDict, total=False):
     mimeType: str
     lastModified: int
@@ -123,7 +107,7 @@ class FileSpec(_OptionalFileSpec):
     url: str
 
 
-FileInput: TypeAlias = str | pathlib.Path | FileSpec
+FileInput: TypeAlias = Union[str, pathlib.Path, FileSpec, "FileSnapshot"]
 
 
 _DefaultT = TypeVar("_DefaultT")
@@ -358,7 +342,7 @@ class ViewError:
 
 @dataclasses.dataclass(frozen=True)
 class CellResult:
-    """Result for one selected cell at an input revision."""
+    """Outcome of one displayed cell at an input revision."""
 
     cell: NotebookCell
     revision: int
@@ -369,60 +353,69 @@ class CellResult:
 
 @dataclasses.dataclass(frozen=True)
 class NotebookState:
-    """Detached immutable snapshot of controller-owned notebook state."""
+    """Read-only snapshot of what Python supplies to a notebook."""
 
     variables: Mapping[str, object]
-    attachments: Mapping[str, FileSnapshot]
+    files: Mapping[str, FileSnapshot]
     theme: ThemeSnapshot
 
 
 @dataclasses.dataclass(frozen=True)
 class ViewState:
-    """Immutable snapshot of browser evaluation state."""
+    """Read-only snapshot of what a view has evaluated.
+
+    ``results`` holds one record for each displayed cell, in notebook order.
+    """
 
     input_revision: int | None = None
     settled_revision: int | None = None
     pending: bool = False
     results: tuple[CellResult, ...] = ()
     errors: tuple[ViewError, ...] = ()
-    graph: NotebookGraph | None = None
+
+    @property
+    def settled(self) -> bool:
+        """Whether every displayed cell has a result for the latest inputs."""
+
+        return (
+            self.input_revision is not None
+            and not self.pending
+            and self.settled_revision == self.input_revision
+        )
+
+    @property
+    def values(self) -> Mapping[str, object]:
+        """Values of the displayed cells by variable name.
+
+        A cell that displays a value without defining a variable uses its key.
+        """
+
+        return MappingProxyType(
+            {
+                name: value
+                for result in self.results
+                for name, value in result.values.items()
+            }
+        )
 
     def result(self, selector: CellSelector) -> CellResult:
-        """Return the selected-cell result identified by ``selector``."""
+        """Return the record of one displayed cell."""
 
-        from ._cells import Cell
-        from ._notebook import NotebookCell
-
-        if isinstance(selector, str):
-            key = selector
-            matches = [result for result in self.results if result.cell.key == key]
-        elif isinstance(selector, Cell):
-            if selector.key is None:
-                raise ValueError("authored cell selectors require a key")
-            matches = [
-                result for result in self.results if result.cell.key == selector.key
-            ]
-        elif isinstance(selector, NotebookCell):
-            if self.results and selector._owner is not self.results[0].cell._owner:
-                raise ValueError("NotebookCell belongs to another Notebook")
-            matches = [result for result in self.results if result.cell is selector]
-        else:
-            raise TypeError("cell selector must be a key, Cell, or NotebookCell")
-        if not matches:
-            raise KeyError(f"No result for cell selector: {selector!r}")
-        if len(matches) > 1:
-            raise KeyError(f"Ambiguous cell selector: {selector!r}")
-        return matches[0]
+        if not self.results:
+            raise KeyError(f"No result for {selector!r}. The view has not started")
+        cell = self.results[0].cell._owner._cell(selector)
+        for result in self.results:
+            if result.cell is cell:
+                return result
+        raise KeyError(f"The view does not display {selector!r}")
 
 
 __all__ = [
     "AsyncDataReference",
     "AsyncFileReference",
-    "AttachmentInspection",
     "BrowserErrorValue",
     "CellError",
     "CellFormat",
-    "CellInspection",
     "CellMode",
     "CellResult",
     "CellSelector",
@@ -432,9 +425,8 @@ __all__ = [
     "DataDescription",
     "DataReference",
     "DataSource",
-    "DatasetDescription",
     "DatasetInfo",
-    "DatasetKind",
+    "DependencyEdge",
     "ErrorPhase",
     "FileInput",
     "FileReference",
@@ -442,10 +434,9 @@ __all__ = [
     "FileSpec",
     "ImportBinding",
     "ImportInfo",
-    "NotebookInspection",
+    "NotebookGraph",
     "NotebookState",
     "NotebookTheme",
-    "NotebookViewOptions",
     "ObservableAttachment",
     "ObservableBody",
     "ObservableCell",

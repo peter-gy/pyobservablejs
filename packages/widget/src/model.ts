@@ -27,7 +27,6 @@ export type WidgetModel = {
 	_spec?: NotebookSpec;
 	theme?: WireValue;
 	_attachments?: Record<string, AttachmentInfo>;
-	_base_url?: string;
 	_variables?: WireValues;
 	_view_values?: WireValues;
 	_variable_update?: {
@@ -49,7 +48,6 @@ export const SESSION_MODEL_CHANGE_EVENTS = [
 	"change:_spec",
 	"change:theme",
 	"change:_attachments",
-	"change:_base_url",
 	"change:_options",
 	"change:_cell_keys",
 ] as const;
@@ -83,7 +81,6 @@ export function decodeVariables(values: WireValues): Variables {
 export function readNotebookOptions(model: AnyWidgetModel): MountOptions {
 	return {
 		attachments: model.get("_attachments") ?? {},
-		baseUrl: model.get("_base_url") || undefined,
 		variables: decodeVariables(readNotebookVariables(model)),
 		showSource: model.get("_options")?.show_source === true,
 		theme: readNotebookTheme(model),

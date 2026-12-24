@@ -14,7 +14,7 @@ from ._cells import (
     NotebookCellSpec,
     coerce_cell,
 )
-from ._files import FileAttachment, normalize_files, prepare_source
+from ._files import FileAttachment, embed_local_files, normalize_files
 from ._html import parse_html
 from ._serialize import SCRIPT_TYPES, Mode, RuntimeProfile, serialize
 from ._themes import normalize_theme
@@ -96,6 +96,8 @@ class NotebookModel:
     nodes: tuple[NotebookNode, ...] = ()
     source: str = ""
     attachments: Mapping[str, FileAttachment] = dataclasses.field(default_factory=dict)
+    imports: Mapping[str, NotebookModel] = dataclasses.field(default_factory=dict)
+    resolutions: Mapping[str, str] = dataclasses.field(default_factory=dict)
     runtime_profile: RuntimeProfile = "notebook-kit"
 
     @property
@@ -112,7 +114,12 @@ class NotebookModel:
     def cell_keys(self) -> tuple[str, ...]:
         return tuple(node.key or "" for node in self.nodes)
 
-    def to_notebook_html(self) -> str:
+    def with_imports(self, imports: Mapping[str, NotebookModel]) -> NotebookModel:
+        if not imports:
+            return self
+        return dataclasses.replace(self, imports={**self.imports, **imports})
+
+    def to_html(self) -> str:
         return self.source or serialize(self.spec)
 
 
@@ -139,26 +146,21 @@ def notebook_model_from_html(
     *,
     files: Mapping[str, FileInput] | None,
     base_path: str | pathlib.Path | None,
-    embed_file_attachments: bool,
-    rewrite_imports: bool,
 ) -> NotebookModel:
     if not isinstance(source, str):
         raise TypeError("source must be a Notebook Kit HTML string")
-    source, discovered = prepare_source(
-        source,
-        base_path=base_path,
-        embed=embed_file_attachments,
-        rewrite_imports=rewrite_imports,
-    )
-    normalized = normalize_files(files, base_path=base_path)
-    cells, theme, runtime_profile = parse_html(source)
-    nodes = _nodes_from_cells(cells)
+    discovered: Mapping[str, FileAttachment] = {}
+    if base_path is not None:
+        source, discovered = embed_local_files(source, base_path)
+    parsed = parse_html(source)
     return NotebookModel(
-        theme=theme,
-        nodes=_validate_nodes(nodes),
+        title=parsed.title,
+        theme=parsed.theme,
+        nodes=_validate_nodes(_nodes_from_cells(parsed.cells)),
         source=source,
-        attachments={**discovered, **normalized},
-        runtime_profile=runtime_profile,
+        attachments={**discovered, **normalize_files(files, base_path=base_path)},
+        resolutions=parsed.resolutions,
+        runtime_profile=parsed.runtime_profile,
     )
 
 

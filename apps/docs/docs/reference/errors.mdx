@@ -37,11 +37,11 @@ Waits for the browser to apply the current Python variable update and finish
 evaluating the selected cells. The reply carries state and diagnostics, so the
 checkpoint also works when the host batches trait updates. Returns `ViewState`
 on success. Raises a custom
-exception for current failures. Call it immediately after `update_variables()`
-to check the new evaluation:
+exception for current failures. Call it right after a variable change to
+check the new evaluation:
 
 ```python
-notebook.update_variables({"value": 9})
+notebook.variables["value"] = 9
 state = await view.ready(timeout=10)
 ```
 
@@ -53,7 +53,7 @@ completion, cancellation, or closure. Cancelling the awaiting task preserves
 In [marimo](https://marimo.io/), a reactive notebook host, an executing cell
 blocks browser response processing. Use the synchronous reactive check described
 next, or run `ready()` in a background task as shown in the
-[data access guide](../guide/connect/inspect-notebooks.mdx#run-full-reads-in-marimo).
+[inspection guide](../guide/connect/inspect-notebooks.mdx#run-full-reads-in-marimo).
 
 ## `view.raise_for_errors()`
 

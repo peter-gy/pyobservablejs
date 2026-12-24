@@ -79,10 +79,6 @@ export function connectRequests(
 				return;
 			}
 
-			if (request.params.operation === "inspect") {
-				respond(request, { result: notebook.inspection });
-				return;
-			}
 			if (request.params.operation === "discover") {
 				const deadline = request.params.deadline;
 				const active = AbortSignal.any([signal, controller.signal]);

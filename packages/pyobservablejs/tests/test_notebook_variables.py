@@ -79,11 +79,9 @@ def test_notebook_state_is_detached_and_recursively_read_only() -> None:
         "raw": b"abc",
     }
     assert notebook.theme == {"light": "air", "dark": "ink"}
-    assert notebook.state.attachments["data.csv"]["url"] == (
-        "https://example.test/data.csv"
-    )
-    mutable_variables = cast(Any, notebook.variables)
-    mutable_attachments = cast(Any, notebook.state.attachments)
+    assert notebook.state.files["data.csv"]["url"] == ("https://example.test/data.csv")
+    mutable_variables = cast(Any, notebook.state.variables)
+    mutable_attachments = cast(Any, notebook.state.files)
     with pytest.raises(TypeError):
         mutable_variables["new"] = 1
     with pytest.raises(TypeError):
@@ -100,7 +98,7 @@ def test_variable_patches_and_theme_changes_preserve_detached_snapshots() -> Non
     rows = [{"value": 1}]
     notebook = obs.Notebook(variables={"rows": rows, "gain": 0})
     initial = notebook.state
-    notebook.update_variables({"gain": 2})
+    notebook.variables.update({"gain": 2})
     patched = notebook.state
     rows[0]["value"] = 9
     notebook.theme = "ink"
@@ -109,12 +107,12 @@ def test_variable_patches_and_theme_changes_preserve_detached_snapshots() -> Non
     assert patched.variables == {"rows": ({"value": 1},), "gain": 2}
     assert themed.variables == {"rows": ({"value": 1},), "gain": 2}
     assert (initial.theme, patched.theme, themed.theme) == ("air", "air", "ink")
-    notebook.update_variables({"rows": rows})
+    notebook.variables.update({"rows": rows})
     rows.append({"value": 10})
     assert notebook.variables["rows"] == ({"value": 9},)
-    notebook.reset_variables("gain")
+    del notebook.variables["gain"]
     assert notebook.variables == {"rows": ({"value": 9},)}
-    notebook.replace_variables({"rows": rows})
+    notebook.variables = {"rows": rows}
     assert notebook.variables == {"rows": ({"value": 9}, {"value": 10})}
     assert themed.variables["rows"] == ({"value": 1},)
     notebook.close()
@@ -143,22 +141,21 @@ def test_notebook_state_emits_once_per_effective_mutation() -> None:
     changes: list[Any] = []
     notebook.observe(changes.append, names="state")
 
-    notebook.update_variables({"gain": 5})
+    notebook.variables.update({"gain": 5})
     assert changes == []
 
-    notebook.update_variables({"gain": 7})
+    notebook.variables.update({"gain": 7})
     assert len(changes) == 1
     assert changes[-1]["new"].variables == {"gain": 7}
 
-    notebook.replace_variables({"gain": 7})
-    notebook.reset_variables("unknown")
+    notebook.variables = {"gain": 7}
     assert len(changes) == 1
 
-    notebook.replace_variables({"rows": [{"x": 1}]})
+    notebook.variables = {"rows": [{"x": 1}]}
     assert len(changes) == 2
     assert changes[-1]["new"].variables == {"rows": ({"x": 1},)}
 
-    notebook.reset_variables("rows")
+    del notebook.variables["rows"]
     assert len(changes) == 3
     assert changes[-1]["new"].variables == {}
 
@@ -170,27 +167,46 @@ def test_notebook_state_emits_once_per_effective_mutation() -> None:
     assert len(changes) == 4
 
 
-@pytest.mark.parametrize("method_name", ["update_variables", "replace_variables"])
-def test_variable_mutators_accept_exactly_one_mapping(method_name: str) -> None:
-    notebook = obs.Notebook()
-    method: Any = getattr(notebook, method_name)
+def test_variables_behave_as_a_mutable_mapping() -> None:
+    notebook = obs.Notebook(variables={"gain": 1})
+    variables = notebook.variables
+    updates: list[Any] = []
+    session = notebook_session(notebook)
+    session.observe(
+        lambda change: updates.append(change["new"]), names="_variable_update"
+    )
 
-    method({"gain": 7})
-    with pytest.raises(TypeError):
-        method()
-    with pytest.raises(TypeError, match="one mapping"):
-        method(None)
-    with pytest.raises(TypeError, match="one mapping"):
-        method([("gain", 8)])
-    with pytest.raises(TypeError):
-        method(gain=8)
+    variables.update({"gain": 2}, rate=0.5, rows=[1])
+    variables["rate"] = 0.75
+    assert [(update["kind"], update["values"]) for update in updates] == [
+        ("set", {"gain": 2, "rate": 0.5, "rows": [1]}),
+        ("set", {"rate": 0.75}),
+    ]
+    assert variables == {"gain": 2, "rate": 0.75, "rows": (1,)}
+    assert (list(variables), len(variables)) == (["gain", "rate", "rows"], 3)
+    assert variables.pop("rows") == (1,)
+    assert variables.get("rows") is None
+    with pytest.raises(KeyError, match="Did you mean 'gain'"):
+        variables["gian"]
+    with pytest.raises(KeyError, match="Unknown Python variable"):
+        del variables["missing"]
+    variables.clear()
+    assert notebook.variables == {}
+    assert notebook.variables is variables
+
+
+def test_with_variables_accepts_a_mapping_and_names() -> None:
+    notebook = obs.Notebook(variables={"gain": 1, "rate": 2})
+    bound = notebook.with_variables({"gain": 3}, rows=[1])
+    assert bound.variables == {"gain": 3, "rate": 2, "rows": (1,)}
+    assert notebook.variables == {"gain": 1, "rate": 2}
 
 
 def test_variable_update_materializes_nested_iterators_once() -> None:
     notebook = obs.Notebook(variables={"keep": "unchanged"})
     rows = ({"x": item} for item in [1, 2])
 
-    notebook.update_variables({"payload": {"rows": rows}})
+    notebook.variables.update({"payload": {"rows": rows}})
 
     payload = {"rows": [{"x": 1}, {"x": 2}]}
     assert notebook.variables["payload"] == {"rows": ({"x": 1}, {"x": 2})}
@@ -211,13 +227,11 @@ def test_variable_replacement_exposes_browser_normalized_snapshot() -> None:
     notebook = obs.Notebook()
     when = dt.date(2026, 7, 11)
 
-    notebook.replace_variables(
-        {
-            "rows": (item for item in [1, 2]),
-            "when": when,
-            "raw": b"abc",
-        }
-    )
+    notebook.variables = {
+        "rows": (item for item in [1, 2]),
+        "when": when,
+        "raw": b"abc",
+    }
 
     expected_wire = {
         "rows": [1, 2],
@@ -269,7 +283,7 @@ def test_python_ints_serialize_as_bigints_after_js_safe_integer_boundary() -> No
 def test_variables_update_serializes_merged_frontend_state() -> None:
     widget = obs.Notebook(variables={"py_value": 7})
 
-    widget.update_variables({"other": dt.date(2026, 5, 25), "py_value": 8})
+    widget.variables.update({"other": dt.date(2026, 5, 25), "py_value": 8})
 
     assert widget.variables == {
         "py_value": 8,
@@ -287,7 +301,7 @@ def test_variables_update_serializes_merged_frontend_state() -> None:
 def test_variable_update_emits_frontend_protocol_packet() -> None:
     widget = obs.Notebook(variables={"gain": 5})
 
-    widget.update_variables({"gain": 7})
+    widget.variables.update({"gain": 7})
 
     set_update = notebook_session(widget).get_state(["_variable_update"])[
         "_variable_update"
@@ -296,7 +310,7 @@ def test_variable_update_emits_frontend_protocol_packet() -> None:
     assert set_update["kind"] == "set"
     assert set_update["values"] == {"gain": 7}
 
-    widget.replace_variables({"rows": [{"x": 2}]})
+    widget.variables = {"rows": [{"x": 2}]}
 
     replace_update = notebook_session(widget).get_state(["_variable_update"])[
         "_variable_update"
@@ -306,7 +320,7 @@ def test_variable_update_emits_frontend_protocol_packet() -> None:
     assert replace_update["values"] == {"rows": [{"x": 2}]}
     assert replace_update["seq"] > set_update["seq"]
 
-    widget.reset_variables("rows")
+    del widget.variables["rows"]
 
     reset_update = notebook_session(widget).get_state(["_variable_update"])[
         "_variable_update"
@@ -330,7 +344,7 @@ def test_python_ownership_update_syncs_coherent_frontend_state(
 
     monkeypatch.setattr(session, "send_state", capture_state)
 
-    notebook.update_variables({"gain": 7})
+    notebook.variables.update({"gain": 7})
 
     assert sent_states == [
         {
@@ -358,7 +372,7 @@ def test_python_ownership_replacement_syncs_coherent_frontend_state(
 
     monkeypatch.setattr(session, "send_state", capture_state)
 
-    notebook.replace_variables({"keep": 2, "new": 3})
+    notebook.variables = {"keep": 2, "new": 3}
 
     assert sent_states == [
         {
@@ -381,8 +395,8 @@ def test_identical_variable_mutations_are_protocol_noops() -> None:
         names="_variable_update",
     )
 
-    notebook.update_variables({"gain": 5.0})
-    notebook.replace_variables({"gain": 5.0, "rows": [{"x": 1.0}]})
+    notebook.variables.update({"gain": 5.0})
+    notebook.variables = {"gain": 5.0, "rows": [{"x": 1.0}]}
 
     assert notebook.variables == {"gain": 5, "rows": ({"x": 1},)}
     assert (
@@ -401,7 +415,7 @@ def test_identical_python_update_preserves_browser_owned_view_state() -> None:
         names="_variable_update",
     )
 
-    notebook.update_variables({"z": 100})
+    notebook.variables.update({"z": 100})
 
     assert notebook_session(notebook).get_state(["_view_values"])["_view_values"] == {
         "x": 8
@@ -417,7 +431,7 @@ def test_same_wire_update_reasserts_python_ownership_without_active_views() -> N
     notebook = obs.Notebook(variables={"x": 7, "z": 100})
     notebook_session(notebook).set_state({"_view_values": {"x": 8, "unrelated": 3}})
 
-    notebook.update_variables({"x": 7, "z": 100})
+    notebook.variables.update({"x": 7, "z": 100})
 
     update = notebook_session(notebook).get_state(["_variable_update"])[
         "_variable_update"
@@ -427,7 +441,7 @@ def test_same_wire_update_reasserts_python_ownership_without_active_views() -> N
         "unrelated": 3
     }
 
-    notebook.update_variables({"z": 100})
+    notebook.variables.update({"z": 100})
 
     assert (
         notebook_session(notebook).get_state(["_variable_update"])["_variable_update"]
@@ -440,7 +454,7 @@ def test_same_wire_replace_reasserts_python_ownership() -> None:
     notebook = obs.Notebook(variables=variables)
     notebook_session(notebook).set_state({"_view_values": {"x": 8, "unrelated": 3}})
 
-    notebook.replace_variables(variables)
+    notebook.variables = variables
 
     update = notebook_session(notebook).get_state(["_variable_update"])[
         "_variable_update"
@@ -450,7 +464,7 @@ def test_same_wire_replace_reasserts_python_ownership() -> None:
         "unrelated": 3
     }
 
-    notebook.replace_variables(variables)
+    notebook.variables = variables
 
     assert (
         notebook_session(notebook).get_state(["_variable_update"])["_variable_update"]
@@ -458,13 +472,13 @@ def test_same_wire_replace_reasserts_python_ownership() -> None:
     )
 
 
-def test_reset_variables_clears_shared_values_for_replaced_python_names() -> None:
+def test_deletion_clears_shared_values_of_released_python_names() -> None:
     notebook = obs.Notebook(variables={"x": 7, "z": 100})
     notebook_session(notebook).set_state(
         {"_view_values": {"x": 8, "z": 101, "unrelated": 3}}
     )
 
-    notebook.reset_variables("x")
+    del notebook.variables["x"]
 
     assert notebook_session(notebook).get_state(["_variable_update"])[
         "_variable_update"
@@ -481,7 +495,7 @@ def test_reset_variables_clears_shared_values_for_replaced_python_names() -> Non
 def test_variable_patch_distinguishes_signed_zero() -> None:
     notebook = obs.Notebook(variables={"gain": -0.0})
 
-    notebook.update_variables({"gain": 0.0})
+    notebook.variables.update({"gain": 0.0})
 
     assert notebook_session(notebook).get_state(["_variable_update"])[
         "_variable_update"
@@ -500,7 +514,7 @@ def test_variable_patch_distinguishes_booleans_from_numbers() -> None:
         }
     )
 
-    notebook.update_variables(
+    notebook.variables.update(
         {"scalar": True, "nested": {"values": [False, {"flag": 1}]}}
     )
 
@@ -524,12 +538,10 @@ def test_variable_replacement_distinguishes_booleans_from_numbers() -> None:
         }
     )
 
-    notebook.replace_variables(
-        {
-            "scalar": 0,
-            "nested": {"values": [1, {"count": False}]},
-        }
-    )
+    notebook.variables = {
+        "scalar": 0,
+        "nested": {"values": [1, {"count": False}]},
+    }
 
     assert notebook_session(notebook).get_state(["_variable_update"])[
         "_variable_update"
@@ -546,7 +558,7 @@ def test_variable_replacement_distinguishes_booleans_from_numbers() -> None:
 def test_variable_patch_sends_changed_names() -> None:
     notebook = obs.Notebook(variables={"gain": 5, "color": "blue"})
 
-    notebook.update_variables({"gain": 5, "color": "red"})
+    notebook.variables.update({"gain": 5, "color": "red"})
 
     assert notebook_session(notebook).get_state(["_variable_update"])[
         "_variable_update"
@@ -586,11 +598,9 @@ def test_observablehq_variable_mutations_reserve_classic_runtime_names() -> None
     message = "Reserved Observable runtime name: 'require'"
 
     with pytest.raises(ValueError, match=message):
-        notebook.update_variables({"require": "shadowed"})
+        notebook.variables.update({"require": "shadowed"})
     with pytest.raises(ValueError, match=message):
-        notebook.replace_variables({"require": "shadowed"})
-    with pytest.raises(ValueError, match=message):
-        notebook.reset_variables("require")
+        notebook.variables = {"require": "shadowed"}
 
     assert notebook.variables == {}
 
@@ -603,27 +613,13 @@ def test_observablehq_variable_mutations_reserve_classic_runtime_names() -> None
         ("invalidation", "Reserved Observable runtime name"),
     ],
 )
-def test_reset_variables_validates_names(name: Any, message: str) -> None:
+def test_assignment_validates_variable_names(name: Any, message: str) -> None:
     notebook = obs.Notebook(variables={"gain": 5})
 
     with pytest.raises(ValueError, match=message):
-        notebook.reset_variables(name)
+        notebook.variables[name] = 1
 
     assert notebook.variables == {"gain": 5}
-    assert (
-        notebook_session(notebook).get_state(["_variable_update"])["_variable_update"]
-        == {}
-    )
-
-
-def test_reset_variables_ignores_valid_unknown_names() -> None:
-    notebook = obs.Notebook(variables={"gain": 5})
-    view = notebook.view()
-
-    notebook.reset_variables("unknown")
-
-    assert notebook.variables == {"gain": 5}
-    assert view.notebook is notebook
     assert (
         notebook_session(notebook).get_state(["_variable_update"])["_variable_update"]
         == {}
@@ -634,12 +630,12 @@ def test_closed_notebook_rejects_variable_mutations() -> None:
     notebook = obs.Notebook(variables={"gain": 5})
     notebook.close()
 
-    with pytest.raises(RuntimeError, match="closed Notebook"):
-        notebook.update_variables({"gain": 7})
-    with pytest.raises(RuntimeError, match="closed Notebook"):
-        notebook.replace_variables({"color": "red"})
-    with pytest.raises(RuntimeError, match="closed Notebook"):
-        notebook.reset_variables("gain")
+    with pytest.raises(RuntimeError, match="Notebook is closed"):
+        notebook.variables.update({"gain": 7})
+    with pytest.raises(RuntimeError, match="Notebook is closed"):
+        notebook.variables = {"color": "red"}
+    with pytest.raises(RuntimeError, match="Notebook is closed"):
+        del notebook.variables["gain"]
 
     assert notebook.variables == {"gain": 5}
 
@@ -651,7 +647,7 @@ def test_closed_view_leaves_its_notebook_session_mutable() -> None:
     view.close()
     view.close()
 
-    notebook.update_variables({"gain": 6})
+    notebook.variables.update({"gain": 6})
     assert view.notebook is notebook
     assert notebook.variables == {"gain": 6}
 

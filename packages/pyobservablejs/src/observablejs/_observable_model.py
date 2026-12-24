@@ -78,15 +78,16 @@ def notebook_model_from_observablehq_document(
         raise TypeError("Observable notebook title must be a string")
     theme = normalize_theme(body.get("theme", "air"))
     spec = {"title": resolved_title, "theme": theme, "cells": cells}
+    pinned = {
+        record["specifier"]: record["value"]
+        for record in resolutions
+        if record["type"] == "notebook"
+    }
     origin = {
         "format": "classic" if classic else "notebook-kit",
         "id": document.get("id"),
         "version": document.get("version"),
-        "resolutions": {
-            record["specifier"]: record["value"]
-            for record in resolutions
-            if record["type"] == "notebook"
-        },
+        "resolutions": pinned,
     }
     return NotebookModel(
         title=resolved_title,
@@ -94,6 +95,7 @@ def notebook_model_from_observablehq_document(
         nodes=_validate_nodes(tuple(NotebookNode.from_spec(cell) for cell in cells)),
         source=serialize(spec, runtime_profile=profile, origin=origin),
         attachments={**discovered, **normalize_files(files, base_path=None)},
+        resolutions=pinned,
         runtime_profile=profile,
     )
 

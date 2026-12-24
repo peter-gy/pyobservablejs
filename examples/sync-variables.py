@@ -47,16 +47,7 @@ def _(mo, obs):
 
 @app.cell
 def _(mo, notebook_view):
-    state = notebook_view.state
-    threshold = "..."
-    if (
-        not state.pending
-        and state.input_revision is not None
-        and state.settled_revision == state.input_revision
-    ):
-        result = state.result("threshold_control")
-        if result.status == "success":
-            threshold = result.values["threshold"]
+    threshold = notebook_view.state.values.get("threshold", "...")
     mo.md(rf"""
     The `threshold` value from JS is ${threshold}$.
     """)
@@ -64,7 +55,7 @@ def _(mo, notebook_view):
 
 @app.cell
 def _(notebook):
-    notebook.update_variables({"threshold": 0.9})
+    notebook.variables["threshold"] = 0.9
 
 
 if __name__ == "__main__":

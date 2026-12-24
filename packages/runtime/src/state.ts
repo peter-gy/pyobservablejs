@@ -80,7 +80,9 @@ export class EvaluationState {
 		if (this.#dirty) {
 			this.#state = Object.freeze({
 				inputRevision: this.#inputRevision,
-				settledRevision: this.#settledRevision,
+				// Listeners hear about settlement a microtask later. A snapshot taken
+				// in between already holds every result of the input revision.
+				settledRevision: this.#pending.size > 0 ? this.#settledRevision : this.#inputRevision,
 				pending: this.#pending.size > 0,
 				graph: this.#graph,
 				results: Object.freeze({ ...this.#results }),

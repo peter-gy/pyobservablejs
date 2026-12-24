@@ -388,7 +388,7 @@ describe("NotebookView composition", () => {
 		controller.abort();
 	});
 
-	test("scopes graph metadata to selected cells and their dependencies", async () => {
+	test("publishes results for selected cells after evaluating their dependencies", async () => {
 		const session = createSession({
 			_spec: {
 				cells: [
@@ -404,12 +404,6 @@ describe("NotebookView composition", () => {
 		widget.render(renderProps(view, el, controller.signal, createHost(new Map([["anywidget:session", session]]))));
 		await waitFor(() => (hasRendered(view) ? true : undefined));
 
-		const graph = await waitFor(() => graphValue(view));
-		expect(graph.cells.map(({ id, index }) => ({ id, index }))).toEqual([
-			{ id: 11, index: 0 },
-			{ id: 22, index: 1 },
-		]);
-		expect(graph.edges).toEqual([{ from: 11, to: 22, variable: "base" }]);
 		expect(cellRecord(view, 0)).toBeUndefined();
 		expect(cellRecord(view, 1)?.values.selected).toBe(6);
 		expect(cellRecord(view, 2)).toBeUndefined();

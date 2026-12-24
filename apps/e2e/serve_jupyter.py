@@ -42,26 +42,19 @@ async def read_doubled(expected):
 
     def changed(change):
         state = view.state
-        if (
-            not state.pending
-            and state.input_revision is not None
-            and state.input_revision == state.settled_revision
-            and state.results
-        ):
-            result = state.result("summary")
-            if result.values.get("doubled") == expected:
-                ready.set()
+        if state.settled and state.values.get("doubled") == expected:
+            ready.set()
 
     view.observe(changed, names="state")
     try:
         changed(None)
         await asyncio.wait_for(ready.wait(), timeout=10)
-        return view.state.result("summary").values["doubled"]
+        return view.state.values["doubled"]
     finally:
         view.unobserve(changed, names="state")
 
 view""",
-    """notebook.update_variables({"threshold": 0.8})
+    """notebook.variables["threshold"] = 0.8
 print("Python patch applied")""",
     'print("Python patch readback:", await read_doubled(1.6))',
     'print("Browser input readback:", await read_doubled(2))',
@@ -81,12 +74,12 @@ data_notebook = obs.Notebook(
 )
 data_view = data_notebook.view("count", capture_state=False)
 data_view""",
-    """table = await data_view.data["rows"].to_arrow(columns=["x"], offset=1, limit=1)
-inspection = data_view.inspection
+    "data_notebook",
+    """table = await data_view.data["rows"].select("x")[1:2].to_arrow()
 datasets = (await data_view.data.discover()).datasets
 attachment = await data_view.files["payload.bin"].read_bytes()
 print(f"Data Arrow: rows={table.num_rows} value={int(table.column('x')[0].as_py())}")
-print(f"Data catalog: cells={len(inspection.cells)} datasets={len(datasets)}")
+print(f"Data catalog: values={list(data_view.data)} datasets={datasets.keys()}")
 print(f"Data bytes: {list(attachment)}")
 print(f"Data preview: {data_view.state.input_revision}")""",
     """data_notebook.close()
@@ -106,9 +99,9 @@ error_notebook = obs.Notebook(
 error_view = error_notebook.view()
 error_view""",
     "await error_view.ready(timeout=10)",
-    """error_notebook.update_variables({"fail": False})
+    """error_notebook.variables["fail"] = False
 recovered = await error_view.ready(timeout=10)
-print("Recovered:", recovered.result("answer").values["answer"])""",
+print("Recovered:", recovered.values["answer"])""",
     """render_notebook = obs.Notebook(
     obs.ojs('''new Proxy({}, {
         ownKeys() { throw new TypeError("inspection probe", {cause: new Error("preview detail")}); }

@@ -21,8 +21,7 @@ def _():
 
 @app.cell(hide_code=True)
 def _(obs):
-    notebook = obs.Notebook.from_observablehq("@d3/world-tour")
-    notebook.view()
+    obs.Notebook.from_observablehq("@d3/world-tour")
 
 
 if __name__ == "__main__":

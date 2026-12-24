@@ -1,9 +1,15 @@
+import { library } from "@observablehq/notebook-kit/runtime";
 import { afterEach, expect, test, vi } from "vite-plus/test";
-import { inspectNotebook, mountNotebook, type MountedNotebook } from "../src";
+import { inspectNotebook, mountNotebook } from "../src";
+import type { NotebookSpec } from "../src";
+import { evaluateNotebook } from "../src/evaluate";
 
-const mounts: MountedNotebook[] = [];
+const mounts: Array<{ dispose(): void }> = [];
 afterEach(() => {
-	for (const mount of mounts.splice(0)) mount.dispose();
+	for (const mount of mounts.splice(0)) {
+		mount.dispose();
+	}
+	vi.restoreAllMocks();
 });
 
 test("indexes declared and referenced attachments in source order", () => {
@@ -22,6 +28,32 @@ test("indexes declared and referenced attachments in source order", () => {
 		{ name: "z.csv", cells: [0, 2] },
 		{ name: "a.csv", cells: [1] },
 	]);
+});
+
+test.each(["mounted", "headless"])("reads everything a cell displays from a %s notebook", async (host) => {
+	vi.spyOn(library, "html").mockResolvedValue((strings: TemplateStringsArray, ...values: Array<string>) => {
+		const template = document.createElement("div");
+		template.innerHTML = String.raw(strings, ...values);
+		const element = template.firstElementChild;
+		element?.remove();
+		return element;
+	});
+	const source: NotebookSpec = {
+		cells: [
+			{ id: 1, mode: "js", value: 'const label = "b"; display(html`<b>${label}</b>`); display(html`<i>i</i>`);' },
+			{ id: 2, mode: "ojs", value: "answer = 42" },
+			{ id: 3, mode: "ojs", value: "quiet = 1", hidden: true },
+		],
+	};
+	const notebook = host === "mounted" ? mountNotebook(document.createElement("div"), source) : evaluateNotebook(source);
+	mounts.push(notebook);
+	const [program, expression, hidden] = await Promise.all(
+		[0, 1, 2].map(async (cell) => (await notebook.read({ cell }, { format: "html" })).data),
+	);
+	expect(program).toBe("<b>b</b><i>i</i>");
+	expect(expression).toContain("42");
+	expect(hidden).toBe("");
+	await expect(notebook.read("answer", { format: "html" })).rejects.toThrow("HTML reads select a cell");
 });
 
 test("reads an attachment through an equivalent path", async () => {
@@ -245,7 +277,7 @@ test("reads hidden native datasets independently of preview capture and leaves u
 	expect(mount.state.inputRevision).toBeNull();
 	expect(touched).not.toHaveBeenCalled();
 	await expect(mount.read("unrelated")).rejects.toThrow("outside the evaluated selection");
-	const descriptor = mount.datasets[0]!;
+	const descriptor = mount.datasets[0];
 	mount.updateVariables({ sourceRows: [{ x: 3, label: "c" }] });
 	await expect(mount.read(descriptor, { revision: descriptor.revision })).rejects.toThrow("stale");
 	expect((await mount.read("records", { format: "rows" })).data).toEqual([{ x: 3, label: "c" }]);
@@ -273,7 +305,7 @@ test("reads anonymous results and own data paths without invoking getters", asyn
 	expect((await mount.read({ cell: 0 })).data).toBe(bundle);
 	expect((await mount.read({ name: "data", path: ["rows", 0, "x"] })).data).toBe(7);
 	getter.mockClear();
-	await expect(mount.read({ name: "data", path: ["secret"] })).rejects.toThrow("own data property");
+	await expect(mount.read({ name: "data", path: ["secret"] })).rejects.toThrow("computed by a getter");
 	expect(getter).not.toHaveBeenCalled();
 });
 
@@ -356,7 +388,7 @@ test("rejects dataset descriptors from a different mount", async () => {
 	mounts.push(first, second);
 	await first.read("rows");
 	await second.read("rows");
-	await expect(second.read(first.datasets[0]!)).rejects.toThrow("another notebook mount");
+	await expect(second.read(first.datasets[0])).rejects.toThrow("another notebook mount");
 });
 
 test("refreshes dataset snapshots across input invalidation, native mutation, and replacement", async () => {
@@ -372,13 +404,13 @@ test("refreshes dataset snapshots across input invalidation, native mutation, an
 	await mount.read("rows");
 	const before = mount.datasets;
 	expect(mount.datasets).toBe(before);
-	expect((await mount.read(before[0]!)).data).toBe(rows);
+	expect((await mount.read(before[0])).data).toBe(rows);
 	rows.push({ x: 2 });
 	mount.updateVariables({ sourceRows: rows });
 	expect(mount.datasets).toEqual([]);
 	await mount.read("rows");
 	expect(mount.datasets[0]?.rowCount).toBe(2);
-	expect(mount.datasets[0]?.revision).toBeGreaterThan(before[0]!.revision);
+	expect(mount.datasets[0]?.revision).toBeGreaterThan(before[0].revision);
 	expect(before[0]?.rowCount).toBe(1);
 	mount.replaceVariables({ sourceRows: [{ x: 3 }] });
 	expect(mount.datasets).toEqual([]);
@@ -402,7 +434,7 @@ test("qualified value selectors preserve anonymous and multi-output identity", a
 	mounts.push(mount);
 	expect((await mount.read({ cell: 0, name: null })).data).toBe(42);
 	await expect(mount.read({ cell: 0, name: "" })).rejects.toThrow("outside the evaluated selection");
-	await expect(mount.read({ cell: 1 })).rejects.toThrow("ambiguous");
+	await expect(mount.read({ cell: 1 })).rejects.toThrow("The cell defines several variables. Select one by name");
 	expect((await mount.read({ cell: 1, name: "right" })).data).toBe(2);
 });
 
@@ -418,19 +450,19 @@ test("named lookup retains ambiguity and current values through patches and repl
 		{ variables: { shared: 3 }, captureState: false },
 	);
 	mounts.push(mount);
-	await expect(mount.read("shared")).rejects.toThrow("ambiguous");
+	await expect(mount.read("shared")).rejects.toThrow('Several cells define "shared". Select a cell');
 	expect((await mount.read({ cell: 0 })).data).toBe(3);
 	mount.updateVariables({ shared: 4 });
 	expect((await mount.read({ cell: 1, name: "shared" })).data).toBe(4);
 	mount.replaceVariables({ shared: 5 });
-	await expect(mount.read("shared")).rejects.toThrow("ambiguous");
+	await expect(mount.read("shared")).rejects.toThrow('Several cells define "shared". Select a cell');
 	expect((await mount.read({ cell: 0, name: "shared" })).data).toBe(5);
 	await expect(mount.read("absent")).rejects.toThrow("not defined");
 });
 
 test("concurrent discovery waits for all values and cancels independently of individual reads", async () => {
-	let release!: (value: number[]) => void;
-	const pending = new Promise<number[]>((resolve) => {
+	let release!: (value: Array<number>) => void;
+	const pending = new Promise<Array<number>>((resolve) => {
 		release = resolve;
 	});
 	const mount = mountNotebook(
@@ -449,7 +481,7 @@ test("concurrent discovery waits for all values and cancels independently of ind
 	const discovery = mount.discover();
 	const read = mount.read("rows");
 	controller.abort();
-	await expect(cancelled).rejects.toThrow();
+	await expect(cancelled).rejects.toThrow("aborted");
 	expect((await mount.read("other")).data).toEqual([2]);
 	release([1]);
 	expect((await read).data).toEqual([1]);
@@ -460,4 +492,70 @@ test("concurrent discovery waits for all values and cancels independently of ind
 	mount.replaceVariables({ pending: [3] });
 	expect((await mount.discover()).pending).toBe(false);
 	expect((await mount.read("rows")).data).toEqual([3]);
+});
+
+function createGate() {
+	let open!: () => void;
+	const opened = new Promise<void>((resolve) => {
+		open = resolve;
+	});
+	return { opened, open };
+}
+
+test("HTML reads leave out what a superseded run displays", async () => {
+	const gates = { next: createGate(), old: createGate() };
+	const notebook = evaluateNotebook(
+		{
+			cells: [
+				{ id: 1, mode: "ojs", value: 'x = { yield "old"; await gate("next"); yield "new"; }' },
+				{ id: 2, mode: "js", value: 'if (x === "old") await gate(x); display(document.createTextNode(x));' },
+			],
+		},
+		{ variables: { gate: (name: keyof typeof gates) => gates[name].opened } },
+	);
+	mounts.push(notebook);
+	expect((await notebook.read("x")).data).toBe("old");
+	gates.next.open();
+	await expect.poll(async () => (await notebook.read("x")).data).toBe("new");
+	const displayed = notebook.read({ cell: 1 }, { format: "html" });
+	// The first run still waits. It displays now, after its input changed.
+	gates.old.open();
+	expect((await displayed).data).toBe("new");
+});
+
+test("a dependent cell names the input that failed", async () => {
+	const notebook = evaluateNotebook(
+		{
+			cells: [
+				{ id: 1, mode: "js", value: "const source = missing + 1;" },
+				{ id: 2, mode: "js", value: "const total = source * 2;" },
+			],
+		},
+		{ keys: ["source", "total"] },
+	);
+	mounts.push(notebook);
+	await expect(notebook.read("source")).rejects.toThrow(/^missing is not defined$/);
+	await expect(notebook.read("total")).rejects.toThrow("source failed: missing is not defined");
+});
+
+test("paths index maps, tables, and plain arrays", async () => {
+	const notebook = evaluateNotebook({
+		cells: [
+			{
+				id: 1,
+				mode: "js",
+				value:
+					'const groups = new Map([["north", {count: 4}]]); const rows = [{id: 1}, {id: 2}]; const pairs = [[1, 2], [3, 4], [5, 6]];',
+			},
+		],
+	});
+	mounts.push(notebook);
+	const read = async (name: string, path: Array<string | number>, options = {}) =>
+		(await notebook.read({ name, path }, options)).data;
+	expect(await read("groups", ["north", "count"])).toBe(4);
+	expect(await read("pairs", [], { offset: 1, limit: 1 })).toEqual([[3, 4]]);
+	await expect(read("groups", ["south"])).rejects.toThrow('No property "south". This value has north');
+	await expect(read("rows", ["id"])).rejects.toThrow("Select it as a column");
+	await expect(read("rows", [2])).rejects.toThrow("Index 2 is outside the 2 items");
+	await expect(read("rows", [0, "id", "x"])).rejects.toThrow('Cannot read "x" from a number');
 });

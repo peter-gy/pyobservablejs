@@ -44,15 +44,13 @@ def _(mo, obs):
         obs.js("Inputs.table(filteredCars)", key="table"),
     )
 
-    full_view = notebook.view()
-    mo.output.replace(full_view)
-    return (full_view,)
+    mo.output.replace(notebook)
+    return (notebook,)
 
 
 @app.cell(hide_code=True)
-def _(full_view, mo):
-    graph = full_view.state.graph
-    graph is not None and mo.mermaid(graph.to_mermaid())
+def _(mo, notebook):
+    mo.mermaid(notebook.graph.to_mermaid())
 
 
 if __name__ == "__main__":

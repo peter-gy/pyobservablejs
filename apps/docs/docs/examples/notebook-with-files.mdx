@@ -56,13 +56,8 @@ Plot.barY(penguinCounts, {
 source_path = base / "penguins.html"
 source_path.write_text(source, encoding="utf-8")
 
-notebook = obs.Notebook.from_html(
-    source_path.read_text(encoding="utf-8"),
-    base_path=source_path.parent,
-    embed_file_attachments=True,
-)
-full_view = notebook.view()
-full_view
+notebook = obs.Notebook.from_file(source_path)
+notebook
 ```
 
 ```python marimo echo=false server-output=false
@@ -103,13 +98,8 @@ Plot.barY(penguinCounts, {
 source_path = base / "penguins.html"
 source_path.write_text(source, encoding="utf-8")
 
-notebook = obs.Notebook.from_html(
-    source_path.read_text(encoding="utf-8"),
-    base_path=source_path.parent,
-    embed_file_attachments=True,
-)
-full_view = notebook.view()
-full_view
+notebook = obs.Notebook.from_file(source_path)
+notebook
 ```
 
 The output renders species counts from the local CSV. The counts come from
@@ -118,22 +108,25 @@ dataset](https://allisonhorst.github.io/palmerpenguins/).
 
 ## How the notebook carries the file
 
-- `Path.read_text` loads the document text before `from_html` constructs the
-  source-backed notebook. The `glacier` theme and both cells come from that
-  string.
-- `embed_file_attachments=True` discovers the literal
-  `FileAttachment("penguins.csv")` call, reads the file relative to the
-  explicit `base_path`, and registers it as a data URL in
-  `notebook.attachments`.
-- Attachment discovery keeps the input document text unchanged. The
-  attachment registry carries the embedded bytes.
+- `Notebook.from_file` takes the `glacier` theme and both cells from the
+  document.
+- It finds the literal `FileAttachment("penguins.csv")` call, reads the file next
+  to the document, and registers it as an attachment. `list(notebook.files)` is
+  `["penguins.csv"]`.
+- The source keeps its `FileAttachment` call. The attachment carries the bytes.
+
+Python can read the same data back, before and after the cells process it:
+
+```python
+notebook.files["penguins.csv"].to_polars()
+notebook.data["penguinCounts"].to_polars()
+```
 
 ## Add modules or keep files remote
 
-- Add `rewrite_imports=True` when the document imports local JavaScript
-  modules with relative specifiers. They are inlined recursively. See [Add
-  files and local modules](../guide/create/files-and-modules.mdx#discover-files-in-source-html).
-- Leave embedding disabled when the page already serves the files at the same
-  browser-relative paths.
-- Override notebook values from Python by passing `variables=` to the
-  constructor, exactly as with authored notebooks.
+- Local JavaScript modules that the document imports with relative specifiers are
+  embedded as well. See [Add files and local
+  modules](../guide/create/files-and-modules.mdx#load-an-html-notebook-with-its-files).
+- When a page already serves the files, load the text with `Notebook.from_html`
+  and no `base_path`. The browser then resolves the names against the page.
+- Pass `variables=` to override values of the notebook from Python.

@@ -63,17 +63,29 @@ def on_state(change):
     print(change["new"].variables)
 
 notebook.observe(on_state, names="state")
-notebook.update_variables({"base": 30})
+notebook.variables["base"] = 30
 ```
 
-`NotebookView.state` reports progress, cell results, errors, and the dependency
-graph. Read results after `settled_revision` catches up with `input_revision`.
+`NotebookView.state` reports progress, values, and errors. `view.state.values`
+holds what has finished, and `view.state.settled` tells whether everything has.
+
+## Python can evaluate too
+
+`notebook.data` and `render_html()` run the same cells in a JavaScript engine
+inside the Python process, without a view:
+
+```python
+notebook.data["doubled"].to_python()
+notebook.render_html("readout")
+```
+
+See [Headless Python](server.mdx).
 
 ## One browser run per view
 
 Views from one notebook receive the same Python variables and supported
 `viewof` input values. Each keeps its own rendered output, progress, results,
-errors, and graph. Select related outputs in one call when they should run
+and errors. Select related outputs in one call when they should run
 together:
 
 ```python

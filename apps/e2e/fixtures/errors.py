@@ -31,11 +31,11 @@ def _(obs):
 def _(mo, notebook):
     trigger = mo.ui.button(
         label="Trigger inspection failure",
-        on_click=lambda _: notebook.update_variables({"fail": True}),
+        on_click=lambda _: notebook.variables.update({"fail": True}),
     )
     recover = mo.ui.button(
         label="Recover inspection",
-        on_click=lambda _: notebook.update_variables({"fail": False}),
+        on_click=lambda _: notebook.variables.update({"fail": False}),
     )
     mo.hstack([trigger, recover])
 

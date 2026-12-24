@@ -12,29 +12,34 @@ interface CyclicValue {
 	self?: CyclicValue;
 }
 
+test("exact reads direct rendered elements to HTML and PNG output", () => {
+	const react = { $$typeof: Symbol.for("react.transitional.element"), type: "b", key: null, props: {} };
+	expect(() => exact(document.createElement("div"))).toThrow("Render its cell as HTML or PNG");
+	expect(() => exact({ nested: react })).toThrow("Render its cell as HTML or PNG");
+});
+
 test.each([
-	["function", () => () => 1],
-	["DOM element", () => document.createElement("div")],
-	["binary", () => new Uint8Array([1, 2])],
-	["array metadata", () => Object.assign([1, 2], { columns: ["value"] })],
-	["fractional array property", () => Object.assign([1], { "0.5": 2 })],
-	["symbol property", () => ({ [Symbol("field")]: 3 })],
+	["a function", () => () => 1],
+	["an instance of Uint8Array", () => new Uint8Array([1, 2])],
+	["an array with extra properties (columns)", () => Object.assign([1, 2], { columns: ["value"] })],
+	["an array with extra properties (0.5)", () => Object.assign([1], { "0.5": 2 })],
+	["an object with symbol properties", () => ({ [Symbol("field")]: 3 })],
 	[
-		"cycle",
+		"a reference to itself",
 		() => {
 			const value: CyclicValue = {};
 			value.self = value;
 			return value;
 		},
 	],
-] as const)("exact reads reject %s instead of losing information", (_name, makeValue) => {
-	expect(() => exact(makeValue())).toThrow("Use Arrow, attachment bytes, or a smaller projection");
+] as const)("exact reads reject %s instead of losing information", (part, makeValue) => {
+	expect(() => exact(makeValue())).toThrow(`Python has no equivalent for ${part}`);
 });
 
 test("exact reads reject accessors without invoking them", () => {
 	const getter = vi.fn(() => 42);
 	const value = Object.defineProperty({}, "answer", { enumerable: true, get: getter });
-	expect(() => exact(value)).toThrow("cannot be read exactly");
+	expect(() => exact(value)).toThrow("a computed property (answer)");
 	expect(getter).not.toHaveBeenCalled();
 });
 
@@ -58,8 +63,8 @@ test("exact reads preserve reserved names, scalar tags, shared branches and spar
 test("exact reads enforce their budget while expanding shared branches", () => {
 	const sparse: number[] = [];
 	sparse.length = 5_000;
-	expect(() => exact(Array.from({ length: 101 }, () => sparse))).toThrow("cannot be read exactly");
-	expect(() => exact("x".repeat(3_000_000))).toThrow("cannot be read exactly");
+	expect(() => exact(Array.from({ length: 101 }, () => sparse))).toThrow("too large to read as Python objects");
+	expect(() => exact("x".repeat(3_000_000))).toThrow("too large to read as Python objects");
 });
 
 test("exact reads reject custom prototypes instead of discarding their behavior", () => {
@@ -67,6 +72,18 @@ test("exact reads reject custom prototypes instead of discarding their behavior"
 		value = 42;
 	}
 	class CustomDate extends Date {}
-	expect(() => exact(new CustomRecord())).toThrow("cannot be read exactly");
-	expect(() => exact(new CustomDate("2026-09-17"))).toThrow("cannot be read exactly");
+	expect(() => exact(new CustomRecord())).toThrow("an instance of CustomRecord");
+	expect(() => exact(new CustomDate("2026-09-17"))).toThrow("an instance of CustomDate");
+});
+
+test("exact reads keep the entries of Map and Set subclasses", () => {
+	class InternMap extends Map<string, number> {
+		constructor(entries: [string, number][]) {
+			super(entries);
+			Object.defineProperty(this, "_intern", { value: new Map() });
+		}
+	}
+	class InternSet extends Set<number> {}
+	expect(reviveSyncedValue(exact(new InternMap([["north", 4]])))).toEqual(new Map([["north", 4]]));
+	expect(reviveSyncedValue(exact(new InternSet([1, 2])))).toEqual(new Set([1, 2]));
 });

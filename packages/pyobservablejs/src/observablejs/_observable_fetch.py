@@ -15,12 +15,14 @@ from .types import ObservableDocument
 _REFERENCE = re.compile(
     r"(?:[0-9a-f]{16}|@[\w-]+/[\w-]+(?:/\d+)?)(?:@(?:\d+|latest)|~\d+)?", re.ASCII
 )
-# observablehq.com pages sit behind a browser challenge. The document API is the
-# endpoint Notebook Kit's `notebooks download` reads.
-_DOCUMENT_API = "https://api.observablehq.com/document/"
+# observablehq.com pages sit behind a browser challenge. Notebook Kit's
+# `notebooks download` reads this host's document endpoint.
+DOCUMENT_API_HOST = "api.observablehq.com"
 
 
-def _observablehq_reference(specifier: str) -> str:
+def notebook_reference(specifier: str) -> str:
+    """Return the reference that a notebook import resolves to."""
+
     value = specifier.strip().removeprefix("observable:")
     if "://" in value:
         url = urllib.parse.urlsplit(value)
@@ -28,20 +30,19 @@ def _observablehq_reference(specifier: str) -> str:
             "observablehq.com",
             "old.observablehq.com",
             "new.observablehq.com",
-            "api.observablehq.com",
+            DOCUMENT_API_HOST,
         }:
             raise ValueError(f"Invalid ObservableHQ notebook specifier: {specifier!r}")
         value = (
-            url.path.removeprefix("/document/").removeprefix("/api/import/").lstrip("/")
+            url.path.removeprefix("/document/")
+            .removeprefix("/api/import/")
+            .lstrip("/")
+            .removesuffix(".js")
         )
-    value = value.removeprefix("d/").removesuffix(".js")
-    if not _REFERENCE.fullmatch(value):
-        raise ValueError(f"Invalid ObservableHQ notebook specifier: {specifier!r}")
-    return value
+    return value.removeprefix("d/")
 
 
-def resolve_observablehq_url(specifier: str) -> str:
-    reference = _observablehq_reference(specifier)
+def observablehq_url(reference: str) -> str:
     return "https://observablehq.com/" + (
         reference if reference.startswith("@") else f"d/{reference}"
     )
@@ -50,8 +51,10 @@ def resolve_observablehq_url(specifier: str) -> str:
 def fetch_observablehq_document(
     specifier: str, *, timeout: float | None = 30
 ) -> ObservableDocument:
-    reference = _observablehq_reference(specifier)
-    url = _DOCUMENT_API + reference
+    reference = notebook_reference(specifier)
+    if not _REFERENCE.fullmatch(reference):
+        raise ValueError(f"Invalid ObservableHQ notebook specifier: {specifier!r}")
+    url = f"https://{DOCUMENT_API_HOST}/document/{reference}"
     request = urllib.request.Request(
         url, headers={"Accept": "application/json", "User-Agent": "pyobservablejs"}
     )

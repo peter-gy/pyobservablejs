@@ -1,6 +1,6 @@
 ---
 title: Headless Python
-description: Read notebook values and datasets from Python scripts, with optional Chromium rendering.
+description: Evaluate notebooks in Python scripts, read their values, and render HTML and images.
 ---
 
 # Headless Python
@@ -16,23 +16,47 @@ pip install pyobservablejs polars
 ```python
 import observablejs as obs
 
-with obs.Notebook(
-    obs.js("const sales = [{amount: price * 2}]", key="result"),
-    variables={"price": 7},
-) as notebook:
-    frame = notebook.data["sales"].to_polars()
-    print(frame)
+notebook = obs.Notebook(
+    obs.js(
+        """
+        const sales = [
+          {day: "Mon", amount: 4 * price},
+          {day: "Tue", amount: 7 * price}
+        ];
+        const summary = {total: d3.sum(sales, (d) => d.amount), days: ["Mon", "Tue"]};
+        """,
+        key="sales",
+    ),
+    obs.js(
+        'Plot.plot({marks: [Plot.barY(sales, {x: "day", y: "amount"})]})',
+        key="chart",
+    ),
+    variables={"price": 2},
+)
 
-    notebook.update_variables({"price": 9})
-    print(notebook.data["sales"].to_python())  # [{'amount': 18}]
+notebook.data["sales"].to_polars()
+notebook.data["summary"]["total"].to_python()   # 22
+
+notebook.variables["price"] = 3
+notebook.data["summary"]["total"].to_python()   # 33
 ```
 
-Reads evaluate the producing cell and its dependencies and return the requested
-Python object directly. The notebook owns its lazy execution resources. Use its
-context manager or call `notebook.close()` when finished.
+A read evaluates the cell that defines the value and its dependencies. The engine
+starts with the first read and stays warm for later ones. `notebook.close()` stops
+it, and so does leaving a `with obs.Notebook(...) as notebook:` block.
 
-`notebook.with_variables(price=9)` creates an independent notebook binding.
-The original notebook and its views retain their current variables.
+`notebook.with_variables(price=9)` returns an independent notebook, for comparing
+scenarios without changing the original.
+
+Select columns, rows, and nested values before converting them:
+
+```python
+notebook.data["sales"].select("amount")[:1000].to_polars()
+notebook.data["summary"]["days"][0].to_python()   # "Mon"
+```
+
+[Data and files](../reference/data-access.mdx) covers every selection and
+conversion.
 
 ## Embedded engine
 
@@ -45,8 +69,8 @@ Native wheels carry the engine for Linux x86_64 and aarch64 with glibc 2.28 or
 newer, macOS 12 or newer on Apple silicon and Intel, and Windows x86_64. Other
 platforms, including [Pyodide](https://pyodide.org/) in marimo WebAssembly
 notebooks and JupyterLite, install the pure Python wheel. It displays views and
-reads their data through [`view.data`](#async-and-widget-access). Headless reads
-from the pure wheel raise `ImportError`.
+reads their data through [`view.data`](connect/inspect-notebooks.mdx). Headless
+reads, rendering, and `notebook.graph` raise `ImportError` there.
 
 A timeout terminates the affected execution, including a synchronous JavaScript
 loop. A subsequent unpinned read starts a new execution. Exceptions retain
@@ -65,31 +89,30 @@ with obs.Notebook(
     obs.ojs("viewof threshold = Inputs.range([0, 1])"),
     obs.ojs("answer = threshold * 2"),
     variables={"threshold": 0.5},
-) as notebook:
-    print(notebook.data["answer"].to_python())  # 1
+) as controls:
+    print(controls.data["answer"].to_python())  # 1
 ```
 
 ## Inspect and discover
 
 ```python
-names = notebook.data.names()
-upstream = notebook.graph.upstream("result")
-catalog = notebook.data.discover()
+list(notebook.data)                      # variables that the cells define
+notebook.cells["chart"].upstream()       # cells that a cell depends on
+catalog = notebook.data.discover()       # datasets among the values
 ```
 
-Names and graph inspection compile source without executing cells or fetching
-imports. Discovery evaluates values and returns actionable dataset references,
-diagnostics, and a `pending` flag. See the
-[data namespace reference](../reference/data-access.mdx).
+Listing names and dependencies analyzes the source without evaluating a cell.
+`discover()` evaluates the notebook and returns references to its datasets, beside
+diagnostics for the cells that failed.
 
-## Network and imports
+## Network access
 
 Headless reads can fetch attachments, modules, and public Observable notebook
 imports by default:
 
 ```python
-with obs.Notebook.from_observablehq("@d3/sized-donut-multiples") as notebook:
-    frame = notebook.data["data"].to_polars()
+with obs.Notebook.from_observablehq("@d3/sized-donut-multiples") as donuts:
+    frame = donuts.data["data"].to_polars()
 ```
 
 Use `network=False` for offline execution, or a host list to restrict requests:
@@ -114,29 +137,48 @@ another directory. Classic `require()` loads packages through native ESM
 entries while preserving declared package versions. Use Chromium for libraries
 that require AMD globals or browser-specific behavior.
 
-Supply local notebook dependencies through `resolve_notebook`:
+### Supply imported notebooks
+
+Cells can import definitions from other notebooks. Pass those notebooks as
+`imports` to use local ones, or to run offline:
 
 ```python
-dependency = obs.Notebook(obs.ojs("factor = 3"))
+constants = obs.Notebook(obs.ojs("factor = 3"))
 main = obs.Notebook(
     obs.ojs('import {factor} from "@example/constants"'),
     obs.ojs("answer = factor * 7"),
+    imports={"@example/constants": constants},
 )
-
-def resolve(specifier):
-    if specifier == "@example/constants":
-        return dependency
-    raise KeyError(specifier)
-
-data = main.data.using(resolve_notebook=resolve)
-print(data["answer"].to_python())  # 21
-main.close()
-dependency.close()
+print(main.data["answer"].to_python())  # 21
 ```
 
-The resolver runs on a background thread. Return an open notebook. The caller
-owns those dependency notebooks. The runtime caches source within an execution
-and resolves version pins before calling the resolver.
+Other notebook imports load from `api.observablehq.com`. A host list must include
+that host for them. See [Supply imported
+notebooks](../reference/notebook.mdx#supply-imported-notebooks).
+
+## Render HTML and images
+
+`render_html()` returns what cells display as an HTML string, for reports, emails,
+and static pages:
+
+```python
+page = notebook.render_html()
+chart = notebook.render_html("chart")
+```
+
+The markup is static, so inputs in it have no effect. It carries no stylesheet, so
+the page that includes it controls fonts and colors. Pass
+`engine="chromium"` for cells that measure their layout.
+
+`render_png()` returns an image with the notebook's theme and needs Chromium:
+
+```python
+from pathlib import Path
+
+Path("chart.png").write_bytes(notebook.render_png("chart", scale=2))
+```
+
+Both take cell keys like `notebook.view()` and raise an error when a cell fails.
 
 ## Chromium
 
@@ -149,14 +191,13 @@ pip install 'pyobservablejs[chromium]'
 ```
 
 ```python
-data = notebook.data.using(engine="chromium")
-frame = data["sales"].to_polars()
-png = notebook.render.png("chart", scale=2, timeout=120)
+browser = notebook.data.using(engine="chromium")
+frame = browser["sales"].to_polars()
+png = notebook.render_png("chart", scale=2, timeout=120)
 ```
 
-`scale` defaults to `1.0` and accepts positive finite numbers. A scale of `2`
-doubles the PNG width and height while preserving the notebook's CSS layout.
-Fractional scales such as `1.5` are supported.
+`scale` is the number of image pixels for each CSS pixel. A scale of `2` doubles
+the width and height of the image and keeps the layout.
 
 Playwright downloads its matching Chromium build on first use. Engine
 preparation has a separate three-minute deadline, so the initial download does
@@ -168,21 +209,14 @@ network access.
 Engine selection is explicit. A failing embedded computation is not
 reexecuted in Chromium automatically, which could repeat its side effects.
 
-## Async and widget access
+## Read without blocking
 
-Synchronous reads are the default. Use `notebook.data.aio` or
-`notebook.files.aio` when an async application should yield while waiting:
+An async application can await reads instead:
 
 ```python
 frame = await notebook.data.aio["sales"].to_polars()
+raw = await notebook.files.aio["sales.csv"].read_bytes()
 ```
 
-A displayed widget has its own awaitable namespace:
-
-```python
-frame = await view.data["sales"].to_polars()
-```
-
-Widget construction, display, and widget data access work with every wheel.
-They read the originating view's browser values, including its current
-interactions.
+`view.data` reads the values of a displayed view, including its current inputs.
+See [Inspect notebooks](connect/inspect-notebooks.mdx).

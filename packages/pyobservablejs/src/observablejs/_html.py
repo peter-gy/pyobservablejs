@@ -3,9 +3,10 @@
 from __future__ import annotations
 
 import dataclasses
+import json
 import math
 import re
-from collections.abc import Iterator
+from collections.abc import Iterator, Mapping
 from html.parser import HTMLParser
 from typing import cast
 
@@ -13,6 +14,7 @@ from ._cell_ids import _MAX_SAFE_CELL_ID, _content_cell_id
 from ._cells import Cell
 from ._serialize import (
     CELL_KEY_ATTRIBUTE,
+    ORIGIN_ATTRIBUTE,
     RUNTIME_PROFILE_ATTRIBUTE,
     SCRIPT_TYPES,
     Mode,
@@ -46,10 +48,13 @@ class _NotebookHTMLParser(HTMLParser):
         super().__init__(convert_charrefs=True)
         self.cells: list[Cell] = []
         self.theme: Theme | None = None
-        self.runtime_profile: RuntimeProfile | None = None
+        self.runtime_profile: RuntimeProfile = "notebook-kit"
+        self.resolutions: Mapping[str, str] = {}
+        self.title: str | None = None
         self._inside_notebook = False
         self._script_attrs: dict[str, str | None] | None = None
         self._script_parts: list[str] = []
+        self._title_parts: list[str] | None = None
         self._cell_ids: set[int] = set()
 
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
@@ -61,7 +66,11 @@ class _NotebookHTMLParser(HTMLParser):
                 self.runtime_profile = _runtime_profile(
                     attrs_by_name.get(RUNTIME_PROFILE_ATTRIBUTE)
                 )
+                self.resolutions = _resolutions(attrs_by_name.get(ORIGIN_ATTRIBUTE))
             self._inside_notebook = True
+            return
+        if tag == "title" and self._inside_notebook and self.title is None:
+            self._title_parts = []
             return
         if tag != "script" or not self._inside_notebook:
             return
@@ -71,6 +80,8 @@ class _NotebookHTMLParser(HTMLParser):
     def handle_data(self, data: str) -> None:
         if self._script_attrs is not None:
             self._script_parts.append(data)
+        elif self._title_parts is not None:
+            self._title_parts.append(data)
 
     def handle_entityref(self, name: str) -> None:
         if self._script_attrs is not None:
@@ -84,6 +95,10 @@ class _NotebookHTMLParser(HTMLParser):
         tag = tag.lower()
         if tag == "notebook":
             self._inside_notebook = False
+            return
+        if tag == "title" and self._title_parts is not None:
+            self.title = " ".join("".join(self._title_parts).split())
+            self._title_parts = None
             return
         if tag != "script" or self._script_attrs is None:
             return
@@ -138,14 +153,34 @@ class _NotebookHTMLParser(HTMLParser):
             yield cell
 
 
-def parse_html(source: str) -> tuple[list[Cell], Theme, RuntimeProfile]:
+@dataclasses.dataclass(frozen=True)
+class ParsedNotebook:
+    title: str
+    theme: Theme
+    cells: tuple[Cell, ...]
+    runtime_profile: RuntimeProfile
+    resolutions: Mapping[str, str]
+
+
+def parse_html(source: str) -> ParsedNotebook:
     parser = _NotebookHTMLParser()
     parser.feed(source)
-    return (
-        list(parser.identified_cells()),
-        parser.theme or "air",
-        parser.runtime_profile or "notebook-kit",
+    if parser.theme is None:
+        raise ValueError(
+            "The source has no <notebook> element. Pass Notebook Kit HTML text, "
+            "or read a file with Notebook.from_file()."
+        )
+    return ParsedNotebook(
+        parser.title or "Untitled",
+        parser.theme,
+        tuple(parser.identified_cells()),
+        parser.runtime_profile,
+        parser.resolutions,
     )
+
+
+def _resolutions(origin: str | None) -> Mapping[str, str]:
+    return {} if origin is None else json.loads(origin).get("resolutions", {})
 
 
 def _runtime_profile(value: str | None) -> RuntimeProfile:

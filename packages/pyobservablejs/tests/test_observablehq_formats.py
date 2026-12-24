@@ -30,7 +30,7 @@ def test_native_document_languages_are_independent_of_library(
         }
     }
     notebook = obs.Notebook.from_observablehq_document(document)
-    restored = obs.Notebook.from_html(notebook.to_notebook_html())
+    restored = obs.Notebook.from_html(notebook.to_html())
     try:
         assert [cell.mode for cell in notebook.cells] == ["js", "ojs", "ts"]
         assert [cell.mode for cell in restored.cells] == ["js", "ojs", "ts"]
@@ -41,10 +41,9 @@ def test_native_document_languages_are_independent_of_library(
         assert notebook.runtime_profile == profile
         assert restored.runtime_profile == profile
         assert (
-            notebook.state.attachments["data.csv"]["url"]
-            == "https://example.test/data.csv"
+            notebook.state.files["data.csv"]["url"] == "https://example.test/data.csv"
         )
-        assert notebook.state.attachments["data.csv"]["lastModified"] == 12
+        assert notebook.state.files["data.csv"]["lastModified"] == 12
     finally:
         restored.close()
         notebook.close()

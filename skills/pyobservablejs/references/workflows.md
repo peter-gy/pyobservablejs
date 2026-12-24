@@ -33,12 +33,12 @@ dependency. Its captured `doubled` starts at `1`.
 Use the cell language deliberately. A returned input DOM node alone does not
 establish the intended reactive variable in a program cell.
 
-## Patch values or restore authored computation
+## Change values or restore authored computation
 
 For the starter chart:
 
 ```python
-notebook.update_variables({"minimum": 5})
+notebook.variables["minimum"] = 5
 ```
 
 Checkpoint the existing view using the host-appropriate workflow, then check
@@ -46,23 +46,22 @@ that `rowCount` changed from `2` to `1`. Patches update the live runtime.
 DataFrames are serialized to rows. Keep large stable data in attachments when
 frequent scalar updates would otherwise carry that data repeatedly.
 
-Use `replace_variables(mapping)` for a complete Python-owned environment. It
-rebuilds evaluation and releases omitted names to their authored definitions.
-Use `reset_variables(*names)` to release specific names. For example:
+`notebook.variables` is a mutable mapping. Send values that belong together in one
+`notebook.variables.update(a=1, b=2)`, so no cell runs with a mixture. Assigning a
+mapping to `notebook.variables` replaces every Python value and restarts
+evaluation. Deleting a name returns it to the cell that defines it:
 
 ```python
 model = obs.Notebook(
     obs.ojs("minimum = 0", key="default_minimum"),
     variables={"minimum": 5},
 )
-model.reset_variables("minimum")
+del model.variables["minimum"]
 ```
 
-A subsequently displayed view evaluates authored `minimum` as `0`. Release a
-name when an authored definition or another intended source can supply it.
-Python patches clear the shared browser value for each patched name. Browser
-interaction can then publish new input values. Treat `notebook.state` and
-`view.state` as read-only snapshots and use controller methods for writes.
+A view displayed afterwards evaluates `minimum` as `0`. Setting a Python value
+clears the shared browser value of that name. Browser interaction can then publish
+new values. `notebook.state` and `view.state` are read-only snapshots.
 
 ## Compose and style
 
@@ -155,22 +154,33 @@ value for Python from a separate cell, since component state stays in the browse
 ## Import Notebook Kit HTML
 
 ```python
-from pathlib import Path
-
-path = Path("notebooks/report.html")
-imported = obs.Notebook.from_html(
-    path.read_text(encoding="utf-8"),
-    base_path=path.parent,
-    embed_file_attachments=True,
-    rewrite_imports=True,
-)
-imported_view = imported.view()
+imported = obs.Notebook.from_file("notebooks/report.html")
 ```
 
-The options capture local literal file references, `file:` databases of SQL cells,
-and quoted relative JavaScript modules using `base_path`. Remote dependencies can still require the network.
-The imported source retains its theme and runtime profile. Treat imported HTML
-and its dependencies as executable code with the host page's privileges.
+This embeds the local files that the document names in literal `FileAttachment`
+calls and `file:` databases, and its relative JavaScript modules. For HTML text,
+use `obs.Notebook.from_html(source, base_path=directory)`, or omit `base_path` to
+leave the references alone. Remote dependencies can still require the network.
+The notebook keeps the title, theme, and runtime profile of the document. Treat
+imported HTML and its dependencies as executable code with the host page's
+privileges.
+
+## Supply notebooks that cells import
+
+```python
+rates = obs.Notebook(obs.js("const vat = 0.2;", key="vat"))
+prices = obs.Notebook(
+    obs.js(
+        'import {vat} from "observable:@shop/rates";\nconst gross = 100 * (1 + vat);',
+        key="gross",
+    ),
+    imports={"@shop/rates": rates},
+)
+```
+
+Views, headless reads, and rendering use the supplied notebook. Other specifiers
+load from ObservableHQ. Python variables of the supplied notebook are not
+transferred, so define shared values in its cells.
 
 ## Reuse an ObservableHQ notebook or saved document
 
@@ -198,16 +208,15 @@ Keep corpus samples and diagnostics in the user's designated artifact location.
 ## Export and finish
 
 ```python
-source = notebook.to_notebook_html()
+source = notebook.to_html()  # definition, for from_html()
+page = notebook.render_html("chart")  # evaluated markup
+image = notebook.render_png("chart", scale=2)  # needs pyobservablejs[chromium]
 view.close()
 notebook.close()
 ```
 
-The HTML contains the definition. Retain Python inputs and attachment bytes
-separately when the exported artifact must reproduce the live chart. Static
-images require browser rendering and capture.
+`to_html()` contains the definition. Keep Python inputs and attachment bytes
+separately when the file must reproduce the live chart. `render_html()` returns
+static markup without the notebook's stylesheet.
 
-`view_from_code` and the other `view_from_*` factories create views that own a
-temporary controller. Closing one closes that owned session. Prefer an explicit
-`Notebook` when several views or later controller updates are part of the task.
 Cancel unfinished browser requests before closing their view.

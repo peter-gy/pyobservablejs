@@ -65,10 +65,16 @@ export function extendRuntimeFileAttachments(runtime: NotebookRuntime, registry:
 	};
 }
 
-export function createFileAttachment(baseUrl: string, registry: AttachmentRegistry): FileAttachmentFactory {
+export function createFileAttachment(
+	baseUrl: string,
+	registry: AttachmentRegistry,
+	headless = false,
+): FileAttachmentFactory {
 	const attachment = (name: string, base?: string) => {
 		const key = String(name);
 		const registered = base === undefined ? registeredFile(key, registry) : undefined;
+		if (headless && !registered && base === undefined && !URL.canParse(key))
+			throw new Error(`No file is registered as ${JSON.stringify(key)}. Only a displayed page can load it by path`);
 		return withDatabases(registered ?? FileAttachment(key, base ?? (baseUrl || document.baseURI)), registry);
 	};
 	return Object.assign(attachment, { prototype: FileAttachment.prototype });
@@ -79,7 +85,7 @@ function withDatabases(file: NotebookFile, registry: AttachmentRegistry): Notebo
 		get(target, property) {
 			if (property === "sqlite") return () => SQLiteDatabaseClient.open(target);
 			if (property === "duckdb") {
-				return async () => createDuckDBClient(await library.DuckDBClient(), registry).open(target, undefined);
+				return async () => (await loadDuckDBClient(registry)).open(target, undefined);
 			}
 			return isKeyOf(target, property) ? target[property] : undefined;
 		},
@@ -89,6 +95,13 @@ function withDatabases(file: NotebookFile, registry: AttachmentRegistry): Notebo
 function registeredFile(name: string, { files }: AttachmentRegistry): NotebookFile | undefined {
 	const decoded = safeDecodeURI(name);
 	return files.get(attachmentName(name)) ?? (decoded === null ? undefined : files.get(attachmentName(decoded)));
+}
+
+export async function loadDuckDBClient(registry: AttachmentRegistry) {
+	if (!("Worker" in globalThis)) {
+		throw new Error("DuckDB runs in a Web Worker. Evaluate this notebook in a browser or headless Chromium.");
+	}
+	return createDuckDBClient(await library.DuckDBClient(), registry);
 }
 
 /**
