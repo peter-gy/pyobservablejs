@@ -1,25 +1,19 @@
 ---
-title: Coordinate Python and browser inputs
-description: Drive one chart from a marimo control and an Observable input, and read state back.
+title: Combine Python and browser controls
+description: Drive one chart from a marimo slider and an Observable slider, and read the result back.
 ---
 
-# Coordinate Python and browser inputs
+# Combine Python and browser controls
 
-Interactive documents often need both kinds of control: host inputs that
-live in Python, and Observable inputs that live in the browser. This example
-drives one chart from each side and reads the browser-owned value back into
-Python.
-
-The marimo slider sets the _floor_ through a Python variable. The Observable
-input sets the _gain_ entirely in the browser. The readout at the bottom is
-a Python cell.
+This chart has two controls. A marimo slider sets the floor from Python, and an
+Observable slider sets the gain in the browser. Python reads both.
 
 ```marimo-config
 requires-python = ">=3.11"
 dependencies = ["pyobservablejs"]
 ```
 
-```python
+```python live
 import marimo as mo
 import observablejs as obs
 
@@ -32,20 +26,7 @@ floor_slider = mo.ui.slider(
 )
 ```
 
-```python marimo echo=false server-output=false
-import marimo as mo
-import observablejs as obs
-
-floor_slider = mo.ui.slider(
-    start=0,
-    stop=40,
-    step=5,
-    value=10,
-    label="Floor from Python",
-)
-```
-
-```python
+```python live
 letters = [
     {"letter": "A", "frequency": 8.2},
     {"letter": "B", "frequency": 1.5},
@@ -70,11 +51,7 @@ notebook = obs.Notebook(
           x: "letter",
           y: (d) => Math.max(d.frequency * gain, floor),
           fill: "letter",
-          tip: {
-            // This example references a theme variable used by mdx-marimo.
-            // Replace it with a CSS color or remove `fill` in another host.
-            fill: "var(--marimo-island-background)"
-          }
+          tip: true
         }).plot({
           height: 260,
           y: {grid: true, label: "Scaled frequency"},
@@ -86,98 +63,34 @@ notebook = obs.Notebook(
     variables={"letters": letters, "floor": 10},
 )
 
-full_view = notebook.view()
+view = notebook.view()
 ```
 
-```python marimo echo=false server-output=false
-letters = [
-    {"letter": "A", "frequency": 8.2},
-    {"letter": "B", "frequency": 1.5},
-    {"letter": "C", "frequency": 2.8},
-    {"letter": "D", "frequency": 4.3},
-    {"letter": "E", "frequency": 12.7},
-]
-
-notebook = obs.Notebook(
-    obs.js(
-        """
-        const gain = view(Inputs.range(
-          [1, 8],
-          {label: "Gain in the browser", step: 1, value: 3}
-        ));
-        """,
-        key="gain_control",
-    ),
-    obs.js(
-        """
-        Plot.barY(letters, {
-          x: "letter",
-          y: (d) => Math.max(d.frequency * gain, floor),
-          fill: "letter",
-          tip: {
-            // This example references a theme variable used by mdx-marimo.
-            // Replace it with a CSS color or remove `fill` in another host.
-            fill: "var(--marimo-island-background)"
-          }
-        }).plot({
-          height: 260,
-          y: {grid: true, label: "Scaled frequency"},
-          color: {legend: false}
-        })
-        """,
-        key="chart",
-    ),
-    variables={"letters": letters, "floor": 10},
-)
-
-full_view = notebook.view()
-```
-
-```python
+```python live
 notebook.variables["floor"] = floor_slider.value
-mo.vstack([floor_slider, full_view])
+mo.vstack([floor_slider, view])
 ```
 
-```python marimo echo=false server-output=false
-notebook.variables["floor"] = floor_slider.value
-mo.vstack([floor_slider, full_view])
-```
-
-```python
-full_view.value  # subscribe this cell to view synchronization
-gain = full_view.state.values.get("gain", "waiting for the view")
+```python live
+gain = view.state.values.get("gain", "waiting for the view")
 mo.md(
     f"Python reads `gain = {gain}` "
     f"while Python sets `floor = {notebook.variables['floor']}`."
 )
 ```
 
-```python marimo echo=false server-output=false
-full_view.value  # subscribe this cell to view synchronization
-gain = full_view.state.values.get("gain", "waiting for the view")
-mo.md(
-    f"Python reads `gain = {gain}` "
-    f"while Python sets `floor = {notebook.variables['floor']}`."
-)
-```
+## How it works
 
-## Where each value comes from
+| Value     | Set by  | How it gets there                                                     |
+| --------- | ------- | --------------------------------------------------------------------- |
+| `letters` | Python  | `variables=` when the notebook is created                             |
+| `floor`   | Python  | `notebook.variables["floor"] = ...` each time the marimo slider moves |
+| `gain`    | Browser | `view(Inputs.range(...))`, read back from `view.state.values`         |
 
-| Value     | Set by  | Path                                                             |
-| --------- | ------- | ---------------------------------------------------------------- |
-| `letters` | Python  | `variables=` when the notebook is created                        |
-| `floor`   | Python  | `notebook.variables["floor"]` after each marimo slider change    |
-| `gain`    | Browser | `view(Inputs.range(...))`, then `full_view.state.values["gain"]` |
+The last cell is separate from the one that creates the view. marimo runs it again
+whenever the view changes.
 
-Two rules keep this pattern predictable:
+## Make it yours
 
-- **Choose where each name is set.** Python sets `floor`. The browser sets
-  `gain`. See [Share inputs across Python and
-  Observable](../guide/connect/shared-inputs.mdx) when
-  both sides need to change one name.
-- **Subscribe the reading cell.** The readout references `full_view.value`, so
-  marimo reruns it whenever the view synchronizes. Keep that reference in
-  the reading cell to receive every synchronized update.
-
-See [Send Python values](../guide/connect/python-values.mdx) and [Read browser
-results](../guide/connect/browser-results.mdx) for each direction in isolation.
+To let both sides set the _same_ value, see [Share an
+input](../guide/connect/shared-inputs.mdx).

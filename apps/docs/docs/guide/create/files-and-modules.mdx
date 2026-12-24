@@ -1,158 +1,84 @@
 ---
-title: Add files and local modules
-description: Register FileAttachment files and embed local JavaScript modules.
+title: Use files and modules
+description: Give cells CSV, JSON, and other files, and open a notebook together with its local files.
 ---
 
-# Add files and local modules
+# Use files and modules
 
-`files` registers named inputs for Observable's `FileAttachment` builtin.
-Local files are read during `Notebook` construction and sent to the browser
-as data URLs, so the widget carries its data wherever it renders.
+Pass `files` to let cells open data with Observable's `FileAttachment`:
 
 ```marimo-config
 requires-python = ">=3.11"
 dependencies = ["pyobservablejs"]
 ```
 
-```python
+```python live
 from pathlib import Path
 import tempfile
 
 import observablejs as obs
 
-data_dir = Path(tempfile.mkdtemp(prefix="observable-files-"))
+data_dir = Path(tempfile.mkdtemp())
 (data_dir / "counts.csv").write_text(
-    "species,count\nAdelie,152\nChinstrap,68\nGentoo,124\n",
-    encoding="utf-8",
+    "species,count\nAdelie,152\nChinstrap,68\nGentoo,124\n"
 )
 
 notebook = obs.Notebook(
     obs.js(
-        'const speciesCounts = FileAttachment("counts.csv").csv({typed: true});',
-        key="species_counts",
+        'const counts = FileAttachment("counts.csv").csv({typed: true});',
+        key="counts",
         display=False,
     ),
     obs.js(
         """
-        Plot.barY(speciesCounts, {
-          x: "species",
-          y: "count",
-          fill: "species",
-          tip: {
-            // This example references a theme variable used by mdx-marimo.
-            // Replace it with a CSS color or remove `fill` in another host.
-            fill: "var(--marimo-island-background)"
-          }
-        }).plot({
-          height: 260,
-          color: {legend: true},
-          y: {grid: true, label: "Penguins"}
-        })
+        Plot.barY(counts, {x: "species", y: "count", fill: "species", tip: true})
+          .plot({height: 260, color: {legend: true}, y: {grid: true}})
         """,
         key="chart",
     ),
-    files={"counts.csv": "counts.csv"},
-    base_path=data_dir,
+    files={"counts.csv": data_dir / "counts.csv"},
 )
 
 notebook
 ```
 
-```python marimo echo=false server-output=false
-from pathlib import Path
-import tempfile
+The key in `files` is the name that `FileAttachment` opens. `typed: true` turns
+numbers and dates in the CSV into real numbers and dates.
 
-import observablejs as obs
+## Load large files by URL
 
-data_dir = Path(tempfile.mkdtemp(prefix="observable-files-"))
-(data_dir / "counts.csv").write_text(
-    "species,count\nAdelie,152\nChinstrap,68\nGentoo,124\n",
-    encoding="utf-8",
-)
-
-notebook = obs.Notebook(
-    obs.js(
-        'const speciesCounts = FileAttachment("counts.csv").csv({typed: true});',
-        key="species_counts",
-        display=False,
-    ),
-    obs.js(
-        """
-        Plot.barY(speciesCounts, {
-          x: "species",
-          y: "count",
-          fill: "species",
-          tip: {
-            // This example references a theme variable used by mdx-marimo.
-            // Replace it with a CSS color or remove `fill` in another host.
-            fill: "var(--marimo-island-background)"
-          }
-        }).plot({
-          height: 260,
-          color: {legend: true},
-          y: {grid: true, label: "Penguins"}
-        })
-        """,
-        key="chart",
-    ),
-    files={"counts.csv": "counts.csv"},
-    base_path=data_dir,
-)
-
-notebook
-```
-
-The mapping key is the name used by `FileAttachment`. `typed: true` asks the
-CSV reader to convert values such as numbers and dates. The counts come from
-the [Palmer Penguins
-dataset](https://allisonhorst.github.io/palmerpenguins/).
-
-## Accepted `files` values
-
-Each value can be a local path, a URL, or a prepared attachment record.
+Python reads a local file once and sends it along with the notebook. For large
+data, pass a URL so the browser downloads it directly:
 
 ```python
-notebook = obs.Notebook(
-    obs.ojs('countries = FileAttachment("countries.json").json()'),
-    files={
-        "countries.json": {
-            "url": "https://esm.sh/world-atlas@2/countries-110m.json",
-            "mimeType": "application/json",
-        }
-    },
-)
+files = {"countries.json": "https://esm.sh/world-atlas@2/countries-110m.json"}
 ```
 
-Relative local paths resolve against `base_path`, which defaults to the
-current working directory. See [File
-attachments](../../reference/file-attachments.mdx) for path resolution, record
-shapes, and browser access methods.
+## Open a notebook with its files
 
-## Load an HTML notebook with its files
-
-`Notebook.from_file` loads a Notebook Kit HTML file and embeds the local files
-that it refers to:
+`Notebook.from_file` opens a Notebook Kit HTML file and brings the local files and
+JavaScript modules it uses:
 
 ```python
 notebook = obs.Notebook.from_file("notebooks/report.html")
+list(notebook.files)
 ```
 
-It registers files named by literal `FileAttachment("...")` calls and by the
-`database="file:..."` attribute of SQL cells. It also embeds JavaScript modules
-with quoted relative specifiers, in static imports, `export ... from`
-declarations, and `import(...)` calls, and follows their own local imports.
-Computed specifiers and paths without a file stay unchanged and load through the
-browser.
+It finds names written out in the source, such as `FileAttachment("sales.csv")` or
+`import {format} from "./format.js"`. Add names that the source computes at run time
+through `files`.
 
-For HTML text from another source, name the directory that resolves its paths:
+If you have the HTML as text, say where its files are:
 
 ```python
 notebook = obs.Notebook.from_html(source, base_path="notebooks")
 ```
 
-Without `base_path`, `from_html` leaves the references alone. Use that when the
-page already serves the files. An entry of `files` replaces a discovered file
-with the same name.
+## Read the files in Python
 
-Embedded files travel to the browser as data URLs and add to the size of the
-widget state. Register large data by URL, so the browser loads it directly.
+```python
+notebook.files["counts.csv"].to_polars()
+```
+
+See [File attachments](../../reference/file-attachments.mdx) for paths, metadata,
+and every `FileAttachment` method.

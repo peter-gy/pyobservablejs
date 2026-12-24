@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
+import remarkLiveCode, { RUN_META } from "./live-code.mjs";
 import { cleanLlmsFullText, validateLlmsLinks } from "./llms.mjs";
 
 void test("validates production-base links against Docusaurus routes", () => {
@@ -19,22 +20,16 @@ void test("validates production-base links against Docusaurus routes", () => {
 	);
 });
 
-void test("removes an execution fence that repeats a visible Python example", () => {
+void test("keeps live examples as plain Python and drops site markup", () => {
 	const source = [
 		"```marimo-config",
 		'requires-python = ">=3.11"',
 		'dependencies = ["pyobservablejs"]',
 		"```",
 		"",
-		"```python",
+		"```python live",
 		"value = 42",
 		"```",
-		"",
-		"```python marimo echo=false server-output=false",
-		"value = 42",
-		"```",
-		"",
-		"Result.",
 		"",
 		"Continue with [the guide](guide/next.mdx), [details](guide/next.mdx#details), or [the source](https://example.test/source).",
 	].join("\n");
@@ -46,23 +41,24 @@ void test("removes an execution fence that repeats a visible Python example", ()
 			"value = 42",
 			"```",
 			"",
-			"Result.",
-			"",
 			"Continue with the guide, details, or [the source](https://example.test/source).",
 		].join("\n"),
 	);
 });
 
-void test("rejects a unique marimo execution fence", () => {
-	const source = [
-		"```python",
-		"value = 42",
-		"```",
-		"",
-		"```python marimo echo=false server-output=false",
-		"value = 43",
-		"```",
-	].join("\n");
+void test("shows a live example and runs the same code", () => {
+	const code = { type: "code", lang: "python", meta: "live", value: "value = 42" };
+	const plain = { type: "code", lang: "python", meta: null, value: "value = 43" };
+	const tree = { type: "root", children: [code, plain] };
 
-	assert.throws(() => cleanLlmsFullText(source), /marimo execution cell with no matching visible Python example/);
+	remarkLiveCode()(tree);
+
+	assert.deepEqual(
+		tree.children.map(({ meta, value }) => [meta, value]),
+		[
+			[null, "value = 42"],
+			[RUN_META, "value = 42"],
+			[null, "value = 43"],
+		],
+	);
 });

@@ -12,7 +12,7 @@ import observablejs as obs
 
 The top-level package exports the runtime objects and cell helpers:
 
-| Export                                                                       | Contract                                                       |
+| Export                                                                       | Description                                                    |
 | ---------------------------------------------------------------------------- | -------------------------------------------------------------- |
 | [`Notebook`](notebook.mdx)                                                   | Builds, loads, displays, and evaluates a notebook              |
 | [`NotebookView`](notebook-view-and-cell.mdx#notebookview)                    | Displays a notebook or some of its cells in one browser output |
@@ -23,9 +23,12 @@ The top-level package exports the runtime objects and cell helpers:
 | [`types`](types.mdx)                                                         | Annotations and records                                        |
 | [`errors`](errors.mdx)                                                       | Exceptions and diagnostics                                     |
 
-Use [Source constructors](source-constructors.mdx) for imported notebooks,
-[File attachments](file-attachments.mdx) for `files`, and [Variables and
-serialization](variables-and-serialization.mdx) for value conversion.
-Use [Data and files](data-access.mdx) to read computed values and attachments,
-and [View state and graph](values-and-graph.mdx) for browser results and
-dependencies.
+Looking for a behavior rather than a name?
+
+| Topic                                                 | Page                                                           |
+| ----------------------------------------------------- | -------------------------------------------------------------- |
+| Opening HTML files and ObservableHQ notebooks         | [Source constructors](source-constructors.mdx)                 |
+| What `files` accepts                                  | [File attachments](file-attachments.mdx)                       |
+| How Python values become JavaScript values, and back  | [Variables and serialization](variables-and-serialization.mdx) |
+| Reading values, tables, and files                     | [Data and files](data-access.mdx)                              |
+| Results of a displayed view, and the dependency graph | [View state and graph](values-and-graph.mdx)                   |

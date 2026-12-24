@@ -32,7 +32,7 @@ notebook.cells["total"].data.to_python()       # 42
 
 These members come from the definition:
 
-| Member               | Contract                                                          |
+| Member               | Description                                                       |
 | -------------------- | ----------------------------------------------------------------- |
 | `key`                | Public identity, or `None` for an anonymous cell                  |
 | `index`              | Zero-based position                                               |
@@ -45,7 +45,7 @@ These members come from the definition:
 These members come from static analysis. It parses the source and evaluates
 nothing:
 
-| Member                        | Contract                                                                  |
+| Member                        | Description                                                               |
 | ----------------------------- | ------------------------------------------------------------------------- |
 | `defines`, `references`       | Variables that the cell defines and reads                                 |
 | `upstream(transitive=True)`   | Cells that it depends on                                                  |
@@ -72,7 +72,7 @@ view = notebook.view("summary")
 view
 ```
 
-| Member               | Contract                                                                                                           |
+| Member               | Description                                                                                                        |
 | -------------------- | ------------------------------------------------------------------------------------------------------------------ |
 | `notebook`           | Notebook that the view displays                                                                                    |
 | `cells`              | Displayed cells in notebook order                                                                                  |

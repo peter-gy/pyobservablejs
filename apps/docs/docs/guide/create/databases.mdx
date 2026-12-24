@@ -1,12 +1,12 @@
 ---
-title: Query databases
-description: Query attachments, SQLite files, and DuckDB files with obs.sql.
+title: Query data with SQL
+description: Query CSV and Parquet files, SQLite, and DuckDB databases with SQL cells.
 ---
 
-# Query databases
+# Query data with SQL
 
-`obs.sql` creates a SQL cell. The cell displays its result as a table, and
-`output` names that result for other cells.
+`obs.sql` runs a query and shows the result as a table. Name the result with
+`output` to use it in other cells:
 
 ```python
 import sqlite3
@@ -32,50 +32,61 @@ notebook = obs.Notebook(
     files={"tracks.db": "tracks.db"},
     variables={"minimum": 120},
 )
-notebook.view()
+notebook
 ```
 
-The table shows `Main theme`, and `total` is `312`. `${minimum}` becomes a query
-parameter, so `notebook.variables["minimum"] = 0` runs the query again
-and `total` becomes `407`.
+The table shows `Main theme`. After `notebook.variables["minimum"] = 0`, the query
+runs again and shows both tracks. Values in `${...}` are sent as query parameters, so
+they can't change the SQL itself.
 
-## Choose a database
+## Choose what to query
 
-| `database`       | Source of the query                                                           |
-| ---------------- | ----------------------------------------------------------------------------- |
-| `"var:db"`       | [DuckDB](https://duckdb.org/) over the notebook's attachments. The default.   |
-| `"file:<name>"`  | The SQLite or DuckDB database registered as the attachment `<name>`.          |
-| `"var:<name>"`   | A database client defined by the JavaScript variable `<name>`.                |
-| Any other string | Results that Notebook Kit cached for the host page under `.observable/cache`. |
+| To query                            | Pass                                                      |
+| ----------------------------------- | --------------------------------------------------------- |
+| CSV, Parquet, or JSON from `files`  | Nothing. [DuckDB](https://duckdb.org/) reads them by name |
+| A SQLite or DuckDB file             | `database="file:<name>"`                                  |
+| A database client from another cell | `database="var:<name>"`                                   |
 
-Database clients load from [esm.sh](https://esm.sh/), a package delivery network,
-when a cell first uses them.
-
-SQLite cells run in every view and in the embedded [headless
-engine](../server.mdx). DuckDB runs in a
-[web worker](https://developer.mozilla.org/en-US/docs/Web/API/Web_Workers_API),
-so headless reads of DuckDB cells need `engine="chromium"`. Given a `sales.csv`
-file with `month` and `amount` columns:
+With a `sales.csv` file:
 
 ```python
-with obs.Notebook(
+notebook = obs.Notebook(
     obs.sql("SELECT sum(amount) AS total FROM 'sales.csv'", output="totals"),
     files={"sales.csv": "sales.csv"},
-) as notebook:
-    frame = notebook.data.using(engine="chromium")["totals"].to_polars()
+)
 ```
 
-## Database files
+## Query in a script
 
-Notebook Kit recognizes a SQLite attachment by its MIME type. Python assigns
-`application/vnd.sqlite3` to names that end in `.db`, `.sqlite`, or `.sqlite3`.
-For another name, pass a [file record](../../reference/file-attachments.mdx#accepted-files-values)
-with that `mimeType`. SQLite integers become JavaScript numbers, which are exact
-up to 2<sup>53</sup>.
+SQLite works in [headless reads](../server.mdx) as is. DuckDB needs Chromium:
 
-Notebook Kit recognizes a DuckDB attachment by the `.duckdb` suffix. It loads
-DuckDB-Wasm 1.32, which cannot read the storage format that newer DuckDB
-releases write by default. Set the storage version when you create the file:
+```python
+notebook.data.using(engine="chromium")["totals"].to_polars()
+```
+
+## Chart a query
+
+`vg` is [Mosaic vgplot](https://idl.uw.edu/mosaic/vgplot/), which draws interactive
+charts straight from a database. It uses the same DuckDB as your SQL cells:
+
+```python
+obs.js(
+    """
+    await db.sql`CREATE TABLE IF NOT EXISTS sales AS FROM 'sales.csv'`;
+    display(vg.plot(vg.dot(vg.from("sales"), {x: "month", y: "amount"})));
+    """
+)
+```
+
+## Fix a database that won't open
+
+**SQLite.** Name the file `.db`, `.sqlite`, or `.sqlite3`. For another name, pass a
+[file record](../../reference/file-attachments.mdx#accepted-files-values) with
+`"mimeType": "application/vnd.sqlite3"`.
+
+**DuckDB.** Name the file `.duckdb`. The browser runs DuckDB 1.32, which can't read the
+format that newer versions write by default. Choose an older format when you create
+the file:
 
 ```python
 import duckdb
@@ -84,26 +95,3 @@ with duckdb.connect() as connection:
     connection.execute("ATTACH 'sales.duckdb' (STORAGE_VERSION 'v1.2.0')")
     connection.execute("CREATE TABLE sales.orders AS SELECT 42 AS amount")
 ```
-
-`Notebook.from_file` embeds the local files that SQL cells name with `file:`.
-
-## Plot from DuckDB
-
-`vg` is [Mosaic vgplot](https://idl.uw.edu/mosaic/vgplot/), a grammar for
-interactive charts that query a database. It reads the notebook's `db`. With the same `sales.csv` file, this
-notebook draws one dot per month:
-
-```python
-notebook = obs.Notebook(
-    obs.js(
-        """
-        await db.sql`CREATE TABLE IF NOT EXISTS sales AS FROM 'sales.csv'`;
-        display(vg.plot(vg.dot(vg.from("sales"), {x: "month", y: "amount"})));
-        """,
-        key="chart",
-    ),
-    files={"sales.csv": "sales.csv"},
-)
-```
-
-Each imported notebook has its own `db` and `vg` over its own attachments.

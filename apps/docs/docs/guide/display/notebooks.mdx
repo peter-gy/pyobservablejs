@@ -1,137 +1,84 @@
 ---
 title: Display a notebook
-description: Mount NotebookView in anywidget hosts and manage each browser runtime.
+description: Show a notebook, place parts of it in a layout, and close it.
 ---
 
 # Display a notebook
 
-`notebook.view()` returns a renderable view backed by a `NotebookView`. Browser
-evaluation starts when an anywidget host mounts it.
+End a cell with the notebook to show all of it:
+
+```python
+notebook
+```
+
+Create a view when you want to keep hold of what's on screen, to read its results
+or place it in a layout:
+
+```python
+view = notebook.view()
+view
+```
+
+This works in marimo, JupyterLab, Jupyter Notebook, VS Code, and Colab.
+
+## Put parts in different places
+
+Create one view for each place. They stay in sync, because they share the notebook's
+values and inputs:
 
 ```marimo-config
 requires-python = ">=3.11"
 dependencies = ["pyobservablejs"]
 ```
 
-```python
+```python live
 import marimo as mo
 import observablejs as obs
 
 notebook = obs.Notebook(
+    obs.ojs(
+        'viewof bins = Inputs.range([5, 40], {label: "Bins", step: 5, value: 20})',
+        key="control",
+    ),
     obs.js(
         """
-        const threshold = view(Inputs.range(
-          [0, 1],
-          {label: "Threshold", step: 0.05, value: 0.5}
-        ));
+        Plot.rectY(penguins, Plot.binX({y: "count"}, {x: "body_mass_g", thresholds: bins}))
+          .plot({height: 220, x: {label: "Body mass (g)"}, y: {grid: true}})
         """,
-        key="threshold",
-    ),
-    obs.js(
-        'html`<p>Threshold: <strong>${threshold}</strong></p>`',
-        key="readout",
+        key="chart",
     ),
 )
 
-view = notebook.view()
-view
+mo.hstack([notebook.view("control"), notebook.view("chart")], widths=[1, 2])
 ```
 
-```python marimo echo=false server-output=false
-import marimo as mo
-import observablejs as obs
+:::tip[One view, one place]
 
-notebook = obs.Notebook(
-    obs.js(
-        """
-        const threshold = view(Inputs.range(
-          [0, 1],
-          {label: "Threshold", step: 0.05, value: 0.5}
-        ));
-        """,
-        key="threshold",
-    ),
-    obs.js(
-        'html`<p>Threshold: <strong>${threshold}</strong></p>`',
-        key="readout",
-    ),
-)
+If the same `view` object appears twice, one copy stops updating. Call
+`notebook.view()` again for the second place.
 
-view = notebook.view()
-view
-```
+:::
 
-## Display in marimo and Jupyter
+## Change what's on screen
 
-In marimo, use the returned view as a cell output or layout child. In
-JupyterLab, Jupyter Notebook, VS Code notebooks, and Google Colab, leave the
-view as the final cell expression or pass it to `IPython.display.display`.
-
-Colab requires the third-party widget support described by
-[anywidget](https://anywidget.dev/en/notebooks/colab/).
-
-## One view per placement
-
-One `NotebookView` can appear in one live location at a time. Create a separate
-view for each location.
+Assign a variable or a theme, and every open view updates:
 
 ```python
-chart_a = notebook.view("readout")
-chart_b = notebook.view("readout")
-
-mo.hstack([chart_a, chart_b])
+notebook.variables["bins"] = 10
+notebook.theme = "midnight"
 ```
 
-The views receive the same notebook values and supported browser inputs. Each
-keeps its own rendered output, progress, results, errors, and graph.
+To change the cells themselves, create a new notebook.
 
-## Skip Python state capture
-
-Use `capture_state=False` for a screenshot, preview, or embed when Python never
-reads `view.state`.
+## Close it
 
 ```python
-preview = notebook.view(
-    capture_state=False,
-)
-preview
+view.close()      # this view
+notebook.close()  # every view, and the engine behind notebook.data
 ```
 
-The view still evaluates, renders, responds to input, and receives Python
-variable updates. Supported input controls continue to synchronize with other
-views from the same notebook. `preview.state` stays at its initial value.
-
-With capture disabled, result serialization and transport are skipped. The
-avoided work grows with cell result size and update frequency, so small static
-views usually see little difference. Keep the default `True` when Python reads
-or observes `view.state`.
-
-## Evaluation lifecycle
-
-Before display, both revision fields are `None`. Display starts revision `0`
-and sets `pending=True`. A revision finishes after every selected cell either
-succeeds or fails.
-
-`view.state.settled` is true once that has happened for the latest inputs.
-
-Python variable updates and browser inputs start a new revision when selected
-cells need to run again. Assigning a new theme restarts each open view. Create a
-new view for a different selection. Create a new notebook for a different cell
-definition or set of files.
-
-## Close views
-
-```python
-view.close()
-notebook.close()
-```
-
-`view.close()` stops one browser run and ignores any late results.
-`notebook.close()` closes every view created from that notebook. Repeated calls
-do nothing.
-
-Cells that own browser resources should release them through Observable's
-`invalidation` promise:
+If a cell starts something that should stop with the view, such as a request or a
+timer, stop it when `invalidation` resolves:
 
 ```python
 obs.js(
@@ -145,4 +92,14 @@ obs.js(
 )
 ```
 
-Continue with [Select cells](cells.mdx) or [Compose views](compose-views.mdx).
+## Skip what Python doesn't read
+
+A view sends its results to Python so you can read `view.state`. If you only need the
+picture, turn that off:
+
+```python
+notebook.view(capture_state=False)
+```
+
+The view stays interactive. This helps most when cells produce large results that
+change often.

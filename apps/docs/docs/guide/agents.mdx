@@ -1,71 +1,39 @@
 ---
-title: Use pyobservablejs with agents
-description: Find installed instructions, inspect the public API, and work with a live notebook.
+title: Work with AI agents
+description: Give a coding agent instructions that match your installed version.
 ---
 
-# Use pyobservablejs with agents
+# Work with AI agents
 
-The installed package includes an [Agent Skill](https://agentskills.io/what-are-skills),
-a set of instructions and recipes for constructing notebooks, selecting views,
-synchronizing values, and reading browser results. Read it in the same Python
-environment as your notebook so the instructions match the installed API.
+`pyobservablejs` ships with instructions for coding agents, so an agent learns the API
+of the version you have installed. Tell it to run this first:
+
+```sh
+python -c "import observablejs.agent as a; print(a.agent_skill().body)"
+```
+
+The instructions follow the [Agent Skills](https://agentskills.io/what-are-skills)
+format and include tested recipes:
 
 ```python
 import observablejs.agent as agent
 
 skill = agent.agent_skill()
-print(skill.body)
 print(skill.file("references/workflows.md").read_text())
 ```
 
-## Find instructions from a terminal
-
-[`agent-plugins`](https://peter-gy.github.io/agent-plugins/) locates agent resources
-installed with Python packages. It is included with `pyobservablejs`:
+Agents that look for installed skills by themselves can use
+[`agent-plugins`](https://peter-gy.github.io/agent-plugins/), which comes with the
+package:
 
 ```sh
 agent-plugins locate pyobservablejs
-agent-plugins list --json
 ```
 
-`locate` prints the installed plugin directory. `list --json` reports the plugins
-and skill instruction files in the current environment. In a uv project, run
-these commands with `uv run` to use that project's environment.
+## In a live marimo notebook
 
-## Inspect the installed API
-
-```python
-import observablejs as obs
-import observablejs.agent as agent
-
-help(agent)
-help(obs.Notebook)
-help(obs.Notebook.view)
-```
-
-`help(agent)` includes a working notebook example and installed resource paths.
-Use `agent.agent_plugin().tree()` to inspect the packaged files.
-
-| API                                     | Result                                            |
-| --------------------------------------- | ------------------------------------------------- |
-| `agent.agent_plugin()`                  | The installed `agent_plugins.Plugin`.             |
-| `agent.agent_skill()`                   | The `agent_plugins.Skill` named `pyobservablejs`. |
-| `skill.body`                            | Instructions as Markdown.                         |
-| `skill.file("references/workflows.md")` | A checked path to the packaged workflow recipes.  |
-
-Resource lookup raises `agent_plugins.AgentPluginError` when installed plugin
-metadata or a requested resource is unavailable. Reinstall `pyobservablejs` in
-the active environment if the packaged files are missing.
-
-## Work in a live marimo notebook
-
-[marimo](https://docs.marimo.io/) is a reactive Python notebook host.
-[marimo pair](https://marimo.io/pair) connects an agent to its live kernel, where
-it can inspect variables, edit cells, and run the notebook. Use its connection
-instructions before operating on live cells.
-
-With marimo 0.24.0 or newer, a connected agent can discover `pyobservablejs`
-through marimo's code-mode API:
+[marimo pair](https://marimo.io/pair) lets an agent work inside your running notebook.
+With marimo 0.24 or newer, it finds `pyobservablejs` on its own:
 
 ```python
 import marimo._code_mode as cm
@@ -73,36 +41,14 @@ import marimo._code_mode as cm
 print(cm.capabilities()["pyobservablejs"])
 ```
 
-The result points to `observablejs.agent`. Import it and read the packaged skill
-before constructing or changing an Observable view. Use `help(cm)` for the
-installed notebook-editing contract.
+Two habits help an agent here:
 
-Display the view in the notebook before reading `view.state`. Browser evaluation
-starts when the host mounts it. In a marimo readback cell, reference `view.value`
-to subscribe to updates, then inspect the current snapshot. See
-[Read browser results](connect/browser-results.mdx) for readiness, named values,
-and error handling.
+- Display a view before reading its results. Nothing runs in the browser until then.
+- Call `view.raise_for_errors()` in a separate cell, so browser errors reach the agent
+  as Python exceptions with the failing source.
 
-## Fetch documentation on demand
+## Read these docs as text
 
-- [`llms.txt`](https://peter-gy.github.io/pyobservablejs/llms.txt) maps tasks to
-  guide, example, and reference pages.
-- [`llms-full.txt`](https://peter-gy.github.io/pyobservablejs/llms-full.txt)
-  combines the published documentation as Markdown.
-
-Use installed skills and `help()` for the package version in the notebook.
-The website describes the published documentation version.
-
-## Check browser failures
-
-In Jupyter, display the view and call `await view.ready()` in a later cell.
-After changing Python variables, the checkpoint waits for that update before
-returning state. Browser failures raise custom Python exceptions with source,
-component, operation, stack, and cause details.
-
-In a reactive marimo cell, use `view.value` followed by
-`view.raise_for_errors()`. Let the exception reach the agent's execution result.
-`obs.errors.NotebookError` identifies authored source failures.
-`obs.errors.WidgetError` identifies runtime or adapter failures.
-See [Errors and diagnostics](../reference/errors.mdx) for the exception hierarchy
-and structured `view.diagnostics` records.
+- [`llms.txt`](https://peter-gy.github.io/pyobservablejs/llms.txt) lists every page.
+- [`llms-full.txt`](https://peter-gy.github.io/pyobservablejs/llms-full.txt) holds all
+  of them in one file.

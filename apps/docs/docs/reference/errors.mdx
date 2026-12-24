@@ -5,8 +5,7 @@ description: Raise browser failures as Python exceptions and identify the failin
 
 # Errors and diagnostics
 
-Use a checkpoint after displaying a view in [Jupyter](https://jupyter.org/),
-a notebook host that can process widget messages while Python awaits:
+Display a view, then ask it for errors:
 
 ```python
 import observablejs as obs
@@ -20,7 +19,7 @@ view = notebook.view()
 display(view)
 ```
 
-Run the checkpoint in a later cell:
+In a later Jupyter cell:
 
 ```python
 await view.ready()
@@ -50,10 +49,9 @@ The view must be displayed and have `capture_state=True`, the default.
 completion, cancellation, or closure. Cancelling the awaiting task preserves
 `asyncio.CancelledError` and cancels the browser request.
 
-In [marimo](https://marimo.io/), a reactive notebook host, an executing cell
-blocks browser response processing. Use the synchronous reactive check described
-next, or run `ready()` in a background task as shown in the
-[inspection guide](../guide/connect/inspect-notebooks.mdx#run-full-reads-in-marimo).
+In marimo, a running cell blocks the browser's reply. Call
+[`raise_for_errors()`](#viewraise_for_errors) in a separate cell, or run `ready()` [as a
+task](../guide/connect/inspect-notebooks.mdx#read-in-marimo).
 
 ## `view.raise_for_errors()`
 
@@ -61,14 +59,8 @@ Raises for the latest received diagnostics and returns `None` when they are
 empty. It checks the current snapshot immediately. Use `ready()` when an update
 must reach the browser first.
 
-In a marimo cell, establish the widget dependency before checking:
-
-```python
-view.value
-view.raise_for_errors()
-```
-
-A browser failure reruns this cell and raises the corresponding Python exception.
+In marimo, call it in a separate cell. marimo reruns that cell when the view
+changes, so a browser failure raises the corresponding Python exception.
 Diagnostics and this check are available with `capture_state=False`.
 
 ## Exception types
@@ -146,4 +138,4 @@ teardown, so failures after the comm closes cannot be raised from that call.
 Headless checkpoints use the same structured diagnostics. `EngineError` identifies
 failures in the embedded or Chromium engine. Background notebook exceptions remain notebook diagnostics, so independent data stays readable. A
 `NotebookTimeoutError` closes the affected engine. See
-[Headless Python](../guide/server.mdx) for synchronous checkpoints and lifecycle.
+[Run without a browser](../guide/server.mdx) for how engines start and stop.

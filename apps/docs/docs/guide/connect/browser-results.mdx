@@ -1,121 +1,81 @@
 ---
-title: Read browser results
-description: Read evaluated values and failures from the state of a view.
+title: Read results in Python
+description: Read values and errors from a displayed notebook, and react when they change.
 ---
 
-# Read browser results
+# Read results in Python
 
-`view.state` holds the values that the browser has evaluated, as one read-only
-snapshot.
+`view.state.values` holds what the browser has computed, by variable name:
 
 ```marimo-config
 requires-python = ">=3.11"
 dependencies = ["pyobservablejs"]
 ```
 
-```python
+```python live
+import marimo as mo
 import observablejs as obs
 
 notebook = obs.Notebook(
     obs.ojs(
         'viewof gain = Inputs.range([0, 12], {value: 5, step: 1, label: "Gain"})',
-        key="gain_control",
+        key="control",
     ),
     obs.js("const doubled = gain * 2;", key="doubled", display=False),
-    obs.js(
-        'html`<p>Gain is <strong>${gain}</strong>. Doubled is <strong>${doubled}</strong>.</p>`',
-        key="readout",
-    ),
 )
 
 view = notebook.view()
 view
 ```
 
-```python marimo echo=false server-output=false
-import observablejs as obs
-
-notebook = obs.Notebook(
-    obs.ojs(
-        'viewof gain = Inputs.range([0, 12], {value: 5, step: 1, label: "Gain"})',
-        key="gain_control",
-    ),
-    obs.js("const doubled = gain * 2;", key="doubled", display=False),
-    obs.js(
-        'html`<p>Gain is <strong>${gain}</strong>. Doubled is <strong>${doubled}</strong>.</p>`',
-        key="readout",
-    ),
-)
-
-view = notebook.view()
-view
+```python live
+mo.md(f"Python sees `doubled = {view.state.values.get('doubled')}`")
 ```
 
-Read the values that the browser has evaluated. In marimo, run this in a separate
-cell, where the first line makes the cell rerun after every update. In Jupyter,
-omit that line and run the cell after the view renders:
+marimo runs the second cell again whenever the view changes. In Jupyter, run the cell
+again yourself, or [use a callback](#run-code-when-a-result-changes).
+
+Use `.get()`, because a name is missing until its cell has finished.
+`view.state.settled` is `True` once every cell has.
+
+## Read large tables and hidden cells
+
+`view.state` holds previews. It covers the cells that the view shows, and shortens
+very large values. For complete data, use [`view.data`](inspect-notebooks.mdx):
 
 ```python
-view.value  # marimo subscription
-view.state.values.get("doubled")
+frame = await view.data["sales"].to_polars()
 ```
 
-The initial value is `10`. `values` uses the names that the JavaScript source
-defines. A name is missing while its cell runs or after it fails, so `get()` with a
-default covers both. `view.state.settled` tells whether every cell has finished
-for the latest inputs.
+## Find out what failed
 
-`display=False` hides the output of the `"doubled"` cell, and its value is still
-read. A keyed cell that displays a value without defining a variable appears under
-its key. Rendered elements appear as summaries, so define a variable for data that
-Python needs.
+```python
+view.raise_for_errors()
+```
 
-## Handle failures
+This raises the first problem as a Python exception, with the cell's source and the
+browser's stack trace. In Jupyter, `await view.ready()` also waits for the latest
+update first.
 
-Look at the record of one cell for its status and errors:
+To look at one cell without raising:
 
 ```python
 result = view.state.result("doubled")
-if result.status == "error":
-    print(result.errors)
+result.status  # "success", "error", or "pending"
+result.errors
 ```
 
-Each `CellResult` has a `status`, `revision`, read-only `values`, and structured
-`errors`. A failed output reports its error phase and optional variable name.
-A multi-output cell may contain successful values beside errors.
-
-## React to state changes
-
-[Traitlets](https://traitlets.readthedocs.io/), the Python library for
-observable attributes, lets callbacks observe the public `state` trait:
+## Run code when a result changes
 
 ```python
-def on_state(change):
-    if change["new"].settled:
-        print(change["new"].values)
+def on_change(change):
+    state = change["new"]
+    if state.settled:
+        print(state.values)
 
-view.observe(on_state, names="state")
+view.observe(on_change, names="state")
 ```
 
-Release a callback when its consumer closes:
+Call `view.unobserve(on_change, names="state")` to stop.
 
-```python
-view.unobserve(on_state, names="state")
-```
-
-State belongs to the view whose runtime produced it. A focused view reports
-its selected result while hidden dependencies still evaluate:
-
-```python
-gain_view = notebook.view("gain_control")
-```
-
-`gain_view.state.values` has no `"doubled"`, because that cell is outside the
-selection. Select every cell whose values Python needs, or read one value with
-`await gain_view.data["doubled"].to_python()`, as described in [Inspect
-notebooks](inspect-notebooks.mdx).
-View setup failures appear in `state.errors`, while evaluation failures appear
-in each selected result's `errors`.
-
-See [View state and graph](../../reference/values-and-graph.mdx) for revision,
-status, error, and value conversion contracts.
+[View state and graph](../../reference/values-and-graph.mdx) describes every field.

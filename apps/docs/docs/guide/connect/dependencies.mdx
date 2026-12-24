@@ -1,140 +1,70 @@
 ---
-title: Inspect dependencies
-description: See which cells depend on each other, and export the graph as a diagram.
+title: See how cells connect
+description: Find out what a cell uses, what uses it, and draw the whole graph.
 ---
 
-# Inspect dependencies
+# See how cells connect
 
-`notebook.graph` lists the cells of a notebook and the variables that connect
-them. It analyzes the source without evaluating a cell.
-
-```marimo-config
-requires-python = ">=3.11"
-dependencies = ["pyobservablejs"]
-```
+`notebook.graph` knows which cells use which names. It reads the source without
+running anything:
 
 ```python
 import observablejs as obs
 
 notebook = obs.Notebook(
     obs.js(
-        """
-        const cylinders = view(Inputs.select(
-          ["All", ...new Set(cars.map((d) => d.cylinders))],
-          {label: "Cylinders", value: "All"}
-        ));
-        """,
-        key="cylinder_control",
+        'const cylinders = view(Inputs.select([4, 6, 8], {label: "Cylinders"}));',
+        key="control",
     ),
     obs.js(
-        """
-        const filteredCars = cylinders === "All"
-          ? cars
-          : cars.filter((d) => d.cylinders === cylinders);
-        """,
-        key="filtered_cars",
+        "const selected = cars.filter((d) => d.cylinders === cylinders);",
+        key="selected",
         display=False,
     ),
     obs.js(
-        """
-        Plot.dot(filteredCars, {
-          x: "weight (lb)",
-          y: "economy (mpg)",
-          fill: "cylinders",
-          tip: {
-            // This example references a theme variable used by mdx-marimo.
-            // Replace it with a CSS color or remove `fill` in another host.
-            fill: "var(--marimo-island-background)"
-          }
-        }).plot({height: 300, x: {grid: true}, y: {grid: true}})
-        """,
+        'Plot.dot(selected, {x: "weight (lb)", y: "economy (mpg)"}).plot()',
         key="chart",
     ),
 )
 
-notebook
-```
-
-```python marimo echo=false server-output=false
-import observablejs as obs
-
-notebook = obs.Notebook(
-    obs.js(
-        """
-        const cylinders = view(Inputs.select(
-          ["All", ...new Set(cars.map((d) => d.cylinders))],
-          {label: "Cylinders", value: "All"}
-        ));
-        """,
-        key="cylinder_control",
-    ),
-    obs.js(
-        """
-        const filteredCars = cylinders === "All"
-          ? cars
-          : cars.filter((d) => d.cylinders === cylinders);
-        """,
-        key="filtered_cars",
-        display=False,
-    ),
-    obs.js(
-        """
-        Plot.dot(filteredCars, {
-          x: "weight (lb)",
-          y: "economy (mpg)",
-          fill: "cylinders",
-          tip: {
-            // This example references a theme variable used by mdx-marimo.
-            // Replace it with a CSS color or remove `fill` in another host.
-            fill: "var(--marimo-island-background)"
-          }
-        }).plot({height: 300, x: {grid: true}, y: {grid: true}})
-        """,
-        key="chart",
-    ),
-)
-
-notebook
-```
-
-Ask a cell what it uses and what uses it:
-
-```python
-chart = notebook.cells["chart"]
-chart.references       # ("Plot", "filteredCars")
-chart.upstream()       # the filter and the control
-notebook.cells["cylinder_control"].downstream()
-```
-
-The graph lists every connection:
-
-```python
 for edge in notebook.graph.edges:
     print(edge.source.key, "->", edge.target.key, "via", edge.variable)
 ```
 
 ```text
-cylinder_control -> filtered_cars via cylinders
-filtered_cars -> chart via filteredCars
+control -> selected via cylinders
+selected -> chart via selected
 ```
 
-`notebook.graph.external_references` lists the names that no cell defines, such
-as `cars`, `Plot`, and Python variables. Check it when a cell seems to miss a
-value.
-
-Export the graph as [Mermaid](https://mermaid.js.org/) or
-[D2](https://d2lang.com/) source:
+## Follow one cell
 
 ```python
-notebook.graph.to_mermaid()
-notebook.graph.to_d2()
+chart = notebook.cells["chart"]
+chart.upstream()                          # the cells it needs
+notebook.cells["control"].downstream()    # the cells that need it
 ```
 
-In marimo, `mo.mermaid(notebook.graph.to_mermaid())` draws it. Labels use the cell
-key, or the position of an anonymous cell.
+## Find a missing name
 
-`view.graph` covers the cells that one view evaluates. Platforms without a native
-wheel, such as [Pyodide](https://pyodide.org/), analyze a notebook in the browser.
-There, both graphs become available after a view is displayed.
+`external_references` lists names that no cell defines. Expect builtins, sample
+datasets, and your Python variables. Anything else is probably a typo:
 
-See [View state and graph](../../reference/values-and-graph.mdx) for every member.
+```python
+notebook.graph.external_references  # ("view", "Inputs", "cars", "Plot")
+```
+
+## Draw it
+
+```python
+import marimo as mo
+
+mo.mermaid(notebook.graph.to_mermaid())
+```
+
+`to_mermaid()` returns [Mermaid](https://mermaid.js.org/) source, which GitHub and many
+editors also draw. `to_d2()` returns [D2](https://d2lang.com/).
+
+## In Pyodide
+
+Where Python itself runs in the browser, [display the
+notebook](../display/notebooks.mdx) first. The graph is ready once the view is.

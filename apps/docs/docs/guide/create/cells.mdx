@@ -1,34 +1,27 @@
 ---
-title: Author notebook cells
-description: Create Notebook Kit cells for JavaScript, React, Markdown, HTML, and SQL.
+title: Write cells
+description: Write JavaScript, Markdown, HTML, SQL, and React cells, and connect them to each other.
 ---
 
-# Author notebook cells
+# Write cells
 
-`Notebook` accepts cells from six helpers. Each helper wraps a source string
-in one [Notebook Kit](https://observablehq.com/notebook-kit/) cell mode. Notebook
-Kit analyzes references between cells and reruns dependent cells when values
-change.
+A notebook is a list of cells. Pick the helper for the language you want to write:
 
-| Helper          | Cell source                      |
-| --------------- | -------------------------------- |
-| `obs.js(...)`   | Standard Notebook Kit JavaScript |
-| `obs.ojs(...)`  | Observable JavaScript            |
-| `obs.tsx(...)`  | TypeScript with React JSX        |
-| `obs.md(...)`   | Markdown                         |
-| `obs.html(...)` | HTML                             |
-| `obs.sql(...)`  | SQL                              |
-
-Top-level declarations in JavaScript cells form a reactive graph: when a
-value changes, every cell that references it runs again. Move the exponent
-control to recompute the readout in the browser.
+| Helper     | Use it for                                                                                                                               |
+| ---------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| `obs.js`   | JavaScript, including charts and inputs                                                                                                  |
+| `obs.ojs`  | [Observable JavaScript](https://observablehq.com/documentation/cells/observable-javascript), including code copied from observablehq.com |
+| `obs.md`   | Markdown                                                                                                                                 |
+| `obs.html` | HTML                                                                                                                                     |
+| `obs.sql`  | [SQL queries](databases.mdx)                                                                                                             |
+| `obs.tsx`  | TypeScript and React                                                                                                                     |
 
 ```marimo-config
 requires-python = ">=3.11"
 dependencies = ["pyobservablejs"]
 ```
 
-```python
+```python live
 import observablejs as obs
 
 notebook = obs.Notebook(
@@ -39,55 +32,26 @@ notebook = obs.Notebook(
           {label: "Exponent", step: 1, value: 2}
         ));
         """,
-        key="exponent_control",
+        key="exponent",
     ),
-    obs.js(
-        'html`<p>Two to the power of ${exponent} is <strong>${2 ** exponent}</strong>.</p>`',
-        key="readout",
-    ),
+    obs.md("Two to the power of ${exponent} is **${2 ** exponent}**.", key="readout"),
 )
 
-full_view = notebook.view()
-full_view
+notebook
 ```
 
-```python marimo echo=false server-output=false
-import observablejs as obs
+The Markdown cell uses `exponent`, so it updates when you move the slider. You
+never connect cells yourself. Using a name is enough.
 
-notebook = obs.Notebook(
-    obs.js(
-        """
-        const exponent = view(Inputs.range(
-          [1, 8],
-          {label: "Exponent", step: 1, value: 2}
-        ));
-        """,
-        key="exponent_control",
-    ),
-    obs.js(
-        'html`<p>Two to the power of ${exponent} is <strong>${2 ** exponent}</strong>.</p>`',
-        key="readout",
-    ),
-)
+## Show something from JavaScript
 
-full_view = notebook.view()
-full_view
-```
-
-The first cell defines `exponent`. The readout references it, so Notebook Kit
-runs that cell again when the input changes. Notebook Kit schedules cells
-from their dependencies, independent of source order.
-
-## JavaScript cells
-
-An expression cell displays its value implicitly.
+A cell that is a single expression shows its value:
 
 ```python
 obs.js("Plot.lineY(aapl, {x: 'Date', y: 'Close'}).plot()")
 ```
 
-A program cell contains declarations or statements. Call `display(...)` when
-a program cell should render a value.
+A cell with statements shows what you pass to `display`:
 
 ```python
 obs.js(
@@ -98,39 +62,43 @@ obs.js(
 )
 ```
 
-`view(...)` displays an input and defines a reactive value from its events.
+[`Plot`](https://observablehq.com/plot/),
+[`Inputs`](https://observablehq.com/notebook-kit/inputs), `d3`, and sample datasets
+such as `aapl` are ready to use. See [what cells can
+use](../customize/browser-execution.mdx#what-cells-can-use).
+
+## Add an input
+
+Wrap an input in `view` to show it and use its value in other cells:
 
 ```python
-obs.js(
-    'const radius = view(Inputs.range([2, 12], {value: 5, label: "Radius"}));'
+obs.js('const radius = view(Inputs.range([2, 12], {value: 5, label: "Radius"}));')
+```
+
+If Python or a second view should also set the input, declare it with `viewof` in an
+Observable JavaScript cell:
+
+```python
+obs.ojs('viewof radius = Inputs.range([2, 12], {value: 5, label: "Radius"})')
+```
+
+See [Share an input](../connect/shared-inputs.mdx).
+
+## Mix text and values
+
+Markdown and HTML cells accept JavaScript inside `${...}`:
+
+```python
+notebook = obs.Notebook(
+    obs.js("const total = 42;", display=False),
+    obs.md("## ${total} records"),
+    obs.html("<p><strong>Total:</strong> ${total}</p>"),
 )
 ```
 
-JavaScript `view(...)` controls belong to their rendered view. For a control
-that receives Python updates or shares browser input with sibling views, use an
-Observable JavaScript `viewof` declaration.
+## Use React
 
-## Observable JavaScript cells
-
-`obs.ojs` creates an [Observable JavaScript](https://observablehq.com/documentation/cells/observable-javascript)
-cell, which extends JavaScript with reactive declarations. Use it for existing
-Observable JavaScript source, `viewof` declarations, and imported Observable
-notebook code.
-
-```python
-obs.ojs(
-    'viewof radius = Inputs.range([2, 12], {value: 5, label: "Radius"})'
-)
-```
-
-Both cell modes participate in the same Notebook Kit graph.
-
-## React cells
-
-`obs.tsx` creates a TypeScript cell that can contain
-[JSX](https://react.dev/learn/writing-markup-with-jsx), the markup syntax of
-[React](https://react.dev/). Components are top-level declarations, so any cell
-can render them.
+Define components in a `tsx` cell, and render them from any other:
 
 ```python
 notebook = obs.Notebook(
@@ -146,63 +114,32 @@ notebook = obs.Notebook(
     obs.tsx("<Counter step={step} />", key="button"),
     variables={"step": 1},
 )
-view = notebook.view("button")
-view
+notebook.view("button")
 ```
 
-The button adds `step` to its total on each click. A component keeps its state
-when a referenced value changes, so `notebook.variables["step"] = 5`
-changes the increment and preserves the total. Closing the view unmounts the
-component. A component that throws while it renders leaves its cell empty and
-reports the error in the browser console, outside `view.diagnostics`. Wrap it in an
-[error boundary](https://react.dev/reference/react/Component#catching-rendering-errors-with-an-error-boundary)
-to show a message. `React`, `ReactDOM`, and the JSX runtime load from
-[esm.sh](https://esm.sh/), a package delivery network.
+A component keeps its state when a value it uses changes. After
+`notebook.variables["step"] = 5`, the button adds 5 to the total you already have.
 
-## Markdown and HTML cells
+If a component throws while rendering, its cell stays empty and the error appears in
+the browser console only. An [error
+boundary](https://react.dev/reference/react/Component#catching-rendering-errors-with-an-error-boundary)
+can show a message instead.
 
-`obs.md` renders Markdown. `obs.html` renders HTML. Both interpolate JavaScript
-expressions inside `${...}` and rerun when referenced values change.
-
-```python
-notebook = obs.Notebook(
-    obs.js("const total = 42;", display=False),
-    obs.md("## ${total} records"),
-    obs.html("<p><strong>Total:</strong> ${total}</p>"),
-)
-```
-
-## SQL cells
-
-`obs.sql` queries the notebook's attachments, a SQLite or DuckDB file, or a
-database client defined in JavaScript. See [Query databases](databases.mdx).
-
-## Cell options
-
-Every helper accepts these options.
+## Name, hide, and pin cells
 
 ```python
 obs.js(
     "const filtered = [1, 2, 3].filter((value) => value >= 2);",
     key="filtered_rows",
     display=False,
-    pinned=True,
 )
 ```
 
-- `key` is the public identity used by `notebook.cells["filtered_rows"]`,
-  `notebook.view("filtered_rows")`, readback, and graph lookup. It survives
-  Notebook Kit HTML round trips.
-- `display=False` hides the cell output while keeping its values in the
-  graph.
-- `pinned=True` exposes the source when the cell is selected and the notebook
-  enables `show_pinned_source`. See [Themes and
-  source](../customize/themes-and-source.mdx).
-- `raw=True` preserves the source string exactly, including indentation and
-  surrounding newlines.
-- `output` names the value of a Markdown, HTML, or SQL cell for other cells.
-- `id` is Notebook Kit serialization metadata.
+| Option          | What it does                                                                                             |
+| --------------- | -------------------------------------------------------------------------------------------------------- |
+| `key`           | Names the cell, for `notebook.view("filtered_rows")` and `notebook.cells["filtered_rows"]`               |
+| `display=False` | Hides the output. Other cells can still use the values                                                   |
+| `pinned=True`   | Lets the notebook [show the cell's source](../customize/themes-and-source.mdx#show-the-source-of-a-cell) |
+| `output`        | Names the result of a Markdown, HTML, or SQL cell                                                        |
 
-See [Cell helpers](../../reference/cell-helpers.mdx) for the full signature and
-error behavior, and [Browser execution](../customize/browser-execution.mdx)
-for the builtins available to each cell.
+[Cell helpers](../../reference/cell-helpers.mdx) lists every option.

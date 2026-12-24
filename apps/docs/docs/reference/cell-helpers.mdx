@@ -36,7 +36,7 @@ Cell(
 )
 ```
 
-| Argument   | Contract                                                                                           |
+| Argument   | Description                                                                                        |
 | ---------- | -------------------------------------------------------------------------------------------------- |
 | `source`   | Cell source string.                                                                                |
 | `mode`     | `js`, `ts`, `tsx`, `ojs`, `md`, `html`, `tex`, `dot`, `sql`, `sql.view`, `node`, `python`, or `r`. |
@@ -63,7 +63,9 @@ To calculate with the host Python kernel, pass results through
 `mode="sql"` evaluates a query and publishes its full result under `output`.
 `mode="sql.view"` publishes a reusable query under `output`. Call that query's
 `.query()` method from another cell to execute it against the bound database.
-See [Query databases](../guide/create/databases.mdx) for the `database` values.
+See [Query data with SQL](../guide/create/databases.mdx#choose-what-to-query) for the
+`database` values. Any other string reads results that Notebook Kit cached for the page
+under `.observable/cache`.
 
 ## Helper functions
 

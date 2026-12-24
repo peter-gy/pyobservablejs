@@ -1,134 +1,60 @@
 ---
-title: Select cells
-description: Render keyed cells and run the cells they depend on.
+title: Show selected cells
+description: Show one chart or a few cells of a notebook, and let the rest run in the background.
 ---
 
-# Select cells
+# Show selected cells
 
-Call `Notebook.view(...)` to render all cells or a keyed selection.
-
-| Selection           | Call                                |
-| ------------------- | ----------------------------------- |
-| Whole notebook      | `notebook.view()`                   |
-| One keyed cell      | `notebook.view("chart")`            |
-| Several keyed cells | `notebook.view("chart", "summary")` |
-
-Cells needed by the selection also run, but their output stays hidden. Selected
-cells render in notebook order, regardless of selector order.
+Name the cells you want to see. The cells they depend on run too, out of sight:
 
 ```marimo-config
 requires-python = ">=3.11"
 dependencies = ["pyobservablejs"]
 ```
 
-```python
+```python live
 import observablejs as obs
 
-numbers = obs.js(
-    "const numbers = [2, 4, 8, 16];",
-    key="numbers",
-    display=False,
+notebook = obs.Notebook(
+    obs.js("const numbers = [2, 4, 8, 16];", key="numbers"),
+    obs.js(
+        """
+        Plot.barY(numbers, {x: (_, i) => i + 1, y: (d) => d * scale, tip: true})
+          .plot({height: 220, x: {label: "Position"}, y: {grid: true}})
+        """,
+        key="chart",
+    ),
+    obs.md("The last bar is **${numbers.at(-1) * scale}**.", key="summary"),
+    variables={"scale": 2},
 )
 
-chart = obs.js(
-    """
-    Plot.barY(numbers, {
-      x: (_, index) => index + 1,
-      y: (value) => value * scale,
-      tip: {
-        // This example references a theme variable used by mdx-marimo.
-        // Replace it with a CSS color or remove `fill` in another host.
-        fill: "var(--marimo-island-background)"
-      }
-    }).plot({height: 220, x: {label: "Position"}, y: {grid: true}})
-    """,
-    key="chart",
-)
-
-summary = obs.js(
-    """
-    html`<p>
-      ${numbers.length} values,
-      ending at <strong>${numbers.at(-1) * scale}</strong>.
-    </p>`
-    """,
-    key="summary",
-)
-
-notebook = obs.Notebook(numbers, chart, summary, variables={"scale": 2})
-selected = notebook.view(summary, "chart")
-selected
+notebook.view("chart", "summary")
 ```
 
-```python marimo echo=false server-output=false
-import observablejs as obs
+Selected cells appear in the order of the notebook, whatever order you name them in.
 
-numbers = obs.js(
-    "const numbers = [2, 4, 8, 16];",
-    key="numbers",
-    display=False,
-)
-
-chart = obs.js(
-    """
-    Plot.barY(numbers, {
-      x: (_, index) => index + 1,
-      y: (value) => value * scale,
-      tip: {
-        // This example references a theme variable used by mdx-marimo.
-        // Replace it with a CSS color or remove `fill` in another host.
-        fill: "var(--marimo-island-background)"
-      }
-    }).plot({height: 220, x: {label: "Position"}, y: {grid: true}})
-    """,
-    key="chart",
-)
-
-summary = obs.js(
-    """
-    html`<p>
-      ${numbers.length} values,
-      ending at <strong>${numbers.at(-1) * scale}</strong>.
-    </p>`
-    """,
-    key="summary",
-)
-
-notebook = obs.Notebook(numbers, chart, summary, variables={"scale": 2})
-selected = notebook.view(summary, "chart")
-selected
-```
-
-Although `summary` was passed first, the chart renders first because it appears
-earlier in the notebook. `numbers` evaluates once as a hidden dependency.
-
-## Selector contract
-
-`view(*selectors)` accepts key strings, keyed authored `Cell` objects, and
-`NotebookCell` handles from the same notebook.
+## Find the name of a cell
 
 ```python
-notebook.view("chart")
-notebook.view(chart)
-notebook.view(notebook.cells["chart"])
-notebook.view(chart, notebook.cells["summary"])
+notebook.cells.keys()  # ("numbers", "chart", "summary")
 ```
 
-Unknown keys raise `KeyError`. Each authored `Cell` selector needs a key, and
-each `NotebookCell` selector must belong to the notebook. Duplicate selections
-and foreign handles raise `ValueError`. Invalid selector types raise
-`TypeError`.
+A cell without a `key` has no name. Select it by position instead:
 
-`NotebookCell.key` is public identity. `NotebookCell.id` is Notebook Kit
-serialization metadata, and `NotebookCell.index` is notebook-order metadata.
-Anonymous cells remain available through `notebook.cells`.
+```python
+notebook.view(notebook.cells[0])
+```
 
-## One composite view or separate views
+You can also pass the object that `obs.js` returned, as long as it has a key.
 
-A combined view evaluates selected outputs together and reports one state
-snapshot. Separate views evaluate independently but receive the same notebook
-values. Use a combined view for outputs that belong together and separate views
-for different locations.
+## One view or several?
 
-See [Split one notebook into several
-views](../../examples/split-notebook-views.mdx) for a complete layout.
+Put cells in **one view** when they belong together. They run once and finish
+together:
+
+```python
+notebook.view("chart", "summary")
+```
+
+Use **several views** to place cells in different parts of a page. See [Split one
+notebook into several views](../../examples/split-notebook-views.mdx).

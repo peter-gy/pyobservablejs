@@ -1,145 +1,105 @@
 ---
 title: Quickstart
-description: Display a notebook, change a variable from Python, and read a value back.
+description: Display an Observable notebook from Python, change a value, and read a result back.
 ---
 
 # Quickstart
 
-Create a reactive notebook in Python, display it in the browser, and read a
-calculated value back. `pyobservablejs` supports Python 3.11 through 3.14.
-Install it in the Python environment used by your notebook:
+Build a small Observable notebook in Python, change a value while it is on
+screen, and read a result back.
+
+## Install
 
 ```sh
 pip install pyobservablejs
 ```
 
-To start a new notebook, [uv](https://docs.astral.sh/uv/getting-started/installation/),
-a Python environment and package manager, can launch
-[marimo](https://docs.marimo.io/), a reactive Python notebook editor:
+You need Python 3.11 to 3.14 and a notebook that displays
+[anywidget](https://anywidget.dev/) widgets, such as JupyterLab, marimo, VS Code,
+or Colab. To start from nothing, [uv](https://docs.astral.sh/uv/) opens a new
+[marimo](https://docs.marimo.io/) notebook with one command:
 
 ```sh
 uvx --with pyobservablejs marimo edit notebook.py
 ```
 
-## Create and render a notebook
+## Display a notebook
 
-Paste this into one marimo cell or a JupyterLab cell.
-[anywidget](https://anywidget.dev/), the widget system connecting Python to
-browser components, supports these hosts. [Notebook
-Kit](https://observablehq.com/notebook-kit/) evaluates the JavaScript cells in
-the browser. Its input library loads from the network on first use. See
-[Browser execution](customize/browser-execution.mdx) for network and code-trust
-requirements.
+Paste this into a cell and run it:
 
 ```marimo-config
 requires-python = ">=3.11"
 dependencies = ["pyobservablejs"]
 ```
 
-```python
+```python live
 import observablejs as obs
 
-control = obs.ojs(
-    """
-    viewof threshold = Inputs.range([0, 1], {
-      value: 0.5,
-      step: 0.1,
-      label: "Threshold"
-    })
-    """,
-    key="threshold",
-)
-
-result = obs.js(
-    """
-    const doubled = threshold * 2;
-    display(html`<strong>Doubled threshold: ${doubled}</strong>`);
-    """,
-    key="result",
-)
-
 notebook = obs.Notebook(
-    control,
-    result,
-    variables={"threshold": 0.5},
+    obs.ojs(
+        'viewof threshold = Inputs.range([0, 1], {value: 0.5, step: 0.1, label: "Threshold"})',
+        key="control",
+    ),
+    obs.js(
+        """
+        const doubled = threshold * 2;
+        display(md`Doubled: **${doubled}**`);
+        """,
+        key="result",
+    ),
 )
 
 view = notebook.view()
 view
 ```
 
-```python marimo echo=false server-output=false
-import observablejs as obs
+Move the slider. The second cell uses `threshold`, so it runs again and the text
+follows.
 
-control = obs.ojs(
-    """
-    viewof threshold = Inputs.range([0, 1], {
-      value: 0.5,
-      step: 0.1,
-      label: "Threshold"
-    })
-    """,
-    key="threshold",
-)
+:::warning[Only display notebooks you trust]
 
-result = obs.js(
-    """
-    const doubled = threshold * 2;
-    display(html`<strong>Doubled threshold: ${doubled}</strong>`);
-    """,
-    key="result",
-)
+Cells are JavaScript. They run in the page of your Python notebook and load their
+libraries from the network. See [Browser and network
+access](customize/browser-execution.mdx).
 
-notebook = obs.Notebook(
-    control,
-    result,
-    variables={"threshold": 0.5},
-)
+:::
 
-view = notebook.view()
-view
-```
+## Change a value from Python
 
-The slider starts at `0.5`, and the readout shows `1`. Moving the slider reruns
-the result cell. `key="result"` identifies the cell in Python. `doubled` is
-the JavaScript value defined by that cell.
-
-## Update the browser from Python
-
-Assign a name in `notebook.variables` to change its value in every open view:
+In another cell, assign to `notebook.variables`:
 
 ```python
 notebook.variables["threshold"] = 0.8
 ```
 
-Run the update in another cell. The slider moves to `0.8`, and the readout
-shows `1.6`.
+The slider jumps to `0.8`, and the text shows `1.6`.
 
-## Read a value back
+## Read a result
 
-`view.state.values` holds the values that the browser has evaluated. In marimo,
-run this in another cell. The `view.value` line makes that cell rerun when the
-view changes. In Jupyter, omit that line and run the cell after the view renders.
+`view.state.values` holds what the browser has computed:
 
 ```python
-view.value  # marimo subscription
-view.state.values.get("doubled")
+view.state.values.get("doubled")  # 1.6
 ```
 
-The value is `1.6` after the Python update. Browser interaction changes it
-again.
+marimo runs this cell again whenever the view changes. In Jupyter, run it again
+yourself.
 
-## Evaluate without a browser
+## Skip the browser
 
-`notebook.data` evaluates cells inside Python, so scripts and tests can read the
-same value:
+Scripts, tests, and servers can compute the same value inside Python:
 
 ```python
 notebook.data["doubled"].to_python()  # 1.6
 ```
 
-See [Headless Python](server.mdx) for dataframes, HTML, and images.
+## Next steps
 
-Continue with [How pyobservablejs works](how-it-works.mdx), [Author notebook
-cells](create/cells.mdx), [Select cells](display/cells.mdx), or [Read browser
-results](connect/browser-results.mdx).
+| I want to                                      | Read                                                        |
+| ---------------------------------------------- | ----------------------------------------------------------- |
+| Understand notebooks, cells, and views         | [Key concepts](how-it-works.mdx)                            |
+| Write JavaScript, Markdown, SQL, or React      | [Write cells](create/cells.mdx)                             |
+| Open a notebook from observablehq.com          | [Import from ObservableHQ](create/observable-notebooks.mdx) |
+| Show one chart from a larger notebook          | [Show selected cells](display/cells.mdx)                    |
+| Drive a chart from a Python slider             | [Send values from Python](connect/python-values.mdx)        |
+| Get a dataframe, HTML, or an image in a script | [Run without a browser](server.mdx)                         |
