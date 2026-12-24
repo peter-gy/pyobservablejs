@@ -1,0 +1,14 @@
+/* Notebook Kit's own additions to the Inputs stylesheet, which it loads from a CDN. */
+.pyobservablejs-notebook .inputs-3a86ea-table {
+	tr:not(:last-child) :is(td, th) {
+		border-bottom-color: var(--theme-foreground-faintest);
+	}
+
+	thead tr :is(td, th) {
+		border-bottom-color: var(--theme-foreground-fainter);
+	}
+
+	thead th {
+		background: var(--theme-background);
+	}
+}

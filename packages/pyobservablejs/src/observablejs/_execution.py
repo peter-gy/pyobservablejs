@@ -96,7 +96,8 @@ class Evaluation:
                     self._request(
                         "open",
                         timeout=self._timeout,
-                        source=controller._source or controller._spec,
+                        source=controller._source
+                        or {**controller._spec, "theme": controller.theme},
                         options={
                             "keys": controller._cell_keys,
                             "selection": self._indexes,

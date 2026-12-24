@@ -1,4 +1,4 @@
-import { createDiagnostic, errorDetails } from "@pyobservablejs/runtime";
+import { createDiagnostic, showNotebookError } from "@pyobservablejs/runtime";
 import type { Diagnostic, DiagnosticPhase } from "@pyobservablejs/runtime";
 import { isNumber } from "@pyobservablejs/runtime/values";
 import type { AnyWidgetModel, WireDiagnostics } from "./model";
@@ -106,7 +106,7 @@ export class DiagnosticPublisher {
 			this.#model.set("_diagnostics", { revision: ++this.#revision, sequence: this.#sequence, errors });
 			this.#model.save_changes();
 		} catch (error) {
-			showError(this.#el, error);
+			showNotebookError(this.#el, error, this.#signal);
 		}
 	}
 
@@ -122,14 +122,6 @@ export class DiagnosticPublisher {
 			this.flush();
 		});
 	}
-}
-
-export function showError<Cause>(el: HTMLElement, cause: Cause): void {
-	const pre = el.ownerDocument.createElement("pre");
-	pre.setAttribute("role", "alert");
-	const detail = errorDetails(cause);
-	pre.textContent = `${detail.name}: ${detail.message}`;
-	el.replaceChildren(pre);
 }
 
 function diagnosticKey(context: DiagnosticContext): string {

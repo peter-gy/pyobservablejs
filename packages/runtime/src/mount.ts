@@ -7,7 +7,7 @@ import { normalizeNotebook } from "./source";
 import type { AttachmentInfo } from "./attachment-info";
 import { notebookViewIndexes, renderNotebookView } from "./composition";
 import type { RenderSession } from "./composition";
-import { CLASS_NAMES, createNotebookRoot, createTopLevelError, prepareNotebookShell } from "./dom";
+import { CLASS_NAMES, createNotebookRoot, prepareNotebookShell, showNotebookError } from "./dom";
 import { assertNoRuntimeBuiltinCollisions } from "./environment";
 import type { NotebookOptions } from "./environment";
 import type { RuntimeProfile } from "./source";
@@ -17,7 +17,8 @@ import { createRuntimeInputs } from "./inputs";
 import { createRuntimeSession } from "./session";
 import { EvaluationState } from "./state";
 import type { NotebookState } from "./state";
-import { installNotebookThemeStyles } from "./themes";
+import { styleNotebook } from "./themes";
+import type { Theme } from "./themes";
 import { createRuntimeViewSync, writeProgrammaticViewValue } from "./view-inputs";
 import type { RuntimeValue, Variables } from "./values";
 import { inspectAnalysis } from "./inspection";
@@ -39,7 +40,8 @@ export type MountOptions = {
 	attachments?: Record<string, AttachmentInfo>;
 	baseUrl?: string;
 	runtimeProfile?: RuntimeProfile;
-	theme?: Notebook["theme"];
+	/** Overrides the source's theme. Null continues the page around the notebook. */
+	theme?: Theme | null;
 	showSource?: boolean;
 	captureState?: boolean;
 	signal?: AbortSignal;
@@ -62,6 +64,8 @@ export type MountedNotebook = {
 	updateVariables(patch: Variables): void;
 	replaceVariables(variables: Variables): void;
 	setInputs(inputs: Variables): void;
+	/** Restyle the notebook without evaluating it again. */
+	setTheme(theme: Theme | null): void;
 	dispose(): void;
 };
 
@@ -133,6 +137,8 @@ export function mountNotebook(
 	let session: RenderSession | undefined;
 	let disposed = false;
 	let displays = new PendingDisplays();
+	let { theme } = options;
+	let restyle: ((theme: Theme | null) => void) | undefined;
 	let beginCurrentInput: ((names: ReadonlySet<string>) => void) | undefined;
 
 	const dispose = () => {
@@ -169,8 +175,10 @@ export function mountNotebook(
 			if (!prepared) {
 				const normalized = normalizeNotebook(source, options);
 				options = { ...options, runtimeProfile: normalized.runtimeProfile, origin: normalized.origin };
-				const parsed = normalized.notebook;
-				const notebook = options.theme === undefined ? parsed : { ...parsed, theme: options.theme };
+				const { notebook } = normalized;
+				if (theme === undefined) {
+					({ theme } = normalized);
+				}
 				const selected = selectedIndexes(options.selection, notebook.cells.length);
 				const analysis = analyzeNotebook(notebook, [], options.runtimeProfile);
 				prepared = {
@@ -178,15 +186,14 @@ export function mountNotebook(
 					analysis,
 					selected,
 					indexes: notebookViewIndexes(analysis, selected),
-					inspection: inspectAnalysis(notebook, analysis, { ...options, keys }),
+					inspection: inspectAnalysis(notebook, analysis, { ...options, theme: normalized.theme, keys }),
 				};
 			}
 			const { notebook, analysis, selected, indexes } = prepared;
 			state.syncGraph(attempt, analysis, indexes, keys);
 			prepareNotebookShell(el);
-			const ownerRoot = el.getRootNode();
-			installNotebookThemeStyles(ownerRoot instanceof ShadowRoot ? ownerRoot : el.ownerDocument);
-			const root = createNotebookRoot(el, notebook.theme);
+			const root = createNotebookRoot(el);
+			restyle = styleNotebook(root, theme ?? null, attemptSignal);
 			const runtimeOptions: NotebookOptions = {
 				variables,
 				attachments: options.attachments ?? {},
@@ -313,7 +320,7 @@ export function mountNotebook(
 					operation: "mount notebook",
 				}),
 			);
-			el.replaceChildren(createTopLevelError(error, el.ownerDocument));
+			showNotebookError(el, error, signal, theme);
 			state.fail(attempt, error, "rendering");
 			current.abort();
 		}
@@ -422,6 +429,11 @@ export function mountNotebook(
 			const active = requireSession();
 			inputs = { ...next };
 			active.viewSync.set(inputs);
+		},
+		setTheme(next) {
+			requireSession();
+			theme = next;
+			restyle?.(next);
 		},
 		dispose,
 	};

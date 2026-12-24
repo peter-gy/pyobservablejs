@@ -69,7 +69,12 @@ export function evaluateNotebook(source: string | NotebookSpec, options: Evaluat
 	const { notebook, runtimeProfile, origin } = normalized;
 	const keys = options.keys ?? [];
 	const analysis = analyzeNotebook(notebook, keys, runtimeProfile);
-	const inspection = inspectAnalysis(notebook, analysis, { ...options, runtimeProfile, origin });
+	const inspection = inspectAnalysis(notebook, analysis, {
+		...options,
+		theme: normalized.theme,
+		runtimeProfile,
+		origin,
+	});
 	const selected = selectedIndexes(options.selection, notebook.cells.length);
 	const indexes = notebookDependencyIndexes(analysis, selected);
 	const names = notebookDefinedNamesFromAnalysis(analysis);

@@ -14,9 +14,11 @@ _THEME_NAMES = frozenset(NOTEBOOK_THEMES)
 _LIGHT_DARK_RE = re.compile(r"^light-dark\(([\w-]+),\s*([\w-]+)\)$")
 
 
-def normalize_theme(value: Any) -> Theme:
-    """Return a validated Notebook Kit theme spec."""
+def normalize_theme(value: Any) -> Theme | None:
+    """Return a validated Notebook Kit theme, or None to follow the host."""
 
+    if value is None:
+        return None
     if isinstance(value, str):
         return _normalize_theme_name(value)
     if isinstance(value, Mapping):
@@ -32,19 +34,20 @@ def normalize_theme(value: Any) -> Theme:
     )
 
 
-def serialize_theme(value: Any) -> str:
+def serialize_theme(theme: Theme) -> str:
     """Return the Notebook Kit HTML theme attribute value."""
 
-    theme = normalize_theme(value)
     if isinstance(theme, Mapping):
         return f"light-dark({theme['light']}, {theme['dark']})"
     return theme
 
 
-def deserialize_theme_attribute(value: str | None) -> Theme:
+def deserialize_theme_attribute(value: str | None) -> Theme | None:
     """Parse the Notebook Kit HTML theme attribute."""
 
-    theme = (value or "air").strip().lower()
+    theme = (value or "").strip().lower()
+    if not theme:
+        return None
     match = _LIGHT_DARK_RE.match(theme)
     if match:
         light, dark = match.groups()

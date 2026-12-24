@@ -104,7 +104,7 @@ def test_variable_patches_and_theme_changes_preserve_detached_snapshots() -> Non
     assert initial.variables == {"rows": ({"value": 1},), "gain": 0}
     assert patched.variables == {"rows": ({"value": 1},), "gain": 2}
     assert themed.variables == {"rows": ({"value": 1},), "gain": 2}
-    assert (initial.theme, patched.theme, themed.theme) == ("air", "air", "ink")
+    assert (initial.theme, patched.theme, themed.theme) == (None, None, "ink")
     notebook.variables.update({"rows": rows})
     rows.append({"value": 10})
     assert notebook.variables["rows"] == ({"value": 9},)
@@ -116,7 +116,7 @@ def test_variable_patches_and_theme_changes_preserve_detached_snapshots() -> Non
     notebook.close()
 
 
-def test_theme_and_definition_share_one_wire_update(
+def test_a_theme_change_leaves_the_definition_alone(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     notebook = obs.Notebook(obs.ojs("answer = 42"))
@@ -126,11 +126,13 @@ def test_theme_and_definition_share_one_wire_update(
     theme: obs.types.ThemePair = {"light": "air", "dark": "ink"}
     notebook.theme = theme
     assert notebook.theme == {"light": "air", "dark": "ink"}
-    assert len(messages) == 1
-    assert messages[0]["method"] == "update"
-    state = messages[0]["state"]
-    assert state["theme"] == {"light": "air", "dark": "ink"}
-    assert state["_spec"]["theme"] == {"light": "air", "dark": "ink"}
+    assert [message["state"] for message in messages] == [
+        {"theme": {"light": "air", "dark": "ink"}}
+    ]
+    assert '<notebook theme="light-dark(air, ink)">' in notebook.to_html()
+    notebook.theme = None
+    assert messages[-1]["state"] == {"theme": None}
+    assert "<notebook>" in notebook.to_html()
     notebook.close()
 
 

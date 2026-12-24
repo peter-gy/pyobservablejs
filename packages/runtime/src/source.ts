@@ -1,6 +1,7 @@
 import { deserialize, toNotebook } from "@observablehq/notebook-kit";
 import type { Notebook, NotebookSpec } from "@observablehq/notebook-kit";
 import type { AttachmentInfo } from "./attachment-info";
+import type { Theme } from "./themes";
 import { isNumber, isObjectValue, isString } from "./value-kind";
 
 export type RuntimeProfile = "notebook-kit" | "observable";
@@ -24,6 +25,8 @@ export type ResolveNotebook = (specifier: string, options: { signal: AbortSignal
 
 export type NormalizedNotebook = {
 	notebook: Notebook;
+	/** The theme that the source names, since Notebook Kit fills in a default. */
+	theme: Theme | null;
 	runtimeProfile: RuntimeProfile;
 	origin?: NotebookOrigin;
 };
@@ -34,6 +37,7 @@ export function normalizeNotebook(source: string | NotebookSpec, options: Source
 	if (!isString(source)) {
 		return {
 			notebook: toNotebook(source),
+			theme: source.theme ?? null,
 			runtimeProfile: options.runtimeProfile ?? "notebook-kit",
 			origin: options.origin,
 		};
@@ -46,8 +50,10 @@ export function normalizeNotebook(source: string | NotebookSpec, options: Source
 	}
 	const encodedOrigin = root?.getAttribute("data-pyobservablejs-origin");
 	const origin = encodedOrigin ? parseNotebookOrigin(JSON.parse(encodedOrigin)) : options.origin;
+	const notebook = deserialize(source, { parser: { parseFromString: () => document } });
 	return {
-		notebook: deserialize(source, { parser: { parseFromString: () => document } }),
+		notebook,
+		theme: root?.getAttribute("theme")?.trim() ? (notebook.theme ?? null) : null,
 		runtimeProfile: profile,
 		origin,
 	};

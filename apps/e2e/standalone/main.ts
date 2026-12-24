@@ -191,6 +191,59 @@ function describeInput(value: RuntimeValue): string {
 	return String(value);
 }
 
+/** A page that resets browser defaults, styles bare elements, and turns dark without declaring a color scheme. */
+function resetHost(): void {
+	const host = region("Reset host");
+	host.style.cssText = "background: rgb(24, 28, 26); color: rgb(230, 230, 230); font-family: Verdana; padding: 24px";
+	const shadow = host.attachShadow({ mode: "open" });
+	const styles = new CSSStyleSheet();
+	styles.replaceSync(`
+		@layer base {
+			* { border: 0 solid; box-sizing: border-box; margin: 0; padding: 0; }
+			h1, h2, h3 { font-size: inherit; font-weight: inherit; }
+			ul, ol { list-style: none; }
+			button, input { background: transparent; border-radius: 0; }
+		}
+		code { font-family: var(--monospace-font); }
+		pre { line-height: 125%; }
+	`);
+	shadow.adoptedStyleSheets = [styles];
+	const target = document.createElement("div");
+	shadow.append(target);
+	const mounted = mountNotebook(target, {
+		cells: [
+			{ id: 1, mode: "md", value: "# Report\n\n- first\n- second\n\nSome `inline` code." },
+			{ id: 2, mode: "js", value: "const empty = 1;" },
+			{
+				id: 3,
+				mode: "html",
+				value: `<style>h2 { color: rgb(1, 2, 3); }</style><h2>Author heading</h2><button aria-label="Plain">Go</button>
+					<p hidden>Hidden note</p><ol type="a"><li>Lettered</li></ol>
+					<table><tr><td bgcolor="#ff0000">Red cell</td></tr></table>`,
+			},
+			{ id: 4, mode: "js", value: "const = 1;" },
+		],
+	});
+	button("Lighten page", () => {
+		host.style.background = "rgb(250, 250, 250)";
+		host.style.color = "rgb(20, 20, 20)";
+	});
+	button("Use midnight", () => mounted.setTheme("midnight"));
+}
+
+/** A page that hides its notebook, as tabs do, while the page's colors change. */
+function hiddenHost(): void {
+	const host = region("Hidden host");
+	host.hidden = true;
+	const target = document.createElement("div");
+	host.append(target);
+	mountNotebook(target, { cells: [{ id: 1, mode: "md", value: "# Report" }] });
+	button("Darken and show", () => {
+		host.style.cssText = "background: rgb(24, 28, 26); color: rgb(230, 230, 230)";
+		host.hidden = false;
+	});
+}
+
 function shadowStyles(): void {
 	const host = region("Shadow notebook host");
 	const shadow = host.attachShadow({ mode: "open" });
@@ -396,6 +449,12 @@ switch (new URLSearchParams(location.search).get("scenario")) {
 		break;
 	case "native-inputs":
 		nativeInputs();
+		break;
+	case "hidden-host":
+		hiddenHost();
+		break;
+	case "reset-host":
+		resetHost();
 		break;
 	case "shadow":
 		shadowStyles();

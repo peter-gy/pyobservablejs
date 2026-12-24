@@ -29,7 +29,6 @@ def test_notebook_model_serializes_python_authored_nodes(
 
     assert model.spec == {
         "title": "Demo",
-        "theme": "air",
         "cells": [
             {
                 "id": 7,

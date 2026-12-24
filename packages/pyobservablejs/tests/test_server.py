@@ -505,6 +505,22 @@ def test_chromium_canvas_reads_and_png_pixel_density() -> None:
             )
 
 
+def test_png_holds_the_notebook_without_the_page_around_it() -> None:
+    def size(cell: str, **options: Any) -> tuple[int, int]:
+        with obs.Notebook(obs.js(cell), **options) as notebook:
+            return struct.unpack(">II", notebook.render_png()[16:24])
+
+    line = "display(document.createTextNode('one line'));"
+    tall = (
+        "const box = document.createElement('div');"
+        "box.style.height = '900px'; display(box);"
+    )
+    width, height = size(line)
+    assert size(line, theme="midnight") == (width, height)
+    assert height < 120
+    assert size(tall)[1] > 900
+
+
 def test_collecting_a_notebook_closes_its_engines(
     evaluation_engines: list[EngineHost],
 ) -> None:

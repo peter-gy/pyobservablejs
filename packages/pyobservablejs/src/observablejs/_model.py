@@ -92,7 +92,7 @@ class NotebookModel:
     """Prepared notebook data consumed by the widget layer."""
 
     title: str = "Untitled"
-    theme: Theme = "air"
+    theme: Theme | None = None
     nodes: tuple[NotebookNode, ...] = ()
     source: str = ""
     attachments: Mapping[str, FileAttachment] = dataclasses.field(default_factory=dict)
@@ -106,7 +106,6 @@ class NotebookModel:
             return {}
         return {
             "title": self.title,
-            "theme": self.theme,
             "cells": [node.to_spec() for node in self.nodes],
         }
 
@@ -120,14 +119,14 @@ class NotebookModel:
         return dataclasses.replace(self, imports={**self.imports, **imports})
 
     def to_html(self) -> str:
-        return self.source or serialize(self.spec)
+        return self.source or serialize({**self.spec, "theme": self.theme})
 
 
 def notebook_model_from_cells(
     cells: Sequence[NotebookCellInput],
     *,
     title: str,
-    theme: Theme,
+    theme: Theme | None,
     files: Mapping[str, FileInput] | None,
     base_path: str | pathlib.Path | None,
 ) -> NotebookModel:
