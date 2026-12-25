@@ -333,16 +333,6 @@ def _(mo, obs):
                     },
                 },
                 {
-                    "id": 9,
-                    "mode": "js",
-                    "value": """FileAttachment = () => {
-      const read = ({typed = false} = {}) => [{
-        label: typed ? 1 : "001", kind: "File table rows"
-      }];
-      return {csv: read, tsv: read};
-    }""",
-                },
-                {
                     "id": 10,
                     "mode": "table",
                     "name": "csvPreview",
@@ -381,6 +371,10 @@ def _(mo, obs):
         variables={
             "_table12_source": [{"label": "outside", "kind": "External table rows"}],
             "_table13": [{"label": "another", "kind": "External table rows"}],
+        },
+        files={
+            "codes.csv": "data:text/csv,label,kind%0A001,File table rows%0A",
+            "codes.tsv": "data:text/tab-separated-values,label%09kind%0A001%09File table rows%0A",
         },
     )
     table_view = table_notebook.view(

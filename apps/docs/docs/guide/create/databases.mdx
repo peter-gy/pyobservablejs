@@ -58,11 +58,13 @@ notebook = obs.Notebook(
 
 ## Query in a script
 
-SQLite works in [headless reads](../server.mdx) as is. DuckDB needs Chromium:
+A [headless read](../server.mdx) runs the same query without a browser:
 
 ```python
-notebook.data.using(engine="chromium")["totals"].to_polars()
+notebook.data["totals"].to_polars()
 ```
+
+The database client downloads from `esm.sh` the first time.
 
 ## Chart a query
 
@@ -84,7 +86,7 @@ obs.js(
 [file record](../../reference/file-attachments.mdx#accepted-files-values) with
 `"mimeType": "application/vnd.sqlite3"`.
 
-**DuckDB.** Name the file `.duckdb`. The browser runs DuckDB 1.32, which can't read the
+**DuckDB.** Name the file `.duckdb`. Cells run DuckDB-Wasm 1.32, which can't read the
 format that newer versions write by default. Choose an older format when you create
 the file:
 

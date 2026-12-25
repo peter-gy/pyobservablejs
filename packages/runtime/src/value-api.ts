@@ -1,5 +1,5 @@
 export type { RuntimeValue, Variables } from "./values";
-export { ownProperty, prototypeOf, runtimeValue, sameValue } from "./values";
+export { ownKeys, ownProperty, prototypeOf, runtimeValue, sameValue } from "./values";
 export {
 	isArray,
 	isBigInt,

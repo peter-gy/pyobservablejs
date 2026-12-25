@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import asyncio
 import dataclasses
-import sys
 from collections.abc import Iterator
 from operator import setitem
 from typing import Any, cast
@@ -177,10 +176,10 @@ def test_source_fetch_retains_the_document_and_fetches_once(
     notebook.close()
 
 
+@pytest.mark.usefixtures("without_engine")
 def test_browser_analysis_fills_cells_and_graph_without_an_engine(
-    browser: Browser, monkeypatch: pytest.MonkeyPatch
+    browser: Browser,
 ) -> None:
-    monkeypatch.setitem(sys.modules, "observablejs._engine", None)
     view, notebook = browser.view, browser.view.notebook
     assert view.graph is None
     assert list(view.data) == []

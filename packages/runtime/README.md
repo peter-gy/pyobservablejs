@@ -148,7 +148,12 @@ Notebook Kit supplies cell defaults, including mode-specific pinning. Set
 Notebook Kit SQL preserves the database client's native result, including columnar
 [Apache Arrow](https://arrow.apache.org/) tables. The Observable profile evaluates
 SQL cells as row arrays through the classic query implementation. Queries receive
-cell invalidation and can stream results.
+cell invalidation and can stream results. SQL cells of an `origin` with
+`format: "classic"` use that implementation in both profiles.
+
+In the Observable profile, `FileAttachment` and `DuckDBClient` are the classic
+library's, so queries return row arrays and `.arrow()` returns an Apache Arrow table.
+Notebook Kit's file supplies `.parquet()`, `.dsv()`, and `.duckdb()`.
 
 ## Inspect source and read data
 
@@ -274,12 +279,15 @@ profile and origin metadata in one source string: `{ source, attachments?,
 baseUrl? }`. A `NotebookSpec` response may also provide `runtimeProfile` and
 `origin`. `origin` may contain `id`, `version`, `format`, and a `resolutions`
 mapping from notebook specifiers to pinned references. Explicit revisions take
-precedence over that mapping. Ordinary JavaScript module imports continue to
-use browser module loading.
+precedence over that mapping. `modes` names the cell languages that an
+ObservableHQ document labeled `js`. The runtime restores them from the syntax of
+each `ojs` cell. Ordinary JavaScript module imports continue to use browser module
+loading.
 
 Notebook Kit compiles each dependency with its declared language. Observable
 Runtime owns module identity, reactive imports, and `import with` derivation.
-Imported cells evaluate when required. Disposing the mount aborts pending source
+Imported cells evaluate when required. A cell with a syntax error fails only the
+imports of the names that it assigns. Disposing the mount aborts pending source
 requests and disposes dependency generators and attachment registries.
 
 ## Headless hosts and discovery

@@ -22,6 +22,9 @@ def notebook_reference(specifier: str) -> str:
     """Return the reference that a notebook import resolves to."""
 
     value = specifier.strip().removeprefix("observable:")
+    if "://" not in value:
+        # Copied links end in a query such as ?collection=@d3/charts.
+        value = value.split("?", 1)[0]
     if "://" in value:
         url = urllib.parse.urlsplit(value)
         if url.scheme not in {"http", "https"} or url.netloc not in {

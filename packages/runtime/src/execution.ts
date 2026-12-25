@@ -44,6 +44,14 @@ export function defineCompiledRuntimeCell(
 ): DefineState {
 	const state: DefineState = { root, expanded: [], variables: [] };
 	runtime.define(state, definition, observer);
+	const { output = "", autoview, automutable } = definition;
+	const kind = autoview ? "viewof" : automutable ? "mutable" : null;
+	if (kind) {
+		const { main } = runtime;
+		// Notebook Kit's imports look up the views and mutables that they pass on by these names.
+		const name = output.replace(autoview ? "viewof$" : "initial ", "");
+		state.variables.push(main.import(`${kind}$${name}`, `${kind} ${name}`, main));
+	}
 	return state;
 }
 

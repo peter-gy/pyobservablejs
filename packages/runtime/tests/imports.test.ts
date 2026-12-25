@@ -362,3 +362,99 @@ test("preserves dollar signs in ordinary imported names", async () => {
 	mounts.push(mount);
 	expect((await mount.read("result")).data).toBe(42);
 });
+
+test("imports the working cells of a notebook with a broken one", async () => {
+	const mount = mountNotebook(
+		document.createElement("div"),
+		{
+			cells: [
+				{ id: 1, mode: "ojs", value: 'import {answer} from "@example/broken"' },
+				{ id: 2, mode: "ojs", value: 'import {half} from "@example/broken"' },
+			],
+		},
+		{
+			resolveNotebook: async () => ({
+				source: {
+					cells: [
+						{ id: 1, mode: "ojs", value: "answer = 42" },
+						{ id: 2, mode: "ojs", value: "half = answer /" },
+					],
+				},
+			}),
+		},
+	);
+	mounts.push(mount);
+	expect((await mount.read("answer")).data).toBe(42);
+	await expect(mount.read("half")).rejects.toThrow("Unable to compile imported notebook");
+});
+
+function ojsCells(sources: Array<string>) {
+	return sources.map((value, index) => ({ id: index + 1, mode: "ojs" as const, value }));
+}
+
+test("passes views and mutables on to an imported notebook", async () => {
+	const mount = mountNotebook(
+		document.createElement("div"),
+		{
+			cells: ojsCells([
+				'viewof city = Object.assign(document.createElement("input"), {value: "Oslo"})',
+				"mutable count = 1",
+				"factor = 2",
+				'import {label, total} with {viewof city as place, mutable count as amount, factor} from "@example/inputs"',
+				"result = [label, total]",
+			]),
+		},
+		{
+			variables: { factor: 3 },
+			resolveNotebook: async () => ({
+				runtimeProfile: "observable",
+				source: {
+					cells: ojsCells([
+						'viewof place = document.createElement("input")',
+						"mutable amount = 0",
+						"factor = 0",
+						'label = place + " " + (viewof place).tagName',
+						"total = amount * factor + mutable amount",
+					]),
+				},
+			}),
+		},
+	);
+	mounts.push(mount);
+	await mount.ready();
+	expect((await mount.read("result")).data).toEqual(["Oslo INPUT", 4]);
+	mount.updateVariables({ factor: 5 });
+	await mount.ready();
+	expect((await mount.read("result")).data).toEqual(["Oslo INPUT", 6]);
+});
+
+test("keeps an imported notebook when a value that it receives changes", async () => {
+	const mount = mountNotebook(
+		document.createElement("div"),
+		{
+			cells: ojsCells([
+				"factor = 2",
+				"scale = unit * factor",
+				'import {total, token, unit} with {scale} from "@example/totals"',
+				"result = total",
+				"identity = token",
+			]),
+		},
+		{
+			variables: { factor: 3 },
+			resolveNotebook: async () => ({
+				runtimeProfile: "observable",
+				source: { cells: ojsCells(["unit = 10", "scale = 0", "total = scale + 1", "token = ({})"]) },
+			}),
+		},
+	);
+	mounts.push(mount);
+	await mount.ready();
+	expect((await mount.read("result")).data).toBe(31);
+	const { data: token } = await mount.read("identity");
+	mount.updateVariables({ factor: 5 });
+	await mount.ready();
+	expect((await mount.read("result")).data).toBe(51);
+	expect((await mount.read("identity")).data).toBe(token);
+	expect(mount.diagnostics).toEqual([]);
+});

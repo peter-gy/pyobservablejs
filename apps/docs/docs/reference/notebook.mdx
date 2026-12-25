@@ -182,8 +182,8 @@ page = notebook.render_html("summary")
 The result holds the displayed elements in notebook order. A cell that only defines
 variables displays nothing and adds nothing. The notebook's stylesheet and scripts
 are absent, so inputs in the result have no effect.
-`engine="chromium"` evaluates in headless Chromium, for cells that measure layout,
-draw on a canvas, or query DuckDB. Failed cells raise
+`engine="chromium"` evaluates in headless Chromium, for cells that use WebGL, measure
+layout, or read the pixels of a canvas. Failed cells raise
 [`obs.errors.NotebookError`](errors.mdx). See [Get HTML or an
 image](../guide/server.mdx#get-html-or-an-image).
 

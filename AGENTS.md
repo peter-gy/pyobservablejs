@@ -35,9 +35,9 @@ transport, and renderable view separate.
   embedded V8 bundle with Happy DOM, Node built-in shims, and `fetch` over host
   operations, and the Chromium page. It imports runtime and protocol, never
   widget or anywidget.
-- `packages/engine-rust/` owns the Rust `Engine`: V8 platform and
-  isolate threads, host operations, module loading, network policy, the module
-  cache, heap limits, and teardown. It has no Python dependency.
+- `packages/engine-rust/` owns the Rust `Engine`: V8 platform and isolate
+  threads, web workers, host operations, module loading, network policy, the
+  module cache, heap limits, and teardown. It has no Python dependency.
 - `packages/engine-python/` owns the private PyO3 extension
   `observablejs._engine` over that crate. `_host.py` and `_chromium.py` own the
   Python side of each engine.

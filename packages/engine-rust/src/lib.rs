@@ -14,11 +14,13 @@
 //! ```
 
 mod cache;
+mod control;
+mod engine;
 mod host;
 mod isolate;
 mod loader;
 mod network;
 mod worker;
 
+pub use engine::{Engine, EngineOptions, Error, Message};
 pub use network::Network;
-pub use worker::{Engine, EngineOptions, Error, Message};

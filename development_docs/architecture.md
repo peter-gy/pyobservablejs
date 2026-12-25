@@ -186,21 +186,26 @@ which answers source requests: first the exact reference, then the specifiers th
 Observable documents pin to it, then those names without a revision. Remaining references
 load from the document API when the network policy allows its host.
 
-`from_observablehq` reads `https://api.observablehq.com/document/<notebook>`,
-the record Notebook Kit's `notebooks download` command converts. Notebook pages
-on observablehq.com sit behind a browser challenge. `_observable_fetch.py`
-verifies the requested notebook id and revision. A record whose `resolutions`
-mark a cell `unsupported_mode` has lost that cell's language, and the model
-adapter rejects it.
-The controller model distinguishes classic `nodes` from native `cells` or
-`body.cells`. `_observable_legacy.py` lowers classic table, chart, SQL, and code
-nodes. Classic `js` becomes `ojs`. Native modes remain unchanged. Library
-version is independent of source shape: `stdlib: "1"` selects `observable`,
-and `"2"` selects `notebook-kit`. Missing declarations default to the source
-format's library.
+`from_observablehq` reads `https://api.observablehq.com/document/<notebook>`, the
+record Notebook Kit's `notebooks download` command converts. Notebook pages on
+observablehq.com sit behind a browser challenge. `_observable_fetch.py` verifies
+the requested notebook id and revision. Records label every kind of JavaScript
+cell `js` and list the lost languages as `unsupported_mode` resolutions. Python
+records them as `modes` in the origin, and `restoreLanguages` in runtime
+`languages.ts` assigns each cell the language that its syntax needs. Python reads
+the result from analysis. The adapter drops agent messages, which hold prose.
 
-Python lowers classic table and chart records to Notebook Kit cells. SQL source
-retains the classic query semantics when the source selects the classic library.
+The controller model distinguishes classic `nodes` from native `cells` or
+`body.cells`. `_observable_legacy.py` lowers each classic table, chart, SQL, and
+code node to one cell, with the calls that ObservableHQ compiles it to. Classic
+`js` becomes `ojs`. Native modes remain unchanged. Library version is independent
+of source shape: `stdlib: "1"` selects `observable`, and `"2"` selects
+`notebook-kit`. Missing declarations default to the source format's library.
+
+Table cells call the classic library's `__query`, and chart cells call `Plot.auto`.
+SQL cells of classic documents compile to `__query.sql`, which loads arrays, tables,
+and files into a database. The `observable` profile takes `FileAttachment` and
+`DuckDBClient` from the classic library, because its queries return row arrays.
 HTML exports retain the runtime profile and the source origin, including declared
 notebook resolutions.
 
@@ -217,6 +222,12 @@ share the view's Runtime lifecycle. Runtime disposal owns all cell variables, in
 the source loader releases attachment registries after runtime invalidation.
 Their cells remain lazy. Literal notebook imports require a source
 resolver for standalone TypeScript mounts.
+
+An `import … with` passes live variables of the notebook into the derived module,
+which stays loaded while they change. The passed values may themselves use names from
+that import. An update marks the cells that Observable Runtime will rerun as pending.
+`affected.ts` reads them from the live variables, because the static graph can't tell
+which imported names depend on a passed value.
 
 Modern cells containing notebook imports lower the bindings into private input
 variables before compilation, allowing calculations in the same cell to react
@@ -258,7 +269,8 @@ pending operations. An accepted empty report clears previous failures.
 normalization, Notebook Kit compilation and definitions, dependency selection,
 attachment scope, native value inventory, readiness, and diagnostics with browser
 mounts. A non-rendering observer replaces Notebook Kit's display inspector. The
-host supplies a DOM document. Neither a mounted view nor anywidget participates.
+host supplies a DOM document. Displayed elements join it in notebook order, so cells
+that query the page find them. Neither a mounted view nor anywidget participates.
 `cell-evaluation.ts` owns named-value observers and cell diagnostic attribution
 for both hosts; display and input observers remain in their respective hosts.
 
@@ -283,7 +295,9 @@ inside the bundle.
 | Module                                | Owns                                                                      |
 | ------------------------------------- | ------------------------------------------------------------------------- |
 | `packages/engine-python/src/lib.rs`   | The Python `Engine` class, error mapping, and GIL release while waiting   |
-| `packages/engine-rust/src/worker.rs`  | `Engine`, platform and isolate threads, message channels, and fork checks |
+| `packages/engine-rust/src/engine.rs`  | `Engine`, platform and isolate threads, message channels, and fork checks |
+| `packages/engine-rust/src/control.rs` | Stopping one isolate and observing its end from other threads             |
+| `packages/engine-rust/src/worker.rs`  | Web workers, each an isolate on its own thread that its owner stops       |
 | `packages/engine-rust/src/isolate.rs` | `JsRuntime` construction, the heap limit, bootstrap, and the event loop   |
 | `packages/engine-rust/src/host.rs`    | Host operations: send, receive, fetch, random bytes, and console capture  |
 | `packages/engine-rust/src/loader.rs`  | Embedded bundle chunks and remote ES module loading                       |

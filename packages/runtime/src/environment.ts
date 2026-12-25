@@ -1,9 +1,11 @@
-import { headlessRequire } from "./headless-require";
 import { NotebookRuntime, library, main as kit, runtime as kitRuntime } from "@observablehq/notebook-kit/runtime";
 import type { Module, RuntimeLibrary } from "@observablehq/runtime";
 import { Library } from "@observablehq/stdlib";
+import { html, svg } from "htl";
 import {
+	createClassicFileAttachment,
 	createFileAttachment,
+	createQueryHelper,
 	extendRuntimeFileAttachments,
 	loadDuckDBClient,
 	SQLiteDatabaseClient,
@@ -79,10 +81,11 @@ export function createRuntimeBuiltins(
 ) {
 	const scope = createRuntimeScope(root, options.baseUrl);
 	const scopedGenerators = createScopedGenerators(root);
+	const createFiles = options.runtimeProfile === "observable" ? createClassicFileAttachment : createFileAttachment;
 	const builtins: RuntimeLibrary = {
-		...selectRuntimeLibrary(options.runtimeProfile, options.headless),
-		DuckDBClient: () => loadDuckDBClient(attachmentRegistry),
-		FileAttachment: () => createFileAttachment(options.baseUrl, attachmentRegistry, options.headless),
+		...selectRuntimeLibrary(options.runtimeProfile),
+		DuckDBClient: () => loadDuckDBClient(attachmentRegistry, options.runtimeProfile),
+		FileAttachment: () => createFiles(options.baseUrl, attachmentRegistry, options.headless),
 		SQLite: library.SQLite,
 		SQLiteDatabaseClient: () => SQLiteDatabaseClient,
 		document: () => scope.document,
@@ -107,25 +110,22 @@ export function assertNoRuntimeBuiltinCollisions(runtime: NotebookRuntime, varia
 	assertNoBuiltinCollisions(variables, builtinNames);
 }
 
-function selectRuntimeLibrary(profile: RuntimeProfile = "notebook-kit", headless = false): RuntimeLibrary {
+function selectRuntimeLibrary(profile: RuntimeProfile = "notebook-kit"): RuntimeLibrary {
 	if (profile !== "observable") {
-		return library;
+		// Data cells of classic documents query their source with the classic helper.
+		return Object.assign({}, library, { __query: createQueryHelper });
 	}
-	if (headless) {
-		const previous = Library.require;
-		try {
-			Library.require = headlessRequire();
-			return Object.assign({}, library, new Library());
-		} finally {
-			Library.require = previous;
-		}
-	}
+	// HTML cells compile to htl, so the page has it without a request.
+	return Object.assign({}, library, createClassicLibrary(), { __query: createQueryHelper, htl: () => ({ html, svg }) });
+}
+
+function createClassicLibrary(): Library {
 	// d3-require pairs a global AMD callback with its module queue. Independently
 	// loaded bundles must share that loader before creating classic libraries.
 	// SAFETY: This versioned symbol stores the upstream loader across bundle instances.
 	const realm = globalThis as typeof globalThis & { [observableRequire]?: typeof Library.require };
 	Library.require = realm[observableRequire] ??= Library.require;
-	return Object.assign({}, library, new Library());
+	return new Library();
 }
 
 function toNotebookRuntimeBuiltins(builtins: RuntimeLibrary): NotebookRuntimeBuiltins {

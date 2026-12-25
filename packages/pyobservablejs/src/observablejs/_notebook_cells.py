@@ -55,9 +55,16 @@ class NotebookCell:
 
     @property
     def mode(self) -> str:
-        """Notebook Kit cell mode, such as ``"js"`` or ``"sql"``."""
+        """Notebook Kit cell mode, such as ``"js"`` or ``"sql"``.
 
-        return self._owner._nodes[self._index].mode
+        ObservableHQ documents label JavaScript and TypeScript cells alike, so
+        analysis reads the mode of such a cell from its syntax.
+        """
+
+        mode = self._owner._nodes[self._index].mode
+        if mode == "ojs" and self._owner._model.lost_modes:
+            return self._analysis.mode
+        return mode
 
     @property
     def source(self) -> str:
@@ -178,7 +185,10 @@ class NotebookCell:
         return self._owner.data[self]
 
     def __repr__(self) -> str:
-        return f"NotebookCell({self.key or self.index!r}, mode={self.mode!r})"
+        mode = self._owner._nodes[self._index].mode
+        if (analysis := self._owner._analysis_cache) is not None:
+            mode = analysis.cells[self._index].mode
+        return f"NotebookCell({self.key or self.index!r}, mode={mode!r})"
 
 
 class Cells(Sequence[NotebookCell]):

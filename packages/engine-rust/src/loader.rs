@@ -9,13 +9,10 @@ use std::{
     collections::HashMap,
     future::{self, Future},
     pin::Pin,
-    sync::{Arc, OnceLock, RwLock},
+    sync::{OnceLock, RwLock},
 };
 
-use crate::{
-    cache::ModuleCache,
-    network::{self, Network},
-};
+use crate::{isolate::Resources, network};
 
 mod engine {
     include!(concat!(env!("OUT_DIR"), "/engine_modules.rs"));
@@ -39,12 +36,9 @@ fn compiled(specifier: &ModuleSpecifier) -> SourceCodeCacheInfo {
     }
 }
 
-/// Load the embedded engine modules, and notebook imports from `data:` and
-/// HTTP(S) URLs under the engine's network policy.
-pub struct Loader {
-    pub network: Arc<Network>,
-    pub cache: Arc<ModuleCache>,
-}
+/// Load the embedded engine modules, and notebook imports from `blob:`, `data:`,
+/// and HTTP(S) URLs under the engine's network policy.
+pub struct Loader(pub Resources);
 
 impl ModuleLoader for Loader {
     fn resolve(
@@ -85,10 +79,10 @@ impl ModuleLoader for Loader {
                     }),
             );
         }
-        let (network, cache) = (self.network.clone(), self.cache.clone());
+        let resources = self.0.clone();
         let specifier = specifier.clone();
         ModuleLoadResponse::Async(Box::pin(async move {
-            let module = network::module(network, cache, specifier.clone()).await?;
+            let module = network::module(resources, specifier.clone()).await?;
             Ok(ModuleSource::new_with_redirect(
                 module_type,
                 ModuleSourceCode::String(module.source.clone().into()),

@@ -45,6 +45,7 @@ class ImportInfo:
 
 @dataclasses.dataclass(frozen=True)
 class CellAnalysis:
+    mode: str
     defines: tuple[str, ...]
     references: tuple[str, ...]
     runtime_names: frozenset[str]
@@ -118,6 +119,7 @@ def decode_analysis(value: object, notebook: Notebook) -> NotebookAnalysis:
         defines = wire_strings(cell["defines"])
         cells.append(
             CellAnalysis(
+                mode=wire_string(cell["mode"]),
                 defines=defines,
                 references=wire_strings(cell["references"]),
                 runtime_names=frozenset(

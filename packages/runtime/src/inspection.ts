@@ -63,7 +63,7 @@ export type NotebookInspection = Readonly<{
 export function inspectNotebook(source: string | NotebookSpec, options: InspectOptions = {}): NotebookInspection {
 	const normalized = normalizeNotebook(source, options);
 	const { notebook, theme, runtimeProfile, origin } = normalized;
-	return inspectAnalysis(notebook, analyzeNotebook(notebook, options.keys, runtimeProfile), {
+	return inspectAnalysis(notebook, analyzeNotebook(notebook, options.keys, normalized), {
 		...options,
 		theme,
 		runtimeProfile,

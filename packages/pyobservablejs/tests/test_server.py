@@ -877,14 +877,6 @@ def test_supplied_imports_keep_their_own_attachments_and_imports() -> None:
             assert bound.data["total"].to_python() == 12
 
 
-def test_duckdb_in_the_embedded_engine_names_the_engines_that_run_it() -> None:
-    with (
-        obs.Notebook(obs.sql("SELECT 1 AS x", key="rows", output="rows")) as notebook,
-        pytest.raises(obs.errors.NotebookError, match="headless Chromium"),
-    ):
-        notebook.data["rows"].to_python()
-
-
 def test_grouped_maps_are_read_as_dictionaries() -> None:
     with obs.Notebook(
         obs.js(

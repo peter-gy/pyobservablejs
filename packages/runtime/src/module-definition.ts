@@ -1,11 +1,12 @@
-import type { ModuleDefinition, VariableDefinition, RuntimeValue } from "@observablehq/runtime";
+import type { Cell } from "@observablehq/notebook-kit";
+import type { Module, ModuleDefinition, VariableDefinition, RuntimeValue } from "@observablehq/runtime";
 import { analyzeNotebook, notebookDefinedNamesFromAnalysis } from "./graph";
 import { createRuntimeDefinition } from "./definition";
 import { bindDatabaseBuiltins, createRuntimeBuiltins } from "./environment";
 import { registerAttachments } from "./attachments";
 import { isCallable } from "./value-kind";
 import type { ImportModule } from "./import-code";
-import type { NormalizedNotebook, NotebookSource } from "./source";
+import type { NormalizedNotebook, NotebookOrigin, NotebookSource } from "./source";
 import { defineModuleCell, nextModuleCellId } from "./module-cell";
 
 export type LoadedNotebook = NormalizedNotebook & Pick<NotebookSource, "attachments" | "baseUrl">;
@@ -19,16 +20,7 @@ export function createNotebookModule(
 	headless = false,
 ): ModuleDefinition {
 	const { notebook, origin, runtimeProfile, attachments: attachmentInfo = {}, baseUrl } = record;
-	const analysis = analyzeNotebook(notebook, [], runtimeProfile);
-	const failure = analysis.cells.find((cell) => cell.definition === null);
-	if (failure) {
-		throw Object.assign(
-			new Error(
-				`Unable to compile imported notebook ${origin?.id ?? "notebook"}, cell ${failure.cell.id}: ${String(failure.error)}`,
-			),
-			{ cause: failure.error },
-		);
-	}
+	const analysis = analyzeNotebook(notebook, [], record);
 	const names = notebookDefinedNamesFromAnalysis(analysis);
 	return (native) => {
 		signal.throwIfAborted();
@@ -56,6 +48,7 @@ export function createNotebookModule(
 		bindDatabaseBuiltins(main, attachments);
 		const defineCell = (cell: (typeof analysis.cells)[number]) => {
 			if (!cell.definition) {
+				defineBrokenCell(main, cell.cell, origin, cell.error);
 				return;
 			}
 			for (const imported of cell.definition.importDefinitions ?? []) {
@@ -76,4 +69,22 @@ export function createNotebookModule(
 		}
 		return main;
 	};
+}
+
+/** Fail the names that a cell with a syntax error assigns. Other cells still import. */
+function defineBrokenCell(module: Module, cell: Cell, origin: NotebookOrigin | undefined, cause: unknown): void {
+	const [, prefix = "", name] =
+		/^\s*(viewof\s+|mutable\s+)?([\p{ID_Start}$_][\p{ID_Continue}$]*)\s*=/u.exec(cell.value) ?? [];
+	if (!name) {
+		return;
+	}
+	const fail = () => {
+		throw new Error(
+			`Unable to compile imported notebook ${origin?.id ?? "notebook"}, cell ${cell.id}: ${String(cause)}`,
+			{ cause },
+		);
+	};
+	for (const defined of new Set([name, `${prefix.trim()} ${name}`.trim()])) {
+		module.define(defined, [], fail);
+	}
 }

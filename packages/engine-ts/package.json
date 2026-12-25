@@ -13,9 +13,14 @@
 		"@pyobservablejs/protocol": "workspace:*",
 		"@pyobservablejs/runtime": "workspace:*",
 		"buffer": "catalog:",
-		"happy-dom": "catalog:"
+		"css-select": "catalog:",
+		"css-what": "catalog:",
+		"d3-color": "catalog:",
+		"happy-dom": "catalog:",
+		"parse5": "catalog:"
 	},
 	"devDependencies": {
+		"@types/d3-color": "catalog:",
 		"@types/node": "catalog:",
 		"vite-plus": "catalog:"
 	}

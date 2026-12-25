@@ -36,7 +36,8 @@
 		"@observablehq/stdlib": "catalog:",
 		"@uwdata/flechette": "catalog:",
 		"acorn-walk": "catalog:",
-		"apache-arrow": "catalog:"
+		"apache-arrow": "catalog:",
+		"htl": "catalog:"
 	},
 	"devDependencies": {
 		"@types/node": "catalog:",

@@ -7,6 +7,7 @@ import {
 	isReactElement,
 	isString,
 	javaScriptKind,
+	ownKeys,
 	ownProperty,
 	prototypeOf,
 	reactElementName,
@@ -213,7 +214,7 @@ function toWireValueNode<Value>(value: Value, context: WireContext, depth: numbe
 		return { [TYPE_KEY]: "set", value: Array.from(value, (item) => toWireValueNode(item, context, depth + 1)) };
 	}
 	const entries: WireRecord = {};
-	for (const key in value) {
+	for (const key of ownKeys(value)) {
 		consumeWireBudget(context.budget, 1, key.length * 6);
 		const descriptor = ownProperty(value, key);
 		if (!descriptor?.enumerable || !("value" in descriptor)) {
@@ -431,7 +432,7 @@ function sameWireValueNode<Left, Right>(left: Left, right: Right, context: WireC
 }
 
 function ownEnumerableDataEntries(value: object): Array<[string, RuntimeValue]> {
-	return Object.keys(value).flatMap((key) => {
+	return ownKeys(value).flatMap((key) => {
 		const property = ownProperty(value, key);
 		return property && "value" in property ? [[key, property.value] satisfies [string, RuntimeValue]] : [];
 	});

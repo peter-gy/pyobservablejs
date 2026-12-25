@@ -1,8 +1,9 @@
 import { deserialize, toNotebook } from "@observablehq/notebook-kit";
 import type { Notebook, NotebookSpec } from "@observablehq/notebook-kit";
 import type { AttachmentInfo } from "./attachment-info";
+import { restoreLanguages } from "./languages";
 import type { Theme } from "./themes";
-import { isNumber, isObjectValue, isString } from "./value-kind";
+import { isArray, isNumber, isObjectValue, isString } from "./value-kind";
 
 export type RuntimeProfile = "notebook-kit" | "observable";
 
@@ -11,6 +12,8 @@ export type NotebookOrigin = {
 	version?: number | null;
 	format?: "classic" | "notebook-kit";
 	resolutions?: Readonly<Record<string, string>>;
+	/** Cell languages that the document lost, by ObservableHQ's names. */
+	modes?: ReadonlyArray<string>;
 };
 
 export type NotebookSource = {
@@ -36,13 +39,13 @@ type SourceOptions = { runtimeProfile?: RuntimeProfile; origin?: NotebookOrigin 
 export function normalizeNotebook(source: string | NotebookSpec, options: SourceOptions = {}): NormalizedNotebook {
 	if (!isString(source)) {
 		return {
-			notebook: toNotebook(source),
+			notebook: restoreLanguages(toNotebook(source), options.origin),
 			theme: source.theme ?? null,
 			runtimeProfile: options.runtimeProfile ?? "notebook-kit",
 			origin: options.origin,
 		};
 	}
-	const document = new DOMParser().parseFromString(source, "text/html");
+	const document = parseNotebookPage(source);
 	const root = document.querySelector("notebook");
 	const profile = root?.getAttribute("data-pyobservablejs-runtime-profile") ?? options.runtimeProfile ?? "notebook-kit";
 	if (profile !== "observable" && profile !== "notebook-kit") {
@@ -52,11 +55,30 @@ export function normalizeNotebook(source: string | NotebookSpec, options: Source
 	const origin = encodedOrigin ? parseNotebookOrigin(JSON.parse(encodedOrigin)) : options.origin;
 	const notebook = deserialize(source, { parser: { parseFromString: () => document } });
 	return {
-		notebook,
+		notebook: restoreLanguages(notebook, origin),
 		theme: root?.getAttribute("theme")?.trim() ? (notebook.theme ?? null) : null,
 		runtimeProfile: profile,
 		origin,
 	};
+}
+
+const CELL = /<script\b[^>]*>[^]*?<\/script/gi;
+const COMMENT = "<!--";
+const GUARDED_COMMENT = "<!\uE000--";
+
+/**
+ * Parse Notebook Kit HTML. Its cells escape every `</script`, yet HTML ignores the
+ * end tag of a cell that holds a comment with a `<script>`, so comments are guarded.
+ */
+function parseNotebookPage(source: string): Document {
+	const guarded = source.replaceAll(CELL, (cell) => cell.replaceAll(COMMENT, GUARDED_COMMENT));
+	const document = new DOMParser().parseFromString(guarded, "text/html");
+	if (guarded !== source) {
+		for (const cell of document.querySelectorAll("notebook script")) {
+			cell.textContent = cell.textContent.replaceAll(GUARDED_COMMENT, COMMENT);
+		}
+	}
+	return document;
 }
 
 export function parseNotebookOrigin<Value>(value: Value): NotebookOrigin {
@@ -91,5 +113,9 @@ export function parseNotebookOrigin<Value>(value: Value): NotebookOrigin {
 			Object.defineProperty(resolutions, name, { value: resolution, enumerable: true });
 		}
 	}
-	return { id, version, format, resolutions };
+	const modes = "modes" in value ? value.modes : [];
+	if (!isArray(modes) || !modes.every(isString)) {
+		throw new Error("Notebook modes must be strings");
+	}
+	return { id, version, format, resolutions, modes };
 }

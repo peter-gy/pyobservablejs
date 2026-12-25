@@ -18,6 +18,8 @@ export type RuntimeCellDefinition = Omit<NotebookKitDefinition, "body"> & {
 	rootInput?: number;
 	/** Definitions of the notebook imports lowered out of this cell. */
 	importDefinitions?: Array<RuntimeCellDefinition>;
+	/** Names of this notebook that the `with` clause of an import passes on. */
+	injections?: Array<string>;
 };
 
 interface DisplayOverride {

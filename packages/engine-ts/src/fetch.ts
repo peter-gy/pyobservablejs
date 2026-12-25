@@ -315,6 +315,36 @@ function hostResponse(result: HostResponse, requested: string): EngineResponse {
 	return response;
 }
 
+/** Serve a `blob:` URL, or the byte range of it that a request names. */
+export function blobResponse(
+	host: Pick<EngineHost, "blob">,
+	method: string,
+	url: string,
+	range: string | null,
+): HostResponse {
+	const blob = host.blob(url);
+	if (blob === null || method !== "GET") {
+		throw new TypeError(blob === null ? `Blob URL is unavailable: ${url}` : `Blob URLs do not support ${method}`);
+	}
+	const { mediaType, body } = blob;
+	const [, first, last] = /^bytes=(\d*)-(\d*)$/.exec(range ?? "") ?? [];
+	if (!first && !last) {
+		const headers = ["content-type", mediaType, "content-length", String(body.length)];
+		return { status: 200, statusText: "OK", url, headers, body };
+	}
+	const start = first ? Number(first) : Math.max(0, body.length - Number(last));
+	const end = first && last ? Math.min(Number(last) + 1, body.length) : body.length;
+	const part = body.slice(start, end);
+	const position = `bytes ${start}-${end - 1}/${body.length}`;
+	return {
+		status: 206,
+		statusText: "Partial Content",
+		url,
+		headers: ["content-type", mediaType, "content-length", String(part.length), "content-range", position],
+		body: part,
+	};
+}
+
 /** Bind `fetch` to the host's network operation and its policy. */
 export function createFetch(host: Pick<EngineHost, "fetch" | "blob">) {
 	return async function fetch(input: string | URL | EngineRequest, init?: RequestOptions): Promise<EngineResponse> {
@@ -322,13 +352,7 @@ export function createFetch(host: Pick<EngineHost, "fetch" | "blob">) {
 		const { signal } = request;
 		signal.throwIfAborted();
 		if (request.url.startsWith("blob:")) {
-			const blob = host.blob(request.url);
-			if (blob === null) {
-				throw new TypeError(`Blob URL is unavailable: ${request.url}`);
-			}
-			const response = new EngineResponse(blob, { headers: [["content-type", blob.type]] });
-			response.url = request.url;
-			return response;
+			return hostResponse(blobResponse(host, request.method, request.url, request.headers.get("range")), request.url);
 		}
 		const body = request.body === null ? null : await request.bytes();
 		const pending = host.fetch({ method: request.method, url: request.url, headers: [...request.headers], body });

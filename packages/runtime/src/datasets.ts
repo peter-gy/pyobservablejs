@@ -23,7 +23,7 @@ import {
 	javaScriptKind,
 } from "./value-kind";
 import { isReactElement } from "./react-element";
-import { ownProperty, prototypeOf, runtimeValue } from "./values";
+import { ownKeys, ownProperty, prototypeOf, runtimeValue } from "./values";
 import type { RuntimeValue } from "./values";
 
 export type ColumnInfo = Readonly<{ name: string; type: string; nullable: boolean | null }>;
@@ -411,7 +411,8 @@ function arraySchema(value: Array<RuntimeValue>, sample: ReadonlyArray<RuntimeVa
 	const schema = ownProperty(value, "schema")?.value;
 	const fields = dataArray(schema) ?? dataArray(dataProperty(schema, "fields"));
 	if (fields?.every(isNativeField)) {
-		return nativeColumns(fields);
+		// A join can repeat a column that the rows hold once.
+		return [...new Map(nativeColumns(fields).map((column) => [column.name, column])).values()];
 	}
 	// CSV headers describe the input, not rows subsequently replaced or extended.
 	// Nonempty arrays use their actual fields; empty files retain their headers.
@@ -524,7 +525,7 @@ function rowNames(rows: ReadonlyArray<RuntimeValue>): Array<string> {
 			continue;
 		}
 		const arrow = isArrowRow(row);
-		for (const name of Object.keys(row)) {
+		for (const name of ownKeys(row)) {
 			if (names.has(name)) {
 				continue;
 			}
@@ -575,7 +576,7 @@ function validateRowProperties(rows: ReadonlyArray<RuntimeValue>, columns?: Read
 		if (!isObjectValue(row)) {
 			continue;
 		}
-		for (const key of columns ?? Object.keys(row)) {
+		for (const key of columns ?? ownKeys(row)) {
 			const descriptor = ownProperty(row, key);
 			if (!descriptor || (!descriptor.enumerable && !columns)) {
 				continue;
@@ -614,7 +615,7 @@ function validateNestedValues(columns: ReadonlyArray<ReadonlyArray<RuntimeValue>
 			}
 		} else if (isRow(value)) {
 			validateRowProperties([value]);
-			for (const name of Object.keys(value)) {
+			for (const name of ownKeys(value)) {
 				visit(ownValue(value, name), depth + 1);
 			}
 		}

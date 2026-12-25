@@ -68,6 +68,8 @@ declare module "@observablehq/runtime" {
 
 	export class Variable {
 		_module: Module;
+		_inputs: Array<Variable>;
+		_outputs: Set<Variable>;
 		_observer: ObserverOption;
 		_version: number;
 		_shadow: Map<string, Variable>;
