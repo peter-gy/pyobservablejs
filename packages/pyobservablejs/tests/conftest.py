@@ -223,7 +223,7 @@ def comment_nodes() -> CommentNodes:
 def without_engine(monkeypatch: pytest.MonkeyPatch) -> None:
     """Act like the pure wheel, which ships no embedded engine."""
 
-    from observablejs import _analyzer
+    from observablejs import _library
 
     monkeypatch.setitem(sys.modules, "observablejs._engine", None)
-    monkeypatch.setattr(_analyzer, "_shared", _analyzer._SharedEngine())
+    monkeypatch.setattr(_library, "_shared", _library._SharedEngine())

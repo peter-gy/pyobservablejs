@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import dataclasses
 import pathlib
-from collections.abc import Mapping, Sequence
+from collections.abc import Mapping
 from types import MappingProxyType
 from typing import (
     TYPE_CHECKING,
@@ -20,50 +20,18 @@ from typing import (
     overload,
 )
 
-from ._analysis import ImportBinding, ImportInfo
+from ._cells import Cell, CellFormat, CellMode
 from ._data import AsyncDataReference, DataCatalog, DataReference, DataSource
 from ._datasets import ColumnInfo, DataDescription, DatasetInfo
 from ._file_access import AsyncFileReference, FileReference
 from ._graph import DependencyEdge, NotebookGraph
+from ._inspection import ImportBinding, ImportInfo
 from .errors import DiagnosticCell, ErrorDetail, Origin
 
 if TYPE_CHECKING:
-    from ._cells import Cell
     from ._notebook_cells import NotebookCell
 
-CellMode: TypeAlias = Literal[
-    "js",
-    "ts",
-    "tsx",
-    "ojs",
-    "md",
-    "html",
-    "tex",
-    "dot",
-    "sql",
-    "sql.view",
-    "node",
-    "python",
-    "r",
-]
-CellFormat: TypeAlias = Literal[
-    "text",
-    "blob",
-    "buffer",
-    "json",
-    "csv",
-    "tsv",
-    "jpeg",
-    "gif",
-    "webp",
-    "png",
-    "arrow",
-    "parquet",
-    "html",
-    "svg",
-    "xml",
-]
-CellSelector: TypeAlias = Union[str, "Cell", "NotebookCell"]
+CellSelector: TypeAlias = Union[str, Cell, "NotebookCell"]
 
 NotebookTheme: TypeAlias = Literal[
     "air",
@@ -165,130 +133,8 @@ class FileSnapshot(Mapping[str, str | int]):
             return default
 
 
-class ObservableSource(TypedDict, total=False):
-    """Source record embedded in ObservableHQ node data."""
-
-    name: str
-    type: str
-    dialect: str
-
-
-class ObservableDisplay(TypedDict, total=False):
-    """Display configuration embedded in ObservableHQ node data."""
-
-    mode: str
-
-
-class ObservableData(TypedDict, total=False):
-    """Data configuration embedded in an ObservableHQ node."""
-
-    source: ObservableSource
-    operations: Mapping[str, object]
-    config: Mapping[str, object]
-    display: ObservableDisplay
-
-
-class ObservableNode(TypedDict, total=False):
-    """One classic Observable document node."""
-
-    id: int | str
-    mode: str
-    value: object
-    name: str | None
-    pinned: bool
-    hidden: bool
-    database: str
-    format: str
-    output: str
-    data: ObservableData
-
-
-class ObservableFile(TypedDict, total=False):
-    """One classic Observable attachment record."""
-
-    name: str
-    download_url: str
-    mime_type: str
-    size: int
-    create_time: str
-
-
-class ObservableAttachment(TypedDict, total=False):
-    """One attachment from a native Observable notebook model."""
-
-    id: str
-    name: str
-    href: str
-    type: str
-    lastModified: int | float
-    size: int
-
-
-class ObservableCell(TypedDict, total=False):
-    """One native Observable Notebook Kit cell."""
-
-    id: int
-    mode: CellMode
-    value: str
-    pinned: bool
-    hidden: bool
-    output: str
-    database: str
-    format: str
-    since: str | int | float
-
-
-class ObservableBody(TypedDict, total=False):
-    """Native notebook source embedded in a public Observable page."""
-
-    title: str
-    cells: Sequence[ObservableCell]
-    files: Sequence[ObservableAttachment]
-    stdlib: Literal["1", "2"]
-    theme: Theme
-    titling: str
-
-
-class ObservableResolution(TypedDict):
-    """A classic notebook dependency or standard-library resolution."""
-
-    type: str
-    specifier: str
-    value: str
-
-
-class _ObservableDocumentMetadata(TypedDict, total=False):
-    """Identity shared by Observable source records."""
-
-    id: str
-    version: int
-    latest_version: int
-    title: str
-
-
-class ObservableClassicDocument(_ObservableDocumentMetadata, total=False):
-    """Classic Observable source with document nodes."""
-
-    nodes: Sequence[ObservableNode]
-    files: Sequence[ObservableFile]
-    stdlib: Literal["1", "2"]
-    theme: Theme
-    resolutions: Sequence[ObservableResolution]
-
-
-class ObservableNotebookModel(_ObservableDocumentMetadata, ObservableBody):
-    """Native Observable source with Notebook Kit cells."""
-
-
-class ObservablePageDocument(_ObservableDocumentMetadata, total=False):
-    """Public-page metadata containing a native notebook body."""
-
-    body: ObservableBody
-
-
-ObservableDocument: TypeAlias = (
-    ObservableClassicDocument | ObservableNotebookModel | ObservablePageDocument
-)
+ObservableDocument: TypeAlias = Mapping[str, object]
+"""A record of the ObservableHQ document API, with ``nodes`` or ``cells``."""
 
 
 CellStatus: TypeAlias = Literal["pending", "success", "error"]
@@ -439,19 +285,7 @@ __all__ = [
     "NotebookGraph",
     "NotebookState",
     "NotebookTheme",
-    "ObservableAttachment",
-    "ObservableBody",
-    "ObservableCell",
-    "ObservableClassicDocument",
-    "ObservableData",
-    "ObservableDisplay",
     "ObservableDocument",
-    "ObservableFile",
-    "ObservableNode",
-    "ObservableNotebookModel",
-    "ObservablePageDocument",
-    "ObservableResolution",
-    "ObservableSource",
     "Theme",
     "ThemePair",
     "ThemeSnapshot",

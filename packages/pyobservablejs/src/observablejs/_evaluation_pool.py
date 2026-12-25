@@ -61,8 +61,7 @@ class EvaluationPool:
             notebook = self._notebook
             notebook._controller._require_open()
             for selection, session in tuple(self._sessions.items()):
-                if session._closed or session._spec is not notebook._controller._spec:
-                    session.close()
+                if session._closed:
                     del self._sessions[selection]
             if indexes in self._sessions:
                 return self._sessions[indexes]

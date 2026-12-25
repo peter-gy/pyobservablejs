@@ -7,7 +7,7 @@ from collections.abc import Iterable, Mapping
 from functools import cached_property
 from typing import TYPE_CHECKING
 
-from ._graph_diagram import graph_to_d2, graph_to_mermaid
+from . import _diagrams
 
 if TYPE_CHECKING:
     from ._notebook_cells import NotebookCell
@@ -51,12 +51,15 @@ class NotebookGraph:
     def to_mermaid(self) -> str:
         """Return a Mermaid flowchart."""
 
-        return graph_to_mermaid(self)
+        return _diagrams.mermaid(self)
 
     def to_d2(self) -> str:
         """Return a D2 diagram."""
 
-        return graph_to_d2(self)
+        return _diagrams.d2(self)
+
+    def _defining(self, name: str) -> tuple[NotebookCell, ...]:
+        return tuple(cell for cell in self.cells if name in cell.defines)
 
     @cached_property
     def _upstream(self) -> Mapping[int, tuple[int, ...]]:

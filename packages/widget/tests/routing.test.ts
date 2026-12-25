@@ -16,8 +16,7 @@ import {
 describe("widget routing", () => {
 	test("a NotebookView resolves its session model without reverse widget rendering", async () => {
 		const session = createSession({
-			_spec: { cells: [{ id: 1, mode: "ojs", value: "answer = 42" }] },
-			_cell_keys: ["answer"],
+			_source: { cells: [{ id: 1, key: "answer", mode: "ojs", value: "answer = 42" }] },
 		});
 		const view = createView();
 		const host = createHost(new Map([["anywidget:session", session]]));
@@ -58,7 +57,7 @@ describe("widget routing", () => {
 
 	test("ignores a session lookup that resolves after the view closes", async () => {
 		const session = createSession({
-			_spec: { cells: [{ id: 1, mode: "ojs", value: "answer = 42" }] },
+			_source: { cells: [{ id: 1, mode: "ojs", value: "answer = 42" }] },
 		});
 		let resolveSession!: (model: typeof session) => void;
 		const pendingSession = new Promise<typeof session>((resolve) => {

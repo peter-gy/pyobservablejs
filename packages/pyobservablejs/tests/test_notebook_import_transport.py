@@ -51,6 +51,7 @@ def test_import_requests_share_source_and_cancel_independently(monkeypatch):
                         "type": "request",
                         "id": request_id,
                         "specifier": "@example/source",
+                        "requested": "@example/source",
                     },
                     [],
                 )
@@ -62,13 +63,8 @@ def test_import_requests_share_source_and_cancel_independently(monkeypatch):
             await asyncio.wait_for(received.wait(), 5)
             assert fetched == ["@example/source"]
             assert [reply["id"] for reply in replies] == ["active"]
-            source = replies[0]["result"]
-            restored = obs.Notebook.from_html(source["source"])
-            try:
-                assert restored.cells[0].mode == "ts"
-                assert restored.cells[0].source == "const answer: number = 42;"
-            finally:
-                restored.close()
+            document = replies[0]["result"]["source"]["document"]
+            assert document["body"]["cells"][0]["mode"] == "ts"
         finally:
             release.set()
             notebook.close()
@@ -102,6 +98,7 @@ def test_failed_imports_are_reported_and_can_be_retried(monkeypatch):
                         "type": "request",
                         "id": request_id,
                         "specifier": "@example/source",
+                        "requested": "@example/source",
                     },
                     [],
                 )
@@ -112,7 +109,8 @@ def test_failed_imports_are_reported_and_can_be_retried(monkeypatch):
                 "message": "source unavailable",
             }
             assert results[1]["id"] == "retry"
-            assert "const x = 1;" in results[1]["result"]["source"]
+            cells = results[1]["result"]["source"]["document"]["cells"]
+            assert cells[0]["value"] == "const x = 1;"
         finally:
             notebook.close()
 
@@ -149,6 +147,7 @@ def test_views_receive_supplied_imports_without_a_fetch(monkeypatch):
                     "type": "request",
                     "id": str(index),
                     "specifier": specifier,
+                    "requested": specifier,
                 },
                 [],
             )
@@ -156,8 +155,8 @@ def test_views_receive_supplied_imports_without_a_fetch(monkeypatch):
         for _ in range(2):
             reply = await asyncio.wait_for(replies.get(), 5)
             results[reply["id"]] = reply["result"]
-        assert results["0"] == {"source": middle.to_html(), "attachments": {}}
-        assert results["1"]["source"] == base.to_html()
+        assert results["0"] == {"source": middle._model.source, "attachments": {}}
+        assert results["1"]["source"] == base._model.source
         assert results["1"]["attachments"]["rates.csv"]["url"] == (
             "https://example.test/rates.csv"
         )

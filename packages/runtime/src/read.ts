@@ -56,7 +56,7 @@ export async function readNotebook(
 			throw new Error("Attachment reads use format bytes");
 		}
 		const name = attachmentName(selector.attachment);
-		if (!context.inspection.attachments.some((file) => file.name === name)) {
+		if (!knowsFile(context.inspection, name)) {
 			throw new Error("Unknown notebook attachment");
 		}
 		const file = createFileAttachment(context.baseUrl, context.attachments)(name);
@@ -193,4 +193,9 @@ async function readKey(value: RuntimeValue, key: string | number): Promise<Runti
 	}
 	const { data } = await readDataset(value, { format: "rows", offset: key, limit: 1 });
 	return isArray(data) ? data[0] : undefined;
+}
+
+/** Whether the notebook provides a file or one of its cells opens it. */
+function knowsFile({ attachments, cells }: NotebookInspection, name: string): boolean {
+	return Object.hasOwn(attachments, name) || cells.some(({ files }) => files.includes(name));
 }

@@ -14,15 +14,7 @@ from ._model import NotebookModel
 from ._variables import same_wire_value
 
 _VARIABLE_PREFIX = "_variable:"
-_SHARED_TRAITS = (
-    "_source",
-    "_spec",
-    "theme",
-    "_attachments",
-    "_view_values",
-    "_options",
-    "_cell_keys",
-)
+_SHARED_TRAITS = ("theme", "_view_values")
 
 
 class _NotebookSession(anywidget.AnyWidget):
@@ -35,22 +27,29 @@ class _NotebookSession(anywidget.AnyWidget):
 
     _esm = "export default { initialize() {} };"
     _model_role = traitlets.Unicode("session").tag(sync=True)
-    _source = traitlets.Unicode("").tag(sync=True)
-    _spec = traitlets.Dict().tag(sync=True)
+    _source = traitlets.Any().tag(sync=True)
     theme = traitlets.Any(default_value=None).tag(sync=True)
     _attachments = traitlets.Dict().tag(sync=True)
     _variable_names = traitlets.List(traitlets.Unicode()).tag(sync=True)
     _variable_update = traitlets.Dict().tag(sync=True)
     _view_values = traitlets.Dict().tag(sync=True)
-    _options = traitlets.Dict().tag(sync=True)
-    _cell_keys = traitlets.List(traitlets.Unicode()).tag(sync=True)
+    _show_source = traitlets.Bool().tag(sync=True)
 
-    def __init__(self, controller: NotebookController, model: NotebookModel) -> None:
+    def __init__(
+        self,
+        controller: NotebookController,
+        model: NotebookModel,
+        *,
+        show_source: bool,
+    ) -> None:
         self._controller = controller
         self._closed = False
         revision = controller.revision
         self._variables = _fields(revision.variables)
         super().__init__(
+            _source=model.source,
+            _attachments=dict(model.files),
+            _show_source=show_source,
             _variable_names=list(revision.variables),
             _variable_update=self._variable_update_for(revision) or {},
             **{name: getattr(controller, name) for name in _SHARED_TRAITS},

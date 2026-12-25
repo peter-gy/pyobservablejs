@@ -113,12 +113,12 @@ print(notebook.graph.external_references)
 This is static analysis, so an `error` of a cell outside the view is a separate
 finding from the displayed chart's execution. `external_references` also contains
 builtins and Python inputs. Its entries are not automatically missing variables.
-Without a native wheel, these members are available once a view is displayed.
+They need a native wheel or Pyodide.
 
 For imported cells, inspect `[(cell.key, cell.index, cell.mode) for cell in
 notebook.cells]` and use the actual canonical handle. Avoid inventing keys from
-a notebook's serialized id or JavaScript variable name. Prepared cells can
-include helpers, so their indexes need not match original document node indexes.
+a notebook's serialized id or JavaScript variable name. Agent messages of an
+ObservableHQ document are no cells, so indexes can differ from its node indexes.
 
 Inspect `cell.imports`, `cell.files`, and `cell.urls` when the failure concerns
 loading. An import record has the specifier and the URL that loads. A computed

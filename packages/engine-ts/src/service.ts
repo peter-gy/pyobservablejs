@@ -1,13 +1,12 @@
+import { definitionResult } from "./definition";
 import { source, options, variables, resolvedSource } from "./request";
-import { isNumber, isString } from "@pyobservablejs/runtime/values";
-import { inspectNotebook, createDiagnostic, DiagnosticError } from "@pyobservablejs/runtime/headless";
-import type { EvaluatedNotebook, Diagnostic, EvaluateOptions } from "@pyobservablejs/runtime/headless";
+import { isString } from "@pyobservablejs/runtime/values";
+import { createDiagnostic, DiagnosticError } from "@pyobservablejs/runtime/headless";
+import type { EvaluatedNotebook, Diagnostic, EvaluateOptions, NotebookInput } from "@pyobservablejs/runtime/headless";
 import {
 	revivePythonValue,
-	readSelector,
-	readOptions,
-	executeRead,
-	describeResponse,
+	answerRead,
+	discoverBefore,
 	encodeCellResult,
 	createWireBudget,
 } from "@pyobservablejs/protocol";
@@ -16,7 +15,7 @@ import type { WireRecord } from "@pyobservablejs/protocol";
 type Message = WireRecord;
 type Send = <Message extends object>(message: Message, buffers?: ReadonlyArray<DataView>) => void;
 type CreateNotebook = (
-	source: Parameters<typeof inspectNotebook>[0],
+	source: NotebookInput,
 	options: EvaluateOptions,
 ) => Omit<EvaluatedNotebook, "inspection"> & { readonly inspection: EvaluatedNotebook["inspection"] | null };
 
@@ -31,7 +30,10 @@ export function createService(send: Send, createNotebook: CreateNotebook) {
 	const pending = new Map<string, AbortController>();
 	const sources = new Map<string, { resolve(value: ResolvedSource): void; reject(cause: Error): void }>();
 
-	function resolveNotebook(specifier: Source, { signal }: { signal: AbortSignal }): Promise<ResolvedSource> {
+	function resolveNotebook(
+		specifier: Source,
+		{ requested, signal }: { requested: string; signal: AbortSignal },
+	): Promise<ResolvedSource> {
 		signal.throwIfAborted();
 		const id = `source-${++sourceId}`;
 		return new Promise((resolve, reject) => {
@@ -54,11 +56,11 @@ export function createService(send: Send, createNotebook: CreateNotebook) {
 				},
 			});
 			signal.addEventListener("abort", abort, { once: true });
-			send({ type: "source", id, specifier });
+			send({ type: "source", id, specifier, requested });
 		});
 	}
 
-	function snapshot(includeInspection = false) {
+	function snapshot() {
 		if (!notebook) {
 			throw new Error("Engine has no notebook");
 		}
@@ -66,16 +68,7 @@ export function createService(send: Send, createNotebook: CreateNotebook) {
 		const budget = createWireBudget();
 		const serialized = Object.fromEntries(
 			Object.entries(native.results).map(([index, result]) => {
-				const inspected = notebook?.inspection?.cells[Number(index)];
-				const cell = inspected
-					? {
-							index: inspected.index,
-							id: inspected.id,
-							key: inspected.key,
-							mode: inspected.mode,
-							source: inspected.source,
-						}
-					: undefined;
+				const cell = notebook?.inspection?.cells[Number(index)];
 				return [index, encodeCellResult(result, budget, { offset: 0, cell, origin: "engine" })];
 			}),
 		);
@@ -89,7 +82,6 @@ export function createService(send: Send, createNotebook: CreateNotebook) {
 				results: Object.fromEntries(Object.entries(serialized).map(([index, cell]) => [index, cell.value])),
 				errors: native.errors,
 			},
-			inspection: includeInspection ? notebook.inspection : undefined,
 			datasets: notebook.datasets,
 			diagnostics: [
 				...notebook.diagnostics,
@@ -112,8 +104,9 @@ export function createService(send: Send, createNotebook: CreateNotebook) {
 		try {
 			let result: unknown;
 			let buffers: Array<DataView> = [];
-			if (operation === "inspect") {
-				result = inspectNotebook(source(message.source), options(message.options));
+			const definition = definitionResult(message);
+			if (definition !== undefined) {
+				result = definition;
 			} else if (operation === "open") {
 				if (notebook) {
 					throw new Error("Engine already has a notebook");
@@ -125,7 +118,7 @@ export function createService(send: Send, createNotebook: CreateNotebook) {
 					resolveNotebook,
 				});
 				generation++;
-				result = snapshot(true);
+				result = snapshot();
 			} else {
 				if (!notebook) {
 					throw new Error("Engine has no notebook");
@@ -150,41 +143,14 @@ export function createService(send: Send, createNotebook: CreateNotebook) {
 						}
 						result = snapshot();
 						break;
-
-					case "describe": {
-						const value = await notebook.read(readSelector(message.selector), {
-							...readOptions(message.options),
-							format: "native",
-							signal: controller.signal,
-						});
-						result = describeResponse(value);
-						break;
-					}
-					case "discover": {
-						const deadline = message.deadline;
-						const signal = isNumber(deadline)
-							? AbortSignal.any([controller.signal, AbortSignal.timeout(Math.max(1, Math.floor(deadline)))])
-							: controller.signal;
-						try {
-							await notebook.discover({ signal });
-						} catch (error) {
-							if (!signal.aborted || controller.signal.aborted) {
-								throw error;
-							}
-						}
+					case "discover":
+						await discoverBefore(notebook, message.deadline, controller.signal);
 						result = snapshot();
 						break;
-					}
-					case "read": {
-						({ result, buffers } = await executeRead(
-							notebook,
-							readSelector(message.selector),
-							readOptions(message.options),
-							controller.signal,
-							"engine",
-						));
+					case "describe":
+					case "read":
+						({ result, buffers } = await answerRead(notebook, message, controller.signal, "engine"));
 						break;
-					}
 					default:
 						throw new Error(`Unknown engine operation: ${operation}`);
 				}

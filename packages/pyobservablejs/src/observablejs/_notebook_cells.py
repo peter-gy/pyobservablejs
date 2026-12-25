@@ -3,13 +3,14 @@
 from __future__ import annotations
 
 from collections.abc import Iterable, Sequence
-from typing import TYPE_CHECKING, overload
+from typing import TYPE_CHECKING, cast, overload
 
 from ._lookup import unknown_name
 
 if TYPE_CHECKING:
-    from ._analysis import CellAnalysis, ImportInfo
+    from ._cells import Cell
     from ._data import DataReference
+    from ._inspection import CellAnalysis, ImportInfo
     from ._notebook import Notebook
 
 
@@ -42,75 +43,72 @@ class NotebookCell:
         return self._index
 
     @property
+    def _cell(self) -> Cell:
+        return self._owner._model.cells[self._index]
+
+    @property
     def key(self) -> str | None:
         """Public identity, or ``None`` for an anonymous cell."""
 
-        return self._owner._nodes[self._index].key or None
+        return self._cell.key
 
     @property
     def id(self) -> int:
         """Notebook Kit serialization identifier."""
 
-        return self._owner._nodes[self._index].id
+        return cast(int, self._cell.id)
 
     @property
     def mode(self) -> str:
-        """Notebook Kit cell mode, such as ``"js"`` or ``"sql"``.
+        """Notebook Kit cell mode, such as ``"js"`` or ``"sql"``."""
 
-        ObservableHQ documents label JavaScript and TypeScript cells alike, so
-        analysis reads the mode of such a cell from its syntax.
-        """
-
-        mode = self._owner._nodes[self._index].mode
-        if mode == "ojs" and self._owner._model.lost_modes:
-            return self._analysis.mode
-        return mode
+        return self._cell.mode
 
     @property
     def source(self) -> str:
-        """Prepared Notebook Kit source."""
+        """Source text of the cell."""
 
-        return self._owner._nodes[self._index].value
+        return self._cell.source
 
     @property
     def display(self) -> bool:
         """Whether the cell displays its value implicitly."""
 
-        return not self._owner._nodes[self._index].hidden
+        return self._cell.display
 
     @property
     def pinned(self) -> bool:
         """Whether views can show the cell's source."""
 
-        return self._owner._nodes[self._index].pinned
+        return self._cell.pinned
 
     @property
     def output(self) -> str | None:
         """Name that a Markdown, HTML, or SQL cell gives to its value."""
 
-        return self._owner._nodes[self._index].output
+        return self._cell.output
 
     @property
     def database(self) -> str | None:
         """Database that a SQL cell queries."""
 
-        return self._owner._nodes[self._index].database
+        return self._cell.database
 
     @property
     def format(self) -> str | None:
         """Output format of a server-side cell."""
 
-        return self._owner._nodes[self._index].format
+        return self._cell.format
 
     @property
-    def since(self) -> str | int | float | None:
+    def since(self) -> str | float | None:
         """Oldest acceptable time of a cached SQL result."""
 
-        return self._owner._nodes[self._index].since
+        return self._cell.since
 
     @property
     def _analysis(self) -> CellAnalysis:
-        return self._owner._analyze().cells[self._index]
+        return self._owner._model.inspection.analysis[self._index]
 
     @property
     def defines(self) -> tuple[str, ...]:
@@ -185,10 +183,7 @@ class NotebookCell:
         return self._owner.data[self]
 
     def __repr__(self) -> str:
-        mode = self._owner._nodes[self._index].mode
-        if (analysis := self._owner._analysis_cache) is not None:
-            mode = analysis.cells[self._index].mode
-        return f"NotebookCell({self.key or self.index!r}, mode={mode!r})"
+        return f"NotebookCell({self.key or self.index!r}, mode={self.mode!r})"
 
 
 class Cells(Sequence[NotebookCell]):

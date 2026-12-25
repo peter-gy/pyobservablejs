@@ -1,6 +1,12 @@
 import { createDiagnostic, DiagnosticError } from "@pyobservablejs/runtime/diagnostics";
 import type { DiagnosticOrigin } from "@pyobservablejs/runtime/diagnostics";
-import type { NotebookRead, ReadSelector, ReadOptions } from "@pyobservablejs/runtime";
+import type {
+	DatasetDescription,
+	MountedNotebook,
+	NotebookRead,
+	ReadSelector,
+	ReadOptions,
+} from "@pyobservablejs/runtime";
 import {
 	isArray,
 	javaScriptKind,
@@ -281,7 +287,7 @@ function isTypedArray<Value>(value: Value): value is Value & ArrayLike<number | 
 	return ArrayBuffer.isView(value) && !(value instanceof DataView);
 }
 
-export async function executeRead(
+async function executeRead(
 	notebook: { read(selector: ReadSelector, options: ReadOptions): Promise<NotebookRead> },
 	selector: ReadSelector,
 	options: WireReadOptions,
@@ -331,8 +337,41 @@ export async function executeRead(
 	}
 }
 
-export function describeResponse(value: NotebookRead) {
-	return { kind: javaScriptKind(value.data), dataset: value.dataset ?? null };
+type Reader = Pick<MountedNotebook, "read" | "discover" | "datasets" | "diagnostics">;
+
+/** Answer a request for one value: its shape for `describe`, and the value otherwise. */
+export async function answerRead(
+	notebook: Reader,
+	params: WireRecord,
+	signal: AbortSignal,
+	origin: DiagnosticOrigin,
+): Promise<ReadResponse | { result: { kind: string; dataset: DatasetDescription | null }; buffers: Array<DataView> }> {
+	const selector = readSelector(params.selector);
+	const options = readOptions(params.options);
+	if (params.operation !== "describe") {
+		return executeRead(notebook, selector, options, signal, origin);
+	}
+	const { data, dataset = null } = await notebook.read(selector, { ...options, format: "native", signal });
+	return { result: { kind: javaScriptKind(data), dataset }, buffers: [] };
+}
+
+/** Evaluate until the deadline in milliseconds, and list the datasets that exist by then. */
+export async function discoverBefore(
+	notebook: Reader,
+	deadline: WireValue | undefined,
+	signal: AbortSignal,
+): ReturnType<Reader["discover"]> {
+	const bounded = isNumber(deadline)
+		? AbortSignal.any([signal, AbortSignal.timeout(Math.max(1, Math.floor(deadline)))])
+		: signal;
+	try {
+		return await notebook.discover({ signal: bounded });
+	} catch (error) {
+		if (!bounded.aborted || signal.aborted) {
+			throw error;
+		}
+		return { datasets: notebook.datasets, errors: notebook.diagnostics, pending: true };
+	}
 }
 
 /** Every own key, or the names of a table row that repeats one, which JavaScript refuses to list. */

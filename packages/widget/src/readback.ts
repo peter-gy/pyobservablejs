@@ -1,6 +1,6 @@
 import { isNumber } from "@pyobservablejs/runtime/values";
 import { errorDetails } from "@pyobservablejs/runtime";
-import type { Diagnostic, NotebookState } from "@pyobservablejs/runtime";
+import type { CellInspection, Diagnostic, NotebookState } from "@pyobservablejs/runtime";
 import { readCaptureState } from "./model";
 import { isRecord, resultKey } from "./model";
 import type { AnyWidgetModel, WidgetModel, WireResult } from "./model";
@@ -80,7 +80,7 @@ export class ReadbackPublisher {
 		);
 	}
 
-	start(): (state: NotebookState) => void {
+	start(): (state: NotebookState, cells?: ReadonlyArray<CellInspection>) => void {
 		const previous = this.#pending ?? this.#model.get("_readback");
 		this.#pending = undefined;
 		this.#cells.clear();
@@ -107,7 +107,7 @@ export class ReadbackPublisher {
 				errors: [],
 			});
 		}
-		return (state) => {
+		return (state, inspected = []) => {
 			if (this.#closed || !this.captureState || generation !== this.#generation || state.inputRevision === null) {
 				return;
 			}
@@ -115,7 +115,7 @@ export class ReadbackPublisher {
 			const cells = new Map<string, CachedCell>();
 			const results = Object.fromEntries(
 				Object.entries(state.results).map(([index, result]) => {
-					const cell = this.#serializeCell(index, result, offset, budget);
+					const cell = this.#serializeCell(index, result, offset, budget, inspected[Number(index)]);
 					cells.set(index, cell);
 					return [index, cell.value];
 				}),
@@ -195,6 +195,7 @@ export class ReadbackPublisher {
 		result: NotebookState["results"][number],
 		offset: number,
 		budget: WireBudget,
+		cell: CellInspection | undefined,
 	): CachedCell {
 		const cached = this.#cells.get(index);
 		// Runtime cells publish pending before replacing captured values.
@@ -210,10 +211,6 @@ export class ReadbackPublisher {
 			return cached;
 		}
 		const available = { ...budget };
-		const inspected = this.#model.get("_inspection")?.value?.cells[Number(index)];
-		const cell = inspected
-			? { index: inspected.index, id: inspected.id, key: inspected.key, mode: inspected.mode, source: inspected.source }
-			: undefined;
 		const { value, diagnostics } = encodeCellResult(result, budget, { offset, cell, origin: "widget" });
 		return {
 			revision: result.revision,

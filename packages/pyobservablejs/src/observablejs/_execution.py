@@ -5,13 +5,12 @@ from __future__ import annotations
 import asyncio
 import threading
 import weakref
-from collections.abc import AsyncGenerator, Callable, Generator
+from collections.abc import AsyncGenerator, Generator
 from contextlib import asynccontextmanager, contextmanager
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Self
 
 from . import errors
-from ._analysis import decode_analysis
 from ._data import Selection
 from ._datasets import DatasetInfo, ReadFormat, decode_datasets, decode_read
 from ._host import (
@@ -20,6 +19,7 @@ from ._host import (
     EngineName,
     EngineReply,
     Network,
+    SourceResolver,
     validate_network,
 )
 from ._imports import NotebookImports
@@ -72,7 +72,6 @@ class Evaluation:
         self._sync_lock = threading.Lock()
         self._snapshot_lock = threading.Lock()
         self._revision = controller.revision
-        self._spec = controller._spec
         self._imports = NotebookImports(notebook._model)
         self._host = _start_engine(engine, scale, self._network, self._load_import)
         self._finalizer = weakref.finalize(self, self._host.close)
@@ -89,20 +88,16 @@ class Evaluation:
             controller = self._notebook._controller
             try:
                 controller._require_open()
-                if self._spec is not controller._spec:
-                    raise errors.StaleViewError("Notebook definition changed")
                 self._revision = controller.revision
                 self._accept(
                     self._request(
                         "open",
                         timeout=self._timeout,
-                        source=controller._source
-                        or {**controller._spec, "theme": controller.theme},
+                        source=self._notebook._source(),
                         options={
-                            "keys": controller._cell_keys,
                             "selection": self._indexes,
                             "variables": self._revision.variables,
-                            "attachments": controller._attachments,
+                            "attachments": self._notebook._model.files,
                         },
                     )
                 )
@@ -231,8 +226,6 @@ class Evaluation:
         with self._transport_guard(), self._sync_lock:
             controller = self._notebook._controller
             controller._require_open()
-            if self._spec is not controller._spec:
-                raise errors.StaleViewError("Notebook definition changed")
             revision = controller.revision
             if revision is self._revision:
                 return
@@ -293,17 +286,13 @@ class Evaluation:
             raise errors.ProtocolError("Notebook response has no result")
 
     def _accept_snapshot(self, value: Any) -> None:
-        required = {"generation", "state", "datasets", "diagnostics"}
         if (
             not isinstance(value, dict)
-            or not required <= set(value)
-            or set(value) - required - {"inspection"}
+            or set(value) != {"generation", "state", "datasets", "diagnostics"}
             or not isinstance(value["generation"], str)
         ):
             raise errors.ProtocolError("Invalid server snapshot")
         notebook = self._notebook
-        if "inspection" in value and notebook._analysis_cache is None:
-            notebook._analysis_cache = decode_analysis(value["inspection"], notebook)
         revision, state = decode_state(notebook, self._indexes, value["state"])
         snapshot = _Snapshot(
             revision,
@@ -319,9 +308,9 @@ class Evaluation:
             if previous is None or snapshot.revision > previous.revision:
                 self._snapshot = snapshot
 
-    def _load_import(self, specifier: str) -> dict[str, Any]:
+    def _load_import(self, reference: str, requested: str) -> dict[str, Any]:
         return self._imports.load(
-            specifier, network=self._network, timeout=self._timeout
+            reference, requested, network=self._network, timeout=self._timeout
         )
 
     def close(self) -> None:
@@ -350,7 +339,7 @@ def _start_engine(
     engine: EngineName,
     scale: float,
     network: Network,
-    source: Callable[[str], dict[str, Any]],
+    source: SourceResolver,
 ) -> EngineHost:
     if engine == "chromium":
         from ._chromium import ChromiumEngine

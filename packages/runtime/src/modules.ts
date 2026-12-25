@@ -1,11 +1,11 @@
 import type { NotebookRuntime } from "@observablehq/notebook-kit/runtime";
 import type { ModuleDefinition } from "@observablehq/runtime";
-import { resolveNotebookReference } from "./import-code";
+import { notebookSourceUrl, resolveNotebookReference } from "./import-code";
 import type { ImportModule } from "./import-code";
 import { bindRuntimeImporter } from "./module-context";
 import { createNotebookModule } from "./module-definition";
 import type { LoadedNotebook } from "./module-definition";
-import { normalizeNotebook } from "./source";
+import { isDocument, normalizeNotebook } from "./source";
 import type { NotebookOrigin, ResolveNotebook } from "./source";
 
 export function connectNotebookImports(
@@ -29,13 +29,9 @@ export function connectNotebookImports(
 			const reference = resolveNotebookReference(requested, parent);
 			let pending = sources.get(reference);
 			if (!pending) {
-				pending = resolve(reference, { signal: lifetime.signal }).then((record) => ({
-					...normalizeNotebook(record.source, {
-						runtimeProfile: "runtimeProfile" in record ? record.runtimeProfile : undefined,
-						origin: "origin" in record ? record.origin : undefined,
-					}),
-					attachments: record.attachments,
-					baseUrl: record.baseUrl,
+				pending = resolve(reference, { requested, signal: lifetime.signal }).then((record) => ({
+					...normalizeNotebook(record.source, record),
+					baseUrl: record.baseUrl ?? (isDocument(record.source) ? notebookSourceUrl(reference) : undefined),
 				}));
 				sources.set(reference, pending);
 				pending.catch(() => {
@@ -53,6 +49,8 @@ export function connectNotebookImports(
 				context.version,
 				record.runtimeProfile,
 				Object.entries(resolutions).sort(([a], [b]) => a.localeCompare(b)),
+				// Hosts can supply one document twice with different files.
+				Object.entries(record.attachments).map(([name, { url }]) => [name, url]),
 			]);
 			let define = definitions.get(key);
 			if (!define) {

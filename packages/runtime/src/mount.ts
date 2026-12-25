@@ -1,25 +1,27 @@
 import { PendingDisplays } from "./displays";
 import { readyState } from "./ready";
 import { selectedIndexes } from "./selection";
-import type { NotebookOrigin, ResolveNotebook } from "./source";
-import type { Notebook, NotebookSpec } from "@observablehq/notebook-kit";
+import type { NormalizedNotebook, NotebookInput, ResolveNotebook, SourceOptions } from "./source";
 import { normalizeNotebook } from "./source";
-import type { AttachmentInfo } from "./attachment-info";
-import { notebookViewIndexes, renderNotebookView } from "./composition";
+import { renderNotebookView } from "./composition";
 import type { RenderSession } from "./composition";
 import { CLASS_NAMES, createNotebookRoot, prepareNotebookShell, showNotebookError } from "./dom";
 import { assertNoRuntimeBuiltinCollisions } from "./environment";
 import type { NotebookOptions } from "./environment";
-import type { RuntimeProfile } from "./source";
 import { affectedIndexes } from "./affected";
-import { analyzeNotebook, notebookAffectedIndexes, notebookViewNamesFromAnalysis } from "./graph";
+import {
+	analyzeNotebook,
+	notebookAffectedIndexes,
+	notebookDependencyIndexes,
+	notebookViewNamesFromAnalysis,
+} from "./graph";
 import type { NotebookAnalysis } from "./graph";
 import { createRuntimeInputs } from "./inputs";
 import { createRuntimeSession } from "./session";
 import { EvaluationState } from "./state";
 import type { NotebookState } from "./state";
 import { styleNotebook } from "./themes";
-import type { Theme } from "./themes";
+import type { Theme } from "./theme";
 import { createRuntimeViewSync, writeProgrammaticViewValue } from "./view-inputs";
 import type { RuntimeValue, Variables } from "./values";
 import { inspectAnalysis } from "./inspection";
@@ -31,16 +33,12 @@ import type { ReadSelector, ReadOptions, NotebookRead } from "./read";
 import { createDiagnostic, DiagnosticCollector, DiagnosticError } from "./diagnostics";
 import type { Diagnostic, DiagnosticContext } from "./diagnostics";
 
-export type MountOptions = {
-	origin?: NotebookOrigin;
+export type MountOptions = SourceOptions & {
 	resolveNotebook?: ResolveNotebook;
 	variables?: Variables;
 	inputs?: Variables;
 	selection?: ReadonlyArray<number>;
-	keys?: ReadonlyArray<string>;
-	attachments?: Record<string, AttachmentInfo>;
 	baseUrl?: string;
-	runtimeProfile?: RuntimeProfile;
 	/** Overrides the source's theme. Null continues the page around the notebook. */
 	theme?: Theme | null;
 	showSource?: boolean;
@@ -70,8 +68,7 @@ export type MountedNotebook = {
 	dispose(): void;
 };
 
-type PreparedNotebook = {
-	notebook: Notebook;
+type PreparedNotebook = NormalizedNotebook & {
 	analysis: NotebookAnalysis;
 	selected: ReadonlySet<number>;
 	indexes: ReadonlySet<number>;
@@ -80,11 +77,7 @@ type PreparedNotebook = {
 
 const mountedElements = new WeakSet<HTMLElement>();
 
-export function mountNotebook(
-	el: HTMLElement,
-	source: string | NotebookSpec,
-	options: MountOptions = {},
-): MountedNotebook {
+export function mountNotebook(el: HTMLElement, source: NotebookInput, options: MountOptions = {}): MountedNotebook {
 	options.signal?.throwIfAborted();
 	if (mountedElements.has(el)) {
 		throw new Error("Notebook element already has a live mount");
@@ -130,7 +123,6 @@ export function mountNotebook(
 				}
 			: undefined,
 	);
-	const keys = [...(options.keys ?? [])];
 	let prepared: PreparedNotebook | undefined;
 	let variables = { ...options.variables };
 	let inputs = { ...options.inputs };
@@ -175,32 +167,30 @@ export function mountNotebook(
 		try {
 			if (!prepared) {
 				const normalized = normalizeNotebook(source, options);
-				options = { ...options, runtimeProfile: normalized.runtimeProfile, origin: normalized.origin };
-				const { notebook } = normalized;
 				if (theme === undefined) {
 					({ theme } = normalized);
 				}
-				const selected = selectedIndexes(options.selection, notebook.cells.length);
-				const analysis = analyzeNotebook(notebook, [], options);
+				const selected = selectedIndexes(options.selection, normalized.notebook.cells.length);
+				const analysis = analyzeNotebook(normalized);
 				prepared = {
-					notebook,
+					...normalized,
 					analysis,
 					selected,
-					indexes: notebookViewIndexes(analysis, selected),
-					inspection: inspectAnalysis(notebook, analysis, { ...options, theme: normalized.theme, keys }),
+					indexes: notebookDependencyIndexes(analysis, selected),
+					inspection: inspectAnalysis(normalized, analysis),
 				};
 			}
 			const { notebook, analysis, selected, indexes } = prepared;
-			state.syncGraph(attempt, analysis, indexes, keys);
+			state.syncGraph(attempt, analysis, indexes);
 			prepareNotebookShell(el);
 			const root = createNotebookRoot(el);
 			restyle = styleNotebook(root, theme ?? null, attemptSignal);
 			const runtimeOptions: NotebookOptions = {
 				variables,
-				attachments: options.attachments ?? {},
+				attachments: prepared.attachments,
 				baseUrl: options.baseUrl ?? el.ownerDocument.baseURI,
-				runtimeProfile: options.runtimeProfile,
-				origin: options.origin,
+				runtimeProfile: prepared.runtimeProfile,
+				origin: prepared.origin,
 				resolveNotebook: options.resolveNotebook,
 				showSource: options.showSource ?? false,
 			};
@@ -242,7 +232,7 @@ export function mountNotebook(
 								cell: {
 									index: target.index,
 									id: target.cell.id,
-									key: keys[target.index] ?? "",
+									key: target.graph.key,
 									mode: target.cell.mode,
 									source: target.cell.value,
 								},
@@ -310,7 +300,6 @@ export function mountNotebook(
 				session,
 				readback: state,
 				attempt,
-				cellKeys: keys,
 			});
 		} catch (error) {
 			diagnostics.report(

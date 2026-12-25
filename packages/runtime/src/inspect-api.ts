@@ -1,11 +1,5 @@
 export { inspectNotebook } from "./inspection";
-export type {
-	NotebookInspection,
-	CellInspection,
-	NotebookImport,
-	ImportBinding,
-	AttachmentInspection,
-	InspectOptions,
-} from "./inspection";
+export { notebookHtml } from "./source";
+export type { NotebookInspection, CellInspection, NotebookImport, ImportBinding } from "./inspection";
 export type { NotebookGraph, CellGraph, GraphEdge } from "./graph";
-export type { NotebookSpec, CellSpec } from "@observablehq/notebook-kit";
+export type { NotebookInput, SourceOptions } from "./source";

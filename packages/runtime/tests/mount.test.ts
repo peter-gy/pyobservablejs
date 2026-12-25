@@ -177,12 +177,12 @@ describe("native notebook mounting", () => {
 				el,
 				{
 					cells: [
-						{ id: 1, mode: "ojs", value: "x = 2" },
-						{ id: 2, mode: "ojs", value: "answer = x * 3" },
+						{ id: 1, key: "x", mode: "ojs", value: "x = 2" },
+						{ id: 2, key: "answer", mode: "ojs", value: "answer = x * 3" },
 						{ id: 3, mode: "ojs", value: "unrelated = 99" },
 					],
 				},
-				{ selection: [1], keys: ["x", "answer", "unrelated"], variables: { x: 4 } },
+				{ selection: [1], variables: { x: 4 } },
 			),
 		);
 		await settled(mount);

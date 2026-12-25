@@ -1,7 +1,7 @@
 import { library } from "@observablehq/notebook-kit/runtime";
 import { afterEach, expect, test, vi } from "vite-plus/test";
 import { inspectNotebook, mountNotebook } from "../src";
-import type { NotebookSpec } from "../src";
+import type { NotebookInput } from "../src";
 import { evaluateNotebook } from "../src/evaluate";
 
 const mounts: Array<{ dispose(): void }> = [];
@@ -12,7 +12,7 @@ afterEach(() => {
 	vi.restoreAllMocks();
 });
 
-test("indexes declared and referenced attachments in source order", () => {
+test("lists provided and referenced attachments in source order", () => {
 	const info = inspectNotebook(
 		{
 			cells: [
@@ -23,11 +23,8 @@ test("indexes declared and referenced attachments in source order", () => {
 		},
 		{ attachments: { "unused.csv": { url: "https://example.test/unused.csv" } } },
 	);
-	expect(info.attachments.map(({ name, cells }) => ({ name, cells }))).toEqual([
-		{ name: "unused.csv", cells: [] },
-		{ name: "z.csv", cells: [0, 2] },
-		{ name: "a.csv", cells: [1] },
-	]);
+	expect(Object.keys(info.attachments)).toEqual(["unused.csv"]);
+	expect(info.missing).toEqual(["z.csv", "a.csv"]);
 });
 
 test.each(["mounted", "headless"])("reads everything a cell displays from a %s notebook", async (host) => {
@@ -38,7 +35,7 @@ test.each(["mounted", "headless"])("reads everything a cell displays from a %s n
 		element?.remove();
 		return element;
 	});
-	const source: NotebookSpec = {
+	const source: NotebookInput = {
 		cells: [
 			{ id: 1, mode: "js", value: 'const label = "b"; display(html`<b>${label}</b>`); display(html`<i>i</i>`);' },
 			{ id: 2, mode: "ojs", value: "answer = 42" },
@@ -81,12 +78,9 @@ test("identifies attachments by their path relative to the notebook", () => {
 		},
 		{ attachments: { "./rows.csv": { url: "data:text/csv,x" } } },
 	);
-	expect(info.attachments).toEqual([
-		{ name: "rows.csv", url: "data:text/csv,x", cells: [0, 1] },
-		{ name: "logo.png", url: null, cells: [2] },
-		{ name: "chinook.db", url: null, cells: [3] },
-		{ name: url, url, cells: [4] },
-	]);
+	expect(info.attachments).toEqual({ "rows.csv": { url: "data:text/csv,x" } });
+	expect(info.missing).toEqual(["logo.png", "chinook.db"]);
+	expect(info.cells[4]?.files).toEqual([url]);
 });
 
 test("inspects React cells with typed props, components, and imports inside JSX", () => {
@@ -107,16 +101,16 @@ function Row({name, load}: {name: string; load?: () => Promise<unknown>}) {
 			},
 		],
 	});
-	expect(info.cells.map((cell) => cell.error)).toEqual([undefined, undefined]);
+	expect(info.cells.map((cell) => cell.error)).toEqual([null, null]);
 	expect(info.cells.map((cell) => new Set(cell.references))).toEqual([
 		new Set(["JSX", "total"]),
 		new Set(["JSX", "Row"]),
 	]);
 	expect(info.cells[1]?.urls).toEqual(["/rows"]);
-	expect(info.graph.edges).toEqual([{ from: 1, to: 2, variable: "Row" }]);
-	expect(info.imports.map(({ cell, kind, resolved }) => ({ cell, kind, resolved }))).toEqual([
-		{ cell: 0, kind: "static", resolved: "https://esm.sh/d3-format@3" },
-		{ cell: 1, kind: "dynamic", resolved: "https://esm.sh/d3-array@3" },
+	expect(info.edges).toEqual([{ from: 1, to: 2, variable: "Row" }]);
+	expect(info.cells.map(({ imports }) => imports.map(({ kind, resolved }) => [kind, resolved]))).toEqual([
+		[["static", "https://esm.sh/d3-format@3"]],
+		[["dynamic", "https://esm.sh/d3-array@3"]],
 	]);
 });
 
@@ -124,10 +118,9 @@ test("inspects imports in SQL database metadata", () => {
 	const info = inspectNotebook({
 		cells: [{ id: 1, mode: "sql", value: "SELECT 1", database: 'var:(await import("npm:x"))', hidden: true }],
 	});
-	expect(info.cells[0]?.error).toBeUndefined();
-	expect(info.imports).toEqual([
+	expect(info.cells[0]?.error).toBeNull();
+	expect(info.cells[0]?.imports).toEqual([
 		{
-			cell: 0,
 			kind: "dynamic",
 			source: "npm:x",
 			resolved: "https://esm.sh/x",
@@ -141,8 +134,8 @@ test("treats Notebook Kit output names as metadata rather than source", () => {
 	const info = inspectNotebook({
 		cells: [{ id: 1, mode: "html", value: "<b>content</b>", output: '{missing = await import("npm:x")}' }],
 	});
-	expect(info.cells[0]?.error).toBeUndefined();
-	expect(info.imports).toEqual([]);
+	expect(info.cells[0]?.error).toBeNull();
+	expect(info.cells[0]?.imports).toEqual([]);
 });
 
 test("inspects constant dynamic import targets and preserves computed targets", () => {
@@ -158,7 +151,7 @@ test("inspects constant dynamic import targets and preserves computed targets", 
 			{ id: 3, mode: "ojs", value: 'module = import("npm:d3-array")' },
 		],
 	});
-	expect(info.imports.map(({ source, resolved }) => ({ source, resolved }))).toEqual([
+	expect(info.cells.flatMap(({ imports }) => imports).map(({ source, resolved }) => ({ source, resolved }))).toEqual([
 		{ source: "npm:d3-array", resolved: "https://esm.sh/d3-array" },
 		{ source: "npm:d3-scale", resolved: "https://esm.sh/d3-scale" },
 		{ source: null, resolved: null },
@@ -184,10 +177,9 @@ const values: number[] = range(3);
 			},
 		],
 	});
-	expect(info.cells[0]?.error).toBeUndefined();
-	expect(info.imports).toEqual([
+	expect(info.cells[0]?.error).toBeNull();
+	expect(info.cells[0]?.imports).toEqual([
 		{
-			cell: 0,
 			kind: "static",
 			source: "npm:d3-array",
 			resolved: "https://esm.sh/d3-array",
@@ -202,7 +194,7 @@ test("inspects complete source, imports, attachments, and diagnostics without ev
 		{
 			title: "Research source",
 			cells: [
-				{ id: 11, mode: "ojs", value: "rows = FileAttachment('records.csv').csv()" },
+				{ id: 11, key: "data", mode: "ojs", value: "rows = FileAttachment('records.csv').csv()" },
 				{ id: 12, mode: "ojs", value: "count = rows.length" },
 				{ id: 13, mode: "ojs", value: 'import {chart as plot} with {rows as data} from "@example/charts"' },
 				{ id: 14, mode: "ts", value: 'const module = (await import("npm:d3-array@3")) as object;' },
@@ -211,7 +203,6 @@ test("inspects complete source, imports, attachments, and diagnostics without ev
 			],
 		},
 		{
-			keys: ["data", "count"],
 			attachments: { "records.csv": { url: "https://example.test/records.csv", mimeType: "text/csv" } },
 		},
 	);
@@ -223,10 +214,9 @@ test("inspects complete source, imports, attachments, and diagnostics without ev
 		files: ["records.csv"],
 	});
 	expect(info.cells[4]?.error).toContain("SyntaxError");
-	expect(info.graph.edges).toContainEqual({ from: 11, to: 12, variable: "rows" });
-	expect(info.imports).toEqual([
+	expect(info.edges).toContainEqual({ from: 11, to: 12, variable: "rows" });
+	expect(info.cells.flatMap(({ imports }) => imports)).toEqual([
 		{
-			cell: 2,
 			kind: "static",
 			source: "@example/charts",
 			resolved: "https://observablehq.com/@example/charts",
@@ -234,7 +224,6 @@ test("inspects complete source, imports, attachments, and diagnostics without ev
 			injections: [{ imported: "rows", local: "data" }],
 		},
 		{
-			cell: 3,
 			kind: "dynamic",
 			source: "npm:d3-array@3",
 			resolved: "https://esm.sh/d3-array@3",
@@ -242,9 +231,9 @@ test("inspects complete source, imports, attachments, and diagnostics without ev
 			injections: [],
 		},
 	]);
-	expect(info.attachments).toEqual([
-		{ name: "records.csv", url: "https://example.test/records.csv", mimeType: "text/csv", cells: [0] },
-	]);
+	expect(info.attachments).toEqual({
+		"records.csv": { url: "https://example.test/records.csv", mimeType: "text/csv" },
+	});
 	expect(Object.isFrozen(info.cells[0]?.references)).toBe(true);
 });
 
@@ -524,15 +513,12 @@ test("HTML reads leave out what a superseded run displays", async () => {
 });
 
 test("a dependent cell names the input that failed", async () => {
-	const notebook = evaluateNotebook(
-		{
-			cells: [
-				{ id: 1, mode: "js", value: "const source = missing + 1;" },
-				{ id: 2, mode: "js", value: "const total = source * 2;" },
-			],
-		},
-		{ keys: ["source", "total"] },
-	);
+	const notebook = evaluateNotebook({
+		cells: [
+			{ id: 1, mode: "js", value: "const source = missing + 1;" },
+			{ id: 2, mode: "js", value: "const total = source * 2;" },
+		],
+	});
 	mounts.push(notebook);
 	await expect(notebook.read("source")).rejects.toThrow(/^missing is not defined$/);
 	await expect(notebook.read("total")).rejects.toThrow("source failed: missing is not defined");

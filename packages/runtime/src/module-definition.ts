@@ -9,7 +9,7 @@ import type { ImportModule } from "./import-code";
 import type { NormalizedNotebook, NotebookOrigin, NotebookSource } from "./source";
 import { defineModuleCell, nextModuleCellId } from "./module-cell";
 
-export type LoadedNotebook = NormalizedNotebook & Pick<NotebookSource, "attachments" | "baseUrl">;
+export type LoadedNotebook = NormalizedNotebook & Pick<NotebookSource, "baseUrl">;
 
 export function createNotebookModule(
 	root: HTMLElement,
@@ -19,8 +19,8 @@ export function createNotebookModule(
 	cleanups: Array<() => void>,
 	headless = false,
 ): ModuleDefinition {
-	const { notebook, origin, runtimeProfile, attachments: attachmentInfo = {}, baseUrl } = record;
-	const analysis = analyzeNotebook(notebook, [], record);
+	const { origin, runtimeProfile, attachments: attachmentInfo, baseUrl } = record;
+	const analysis = analyzeNotebook(record);
 	const names = notebookDefinedNamesFromAnalysis(analysis);
 	return (native) => {
 		signal.throwIfAborted();

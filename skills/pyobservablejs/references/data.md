@@ -30,9 +30,10 @@ value lives. A rendered element has no Python value. Use
 | No network, or selected hosts                       | `notebook.data.using(network=False)` or a list of hosts |
 | Current browser inputs, or a host with a pure wheel | `view.data`                                             |
 
-`notebook.data` runs in the V8 engine of the native wheels. The pure wheel, which
-Pyodide installs, raises `ImportError` for `notebook.data`, `notebook.graph`, and
-rendering until a displayed view reports its analysis to `notebook.graph`.
+`notebook.data` runs in the V8 engine of the native wheels. In Pyodide, notebooks
+open and analyze, and `notebook.data` and rendering raise `ImportError`. Read
+`view.data` there. On other platforms without a native wheel, only notebooks written
+in Python work, in views.
 Chromium needs `pyobservablejs[chromium]`. Close the notebook, or use it as a
 context manager, to stop its engines. `notebook.data.aio` and `notebook.files.aio`
 have awaitable conversions.

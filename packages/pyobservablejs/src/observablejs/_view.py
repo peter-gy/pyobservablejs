@@ -11,7 +11,6 @@ import traitlets
 from anywidget_bundle import Bundle, BundledWidget
 
 from . import errors
-from ._analysis import decode_analysis
 from ._data import Selection, ViewData
 from ._datasets import DatasetInfo, ReadFormat, decode_datasets, decode_read
 from ._file_access import AsyncFiles
@@ -19,7 +18,7 @@ from ._notebook_cells import Cells
 from ._readback import BrowserReadback
 from ._requests import ViewRequests
 from ._widget_session import _NotebookSession
-from ._wire import wire_bool, wire_object, wire_sequence
+from ._wire import wire_bool, wire_object, wire_sequence, wire_string
 from .types import ViewState
 
 if TYPE_CHECKING:
@@ -49,9 +48,7 @@ class NotebookView(BundledWidget):
     _files: AsyncFiles
     _requests: ViewRequests
     _view_closed: bool = True
-    _datasets_snapshot: tuple[Mapping[str, object], tuple[DatasetInfo, ...]] | None = (
-        None
-    )
+    _decoded_datasets: tuple[DatasetInfo, ...] = ()
     _browser_readback: BrowserReadback
     _accepted_diagnostics: dict[str, Any] | None = None
     _diagnostic_snapshot: (
@@ -79,7 +76,8 @@ class NotebookView(BundledWidget):
     datasets: tuple[DatasetInfo, ...] = cast(
         Any, traitlets.Any(default_value=(), read_only=True)
     )
-    _inspection = traitlets.Dict(default_value={}).tag(sync=True, echo_update=False)
+    # Names the evaluation that answers requests, while the browser runs one.
+    _generation = traitlets.Unicode("").tag(sync=True, echo_update=False)
     _datasets = traitlets.Dict(default_value={}).tag(sync=True, echo_update=False)
     _diagnostics = traitlets.Dict(default_value={}).tag(sync=True, echo_update=False)
     diagnostics: tuple[errors.Diagnostic, ...] = cast(
@@ -205,8 +203,7 @@ class NotebookView(BundledWidget):
         return current is not None and (
             current["sequence"] >= self._notebook._controller.revision.sequence
             or (
-                not self._inspection
-                and self._requests.generation is None
+                self._requests.generation is None
                 and any(
                     item.cell is None and errors._is_fatal(item)
                     for item in self.diagnostics
@@ -289,69 +286,36 @@ class NotebookView(BundledWidget):
             self.raise_for_errors()
         return state
 
-    @traitlets.validate("_inspection")
-    def _validate_inspection(self, proposal: Any) -> dict[str, object]:
-        try:
-            value = _metadata_wire(proposal["value"], "value")
-            if value and value["value"] is not None:
-                analysis = decode_analysis(value["value"], self._notebook)
-                # Analysis depends on the definition alone, so the first valid
-                # report serves the notebook and its other views.
-                if self._notebook._analysis_cache is None:
-                    self._notebook._analysis_cache = analysis
-            datasets = self._trait_values.get("_datasets", {})
-            if value and datasets and value["generation"] == datasets.get("generation"):
-                self._datasets_snapshot = datasets, self._decode_datasets(datasets)
-            return value
-        except errors.ProtocolError:
-            raise
-        except (TypeError, ValueError, traitlets.TraitError) as cause:
-            raise self._protocol_failure(cause, "inspection metadata") from cause
-
     @traitlets.validate("_datasets")
     def _validate_datasets(self, proposal: Any) -> dict[str, object]:
         try:
-            value = _metadata_wire(proposal["value"], "values")
-            self._datasets_snapshot = None
-            inspection = self._trait_values.get("_inspection", {})
-            if (
-                value
-                and inspection
-                and value["generation"] == inspection.get("generation")
-            ):
-                self._datasets_snapshot = value, self._decode_datasets(value)
-            return value
-        except errors.ProtocolError:
-            raise
-        except (TypeError, ValueError, traitlets.TraitError) as cause:
+            value = proposal["value"]
+            if value:
+                wire_object(value, {"generation", "values"})
+            self._decoded_datasets = (
+                self._decode_datasets(value["values"], wire_string(value["generation"]))
+                if value
+                else ()
+            )
+            # Hosts can reuse the mapping, which would hide the next change.
+            return dict(value)
+        except (TypeError, ValueError) as cause:
             raise self._protocol_failure(cause, "dataset metadata") from cause
 
-    def _decode_datasets(self, value: Mapping[str, object]) -> tuple[DatasetInfo, ...]:
-        return decode_datasets(
-            value["values"],
-            self._notebook,
-            str(value["generation"]),
-            self._requests.identity,
-        )
-
-    @traitlets.observe("_inspection", "_datasets")
-    def _publish_datasets(self, change: Any) -> None:
-        inspection = self._trait_values.get("_inspection", {})
-        value = self._trait_values.get("_datasets", {})
-        datasets = ()
-        if (
+    @traitlets.observe("_generation", "_datasets")
+    def _publish_datasets(self, _change: Any) -> None:
+        current = (
             not self._view_closed
-            and inspection
-            and value
-            and inspection["generation"] == value["generation"]
-        ):
-            cached = self._datasets_snapshot
-            datasets = (
-                cached[1]
-                if cached is not None and cached[0] is value
-                else self._decode_datasets(value)
-            )
-        self.set_trait("datasets", datasets)
+            and self._datasets.get("generation") == self._generation
+        )
+        self.set_trait("datasets", self._decoded_datasets if current else ())
+
+    def _decode_datasets(
+        self, value: object, generation: str
+    ) -> tuple[DatasetInfo, ...]:
+        return decode_datasets(
+            value, self._notebook, generation, self._requests.identity
+        )
 
     @traitlets.validate("_session")
     def _validate_session(self, proposal: Any) -> _NotebookSession:
@@ -375,7 +339,7 @@ class NotebookView(BundledWidget):
                 not isinstance(index, int)
                 or isinstance(index, bool)
                 or index < 0
-                or index >= len(self._session._cell_keys)
+                or index >= len(self._notebook.cells)
                 for index in value
             )
         ):
@@ -389,7 +353,7 @@ class NotebookView(BundledWidget):
     def _selected_indexes(self) -> tuple[int, ...]:
         indexes = self._trait_values.get("_cell_indexes")
         if indexes is None:
-            return tuple(range(len(self._session._cell_keys)))
+            return tuple(range(len(self._notebook.cells)))
         return tuple(cast(Sequence[int], indexes))
 
     @property
@@ -405,19 +369,10 @@ class NotebookView(BundledWidget):
         return Cells(self._notebook.cells[index] for index in self._selected_indexes())
 
     @property
-    def graph(self) -> NotebookGraph | None:
-        """Dependencies between the cells that the view evaluates.
+    def graph(self) -> NotebookGraph:
+        """Dependencies between the cells that the view evaluates."""
 
-        ``None`` until the notebook has been analyzed, by the browser or by
-        ``notebook.graph``.
-        """
-
-        analysis = self._notebook._analysis_cache
-        return (
-            None
-            if analysis is None
-            else analysis.graph._closure(self._selected_indexes())
-        )
+        return self._notebook.graph._closure(self._selected_indexes())
 
     @property
     def data(self) -> ViewData:
@@ -459,12 +414,7 @@ class NotebookView(BundledWidget):
         try:
             catalog = wire_object(reply.result, {"datasets", "errors", "pending"})
             return (
-                decode_datasets(
-                    catalog["datasets"],
-                    self._notebook,
-                    reply.generation,
-                    self._requests.identity,
-                ),
+                self._decode_datasets(catalog["datasets"], reply.generation),
                 tuple(
                     errors._diagnostic_from_wire(item)
                     for item in wire_sequence(catalog["errors"])
@@ -502,7 +452,7 @@ class NotebookView(BundledWidget):
             return
         self._view_closed = True
         self._requests.close()
-        self.set_trait("_inspection", {})
+        self.set_trait("_generation", "")
         self.set_trait("_datasets", {})
         self._notebook._controller._resources.discard(self)
         super().close()
@@ -510,24 +460,6 @@ class NotebookView(BundledWidget):
     def __repr__(self) -> str:
         cells = [cell.key or cell.index for cell in self.cells]
         return f"NotebookView({self._notebook.title!r}, cells={cells!r})"
-
-
-def _metadata_wire(value: object, payload: str) -> dict[str, object]:
-    if not isinstance(value, Mapping):
-        raise traitlets.TraitError("Notebook metadata must be a mapping")
-    if not value:
-        return {}
-    generation = value.get("generation")
-    if (
-        set(value) != {"generation", payload}
-        or not isinstance(generation, str)
-        or not generation
-    ):
-        raise traitlets.TraitError("Notebook metadata has an invalid envelope")
-    contents = value.get(payload)
-    if payload == "values" and not isinstance(contents, list | tuple):
-        raise traitlets.TraitError("Dataset metadata must contain a list")
-    return {"generation": generation, payload: contents}
 
 
 def _captured_diagnostics(state: ViewState) -> tuple[errors.Diagnostic, ...]:

@@ -37,7 +37,7 @@ test("publishes bootstrap failures with stacks when capture is disabled", async 
 });
 
 test("publishes invalid capture options before a runtime exists", async () => {
-	const { view, host } = createNotebookFixture({ _spec: { cells: [] } });
+	const { view, host } = createNotebookFixture({ _source: { cells: [] } });
 	view.set("_capture_state", "invalid");
 	const controller = new AbortController();
 	const el = document.createElement("div");
@@ -59,11 +59,17 @@ test("publishes invalid capture options before a runtime exists", async () => {
 
 test("reports authored errors and recovery with capture disabled", async () => {
 	const { session, view, host } = createNotebookFixture({
-		_spec: {
-			cells: [{ id: 12, mode: "ojs", value: 'answer = fail ? (() => {throw new Error("authored failure")})() : 42' }],
+		_source: {
+			cells: [
+				{
+					id: 12,
+					key: "answer",
+					mode: "ojs",
+					value: 'answer = fail ? (() => {throw new Error("authored failure")})() : 42',
+				},
+			],
 		},
 		variables: { fail: true },
-		_cell_keys: ["answer"],
 	});
 	view.set("_capture_state", false);
 	const controller = new AbortController();
@@ -87,7 +93,7 @@ test("reports authored errors and recovery with capture disabled", async () => {
 
 test("catches model event failures and retains them through fatal cleanup", async () => {
 	const { session, view, host } = createNotebookFixture({
-		_spec: { cells: [{ id: 1, mode: "ojs", value: "answer = gain" }] },
+		_source: { cells: [{ id: 1, mode: "ojs", value: "answer = gain" }] },
 		variables: { gain: 1 },
 	});
 	const controller = new AbortController();
@@ -151,14 +157,14 @@ test("reports readback transport failures", async () => {
 
 test("acknowledges readiness after the requested Python update is applied and readback commits", async () => {
 	const { session, view, host } = createNotebookFixture({
-		_spec: { cells: [{ id: 1, mode: "ojs", value: "answer = gain" }] },
+		_source: { cells: [{ id: 1, mode: "ojs", value: "answer = gain" }] },
 		variables: { gain: 1 },
 	});
 	const controller = new AbortController();
 	try {
 		widget.render(renderProps(view, document.createElement("div"), controller.signal, host));
 		await expect.poll(() => variableValue(view, "answer")).toBe(1);
-		const generation = view.get("_inspection")!.generation;
+		const generation = view.get("_generation")!;
 		let revisionAtResponse: number | undefined;
 		const send = view.send.bind(view);
 		vi.spyOn(view, "send").mockImplementation((...args) => {
@@ -195,7 +201,7 @@ test("acknowledges readiness after the requested Python update is applied and re
 
 test("clears browser-input serialization errors when the control produces a valid value", async () => {
 	const { view, host } = createNotebookFixture({
-		_spec: {
+		_source: {
 			cells: [
 				{ id: 1, mode: "ojs", value: 'viewof selected = Object.assign(document.createElement("form"), {value: 0})' },
 			],
@@ -238,7 +244,7 @@ test("clears browser-input serialization errors when the control produces a vali
 
 test("carries readiness state and all diagnostics when trait delivery is delayed", async () => {
 	const { session, view, host } = createNotebookFixture({
-		_spec: {
+		_source: {
 			cells: [
 				{ id: 1, mode: "ojs", value: 'first = fail ? (() => {throw new Error("first failed")})() : 1' },
 				{ id: 2, mode: "ojs", value: 'second = fail ? (() => {throw new Error("second failed")})() : 2' },
@@ -252,7 +258,7 @@ test("carries readiness state and all diagnostics when trait delivery is delayed
 		await expect.poll(() => variableValue(view, "second")).toBe(2);
 		const delivered = view.savedReadbacks().length;
 		vi.spyOn(view, "save_changes").mockImplementation(() => {});
-		const generation = view.get("_inspection")!.generation;
+		const generation = view.get("_generation")!;
 		const request = (id: string, sequence: number) =>
 			view.receiveCustom({
 				kind: "observablejs:access",

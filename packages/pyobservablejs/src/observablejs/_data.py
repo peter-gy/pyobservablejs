@@ -22,8 +22,8 @@ from typing import (
 
 from . import _conversions as convert
 from . import errors
-from ._attachment_names import is_url
 from ._datasets import DataDescription, DatasetInfo, ReadFormat, decode_description
+from ._files import is_url
 from ._lookup import unknown_name
 
 if TYPE_CHECKING:
@@ -31,7 +31,6 @@ if TYPE_CHECKING:
     import polars
     import pyarrow
 
-    from ._analysis import NotebookAnalysis
     from ._evaluation_pool import EvaluationPool
     from ._execution import Evaluation
     from ._host import EngineName
@@ -175,15 +174,14 @@ class _Reference:
 
     @property
     def cell(self) -> NotebookCell | None:
-        """Cell that produces the value, once the notebook has been analyzed."""
+        """Cell that produces the value, or ``None`` if several define it."""
 
         target = self._selection.target
         if isinstance(target, DatasetInfo):
             return target.cell
         if not isinstance(target, str):
             return target
-        analysis = self._notebook._analysis_cache
-        cells = analysis.defining_cells(target) if analysis is not None else ()
+        cells = self._notebook.graph._defining(target)
         return cells[0] if len(cells) == 1 else None
 
     @property
@@ -431,7 +429,7 @@ class NotebookData(Mapping[str, DataReference]):
     def _cell_indexes(self, selection: Selection) -> tuple[int, ...]:
         target = selection.target
         cell = (
-            _defining_cell(self._notebook, self._notebook._analyze(), target)
+            _defining_cell(self._notebook, target)
             if isinstance(target, str)
             else target.cell
             if isinstance(target, DatasetInfo)
@@ -487,7 +485,7 @@ class AsyncNotebookData:
     ) -> Evaluation:
         if self._evaluation is not None:
             return self._evaluation
-        await self._notebook._analyze_async()
+        await asyncio.to_thread(lambda: self._notebook.graph)
         return await self._data._pool.acquire_async(
             self._data._cell_indexes(selection), timeout, reuse_enclosing=True
         )
@@ -527,8 +525,7 @@ class AsyncNotebookData:
 class ViewData(Mapping[str, AsyncDataReference]):
     """Values in one displayed view, read from its browser.
 
-    Iteration lists the variables that the view evaluates. It is empty until the
-    browser has analyzed the notebook.
+    Iteration lists the variables that the view evaluates.
     """
 
     def __init__(self, view: NotebookView) -> None:
@@ -539,14 +536,13 @@ class ViewData(Mapping[str, AsyncDataReference]):
         return AsyncDataReference(self, Selection(_key(key)))
 
     def __iter__(self) -> Iterator[str]:
-        graph = self._view.graph
-        return iter(() if graph is None else graph.defines)
+        return iter(self._view.graph.defines)
 
     def __len__(self) -> int:
-        return sum(1 for _ in self)
+        return len(self._view.graph.defines)
 
     def __contains__(self, key: object) -> bool:
-        return key in tuple(self)
+        return key in self._view.graph.defines
 
     async def _read(
         self, selection: Selection, format: ReadFormat, timeout: float | None
@@ -585,16 +581,14 @@ def _key(key: object) -> str | NotebookCell:
 def _target(notebook: Notebook, key: object) -> Selection:
     target = _key(key)
     if isinstance(target, str):
-        _defining_cell(notebook, notebook._analyze(), target)
+        _defining_cell(notebook, target)
     elif target._owner is not notebook:
         raise ValueError("The cell belongs to another notebook")
     return Selection(target)
 
 
-def _defining_cell(
-    notebook: Notebook, analysis: NotebookAnalysis, name: str
-) -> NotebookCell:
-    cells = analysis.defining_cells(name)
+def _defining_cell(notebook: Notebook, name: str) -> NotebookCell:
+    cells = notebook.graph._defining(name)
     if len(cells) == 1:
         return cells[0]
     if cells:
@@ -612,7 +606,7 @@ def _defining_cell(
         )
     broken = next((cell for cell in notebook.cells if cell.error), None)
     note = f". {broken!r} has an error: {broken.error}" if broken else ""
-    raise unknown_name("notebook variable", name, analysis.graph.defines, note=note)
+    raise unknown_name("notebook variable", name, notebook.graph.defines, note=note)
 
 
 def _sources(notebook: Notebook, cell: NotebookCell) -> tuple[DataSource, ...]:

@@ -1,5 +1,5 @@
 import type { Experimental, Host, InitializeProps, RenderProps } from "@anywidget/types";
-import type { NotebookGraph } from "@pyobservablejs/runtime";
+import type {} from "@pyobservablejs/runtime";
 import type { WireReadback, WireValue, WireValues } from "@pyobservablejs/protocol";
 import createWidget from "../src";
 import { resultKey, variableKey } from "../src/model";
@@ -174,7 +174,7 @@ export function createSession({ variables = {}, ...initial }: SessionFields): Te
 		_attachments: {},
 		...variableFields(variables),
 		_view_values: {},
-		_options: {},
+		_show_source: false,
 		...initial,
 	});
 }
@@ -264,11 +264,6 @@ function cellRecords(model: Model): Array<CellRecord> {
 		const record = readCellRecord(value);
 		return record ? [record] : [];
 	});
-}
-
-export function graphValue(model: Model): NotebookGraph | undefined {
-	const inspection = model.get("_inspection");
-	return inspection && "value" in inspection ? inspection.value?.graph : undefined;
 }
 
 export function hasRendered(model: Model): boolean {

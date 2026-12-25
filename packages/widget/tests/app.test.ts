@@ -4,7 +4,6 @@ import {
 	cellRecord,
 	composedText,
 	createNotebookFixture,
-	graphValue,
 	hasRendered,
 	renderProps,
 	variableValue,
@@ -20,7 +19,7 @@ declare global {
 describe("widget graph and notebook readback", () => {
 	test("evaluates bound SQL views through their database client", async () => {
 		const { view, host } = createNotebookFixture({
-			_spec: {
+			_source: {
 				cells: [
 					{ id: 1, mode: "ojs", value: "db = ({sql: async () => [{answer: 42}]})", hidden: true },
 					{ id: 2, mode: "sql.view", value: "select 42 as answer", output: "query" },
@@ -34,7 +33,6 @@ describe("widget graph and notebook readback", () => {
 			widget.render(renderProps(view, document.createElement("div"), controller.signal, host));
 			await waitFor(() => (hasRendered(view) ? true : undefined));
 			expect(variableValue(view, "rows")).toEqual([{ answer: 42 }]);
-			expect(graphValue(view)?.cells[1]).toMatchObject({ mode: "sql.view", defines: ["query"] });
 		} finally {
 			controller.abort();
 		}
@@ -42,14 +40,13 @@ describe("widget graph and notebook readback", () => {
 
 	test("shows source only for cells explicitly pinned by Python", async () => {
 		const { view, host } = createNotebookFixture({
-			_spec: {
+			_source: {
 				cells: [
-					{ id: 1, mode: "js", value: "const plain = 1;", pinned: false },
-					{ id: 2, mode: "js", value: "const featured = 2;", pinned: true },
+					{ id: 1, key: "plain", mode: "js", value: "const plain = 1;", pinned: false },
+					{ id: 2, key: "featured", mode: "js", value: "const featured = 2;", pinned: true },
 				],
 			},
-			_options: { show_source: true },
-			_cell_keys: ["plain", "featured"],
+			_show_source: true,
 		});
 		const controller = new AbortController();
 		const el = document.createElement("div");
@@ -66,14 +63,13 @@ describe("widget graph and notebook readback", () => {
 		}
 	});
 
-	test("marks an empty notebook rendered with a complete graph", async () => {
-		const { view, host } = createNotebookFixture({ _spec: { cells: [] } });
+	test("marks an empty notebook rendered", async () => {
+		const { view, host } = createNotebookFixture({ _source: { cells: [] } });
 		const controller = new AbortController();
 
 		try {
 			widget.render(renderProps(view, document.createElement("div"), controller.signal, host));
 			expect(await waitFor(() => (hasRendered(view) ? true : undefined))).toBe(true);
-			expect(graphValue(view)).toEqual({ cells: [], edges: [] });
 			expect(view.savedReadbacks().at(-1)).toMatchObject({
 				input_revision: 0,
 				settled_revision: 0,
@@ -93,10 +89,11 @@ describe("widget graph and notebook readback", () => {
 			value: 0,
 		});
 		const { view, host } = createNotebookFixture({
-			_spec: {
+			_source: {
 				cells: [
 					{
 						id: 1,
+						key: "value",
 						mode: "ojs",
 						hidden: true,
 						value: `value = new Proxy({}, {
@@ -108,12 +105,12 @@ describe("widget graph and notebook readback", () => {
 					},
 					{
 						id: 2,
+						key: "answer",
 						mode: "ojs",
 						value: "answer = 42",
 					},
 				],
 			},
-			_cell_keys: ["value", "answer"],
 		});
 		view.set("_cell_indexes", [0, 1]);
 		view.set("_capture_state", false);
@@ -145,16 +142,16 @@ describe("widget graph and notebook readback", () => {
 			},
 		});
 		const { view, host } = createNotebookFixture({
-			_spec: {
+			_source: {
 				cells: [
 					{
 						id: 1,
+						key: "metrics",
 						mode: "js",
 						value: "const x = 1;\nconst y = globalThis.__pyobservablejsPendingY;",
 					},
 				],
 			},
-			_cell_keys: ["metrics"],
 		});
 		const controller = new AbortController();
 		try {
@@ -187,7 +184,7 @@ describe("widget graph and notebook readback", () => {
 			},
 		});
 		const { view, host } = createNotebookFixture({
-			_spec: {
+			_source: {
 				cells: [
 					{ id: 1, mode: "ojs", value: "answer = 42" },
 					{ id: 2, mode: "ojs", value: "delayed = await globalThis.__pyobservablejsDelayedValue" },
@@ -240,14 +237,13 @@ describe("widget graph and notebook readback", () => {
 			},
 		});
 		const { session, view, host } = createNotebookFixture({
-			_spec: {
+			_source: {
 				cells: [
-					{ id: 1, mode: "ojs", value: "slow = await globalThis.__pyobservablejsOverlappingSlow" },
-					{ id: 2, mode: "ojs", value: "doubled = base * 2" },
+					{ id: 1, key: "slow", mode: "ojs", value: "slow = await globalThis.__pyobservablejsOverlappingSlow" },
+					{ id: 2, key: "doubled", mode: "ojs", value: "doubled = base * 2" },
 				],
 			},
 			variables: { base: 1 },
-			_cell_keys: ["slow", "doubled"],
 		});
 		const controller = new AbortController();
 		try {
@@ -276,7 +272,7 @@ describe("widget graph and notebook readback", () => {
 		}
 	});
 
-	test("invalidates stale readback and inspection before publishing a changed notebook", async () => {
+	test("starts a new generation without stale values for a changed notebook", async () => {
 		let resolveAnswer!: (value: number) => void;
 		let markStaleEvaluationComplete!: () => void;
 		let staleEvaluationStarted = false;
@@ -298,10 +294,11 @@ describe("widget graph and notebook readback", () => {
 			value: markStaleEvaluationComplete,
 		});
 		const { session, view, host } = createNotebookFixture({
-			_spec: {
+			_source: {
 				cells: [
 					{
 						id: 1,
+						key: "answer",
 						mode: "ojs",
 						value: `answer = {
   const value = await globalThis.__pyobservablejsStaleAnswer;
@@ -311,20 +308,18 @@ describe("widget graph and notebook readback", () => {
 					},
 				],
 			},
-			_cell_keys: ["answer"],
 		});
 		const controller = new AbortController();
 		const el = document.createElement("div");
 		try {
 			widget.render(renderProps(view, el, controller.signal, host));
-			expect((await waitFor(() => graphValue(view))).cells[0]?.key).toBe("answer");
+			const generation = await waitFor(() => view.get("_generation") || undefined);
 			await waitFor(() => (staleEvaluationStarted ? true : undefined));
 
-			session.set("_spec", { cells: [{ id: 1, mode: "ojs", value: "total = 7" }] });
-			session.set("_cell_keys", ["total"]);
+			session.set("_source", { cells: [{ id: 1, key: "total", mode: "ojs", value: "total = 7" }] });
 
 			expect(await waitFor(() => (variableValue(view, "total") === 7 ? 7 : undefined))).toBe(7);
-			expect((await waitFor(() => graphValue(view))).cells[0]?.key).toBe("total");
+			expect(view.get("_generation")).not.toBe(generation);
 			expect(await waitFor(() => composedText(el, "7"))).toBeInstanceOf(HTMLElement);
 
 			resolveAnswer(42);
@@ -332,7 +327,6 @@ describe("widget graph and notebook readback", () => {
 
 			expect(variableValue(view, "total")).toBe(7);
 			expect(variableValue(view, "answer")).toBeUndefined();
-			expect(graphValue(view)?.cells[0]?.key).toBe("total");
 		} finally {
 			controller.abort();
 			Reflect.deleteProperty(globalThis, "__pyobservablejsStaleAnswer");
@@ -342,23 +336,18 @@ describe("widget graph and notebook readback", () => {
 
 	test("publishes named display values and runtime errors under the cell key", async () => {
 		const { view, host } = createNotebookFixture({
-			_spec: {
+			_source: {
 				cells: [
-					{ id: 1, mode: "ojs", value: "answer = 42" },
-					{ id: 2, mode: "ojs", value: "answer + 1" },
-					{ id: 3, mode: "ojs", value: "missing + 1" },
+					{ id: 1, key: "answer", mode: "ojs", value: "answer = 42" },
+					{ id: 2, key: "readout", mode: "ojs", value: "answer + 1" },
+					{ id: 3, key: "broken", mode: "ojs", value: "missing + 1" },
 				],
 			},
-			_cell_keys: ["answer", "readout", "broken"],
 		});
 		const controller = new AbortController();
 		widget.render(renderProps(view, document.createElement("div"), controller.signal, host));
 
 		expect(await waitFor(() => (variableValue(view, "readout") === 43 ? 43 : undefined))).toBe(43);
-		const graph = graphValue(view)!;
-		expect(graph.cells.map((cell) => cell.key)).toEqual(["answer", "readout", "broken"]);
-		expect(graph.cells[1]?.references).toEqual(["answer"]);
-		expect(graph.edges).toContainEqual({ from: 1, to: 2, variable: "answer" });
 		const broken = await waitFor(() => {
 			const result = cellRecord(view, 2);
 			return result?.status === "error" ? result : undefined;
@@ -374,14 +363,13 @@ describe("widget graph and notebook readback", () => {
 		const source = vi.fn(() => 1);
 		Object.defineProperty(globalThis, "__pyobservablejsSourceValue", { configurable: true, value: source });
 		const { view, host } = createNotebookFixture({
-			_spec: {
+			_source: {
 				cells: [
-					{ id: 1, mode: "ojs", value: "answer = globalThis.__pyobservablejsSourceValue()" },
-					{ id: 2, mode: "ojs", value: "doubled = answer * 2" },
+					{ id: 1, key: "answer", mode: "ojs", value: "answer = globalThis.__pyobservablejsSourceValue()" },
+					{ id: 2, key: "doubled", mode: "ojs", value: "doubled = answer * 2" },
 				],
 			},
 			variables: { answer: 41 },
-			_cell_keys: ["answer", "doubled"],
 		});
 		const controller = new AbortController();
 		try {
@@ -408,7 +396,6 @@ describe("widget graph and notebook readback", () => {
 				"points.csv": { url: "https://static.example/points.csv", mimeType: "text/csv" },
 			},
 			variables: { rows: [{ x: 10 }, { x: 20 }] },
-			_cell_keys: ["rows", "count", "attachmentUrl"],
 		});
 		const controller = new AbortController();
 		widget.render(renderProps(view, document.createElement("div"), controller.signal, host));
@@ -425,7 +412,7 @@ describe("widget graph and notebook readback", () => {
 		controller.abort();
 	});
 
-	test("clears values while retaining the definition graph during variable replacement", async () => {
+	test("clears values within one generation during variable replacement", async () => {
 		let gate: Promise<number> = Promise.resolve(0);
 		let resolveGate!: (value: number) => void;
 		Object.defineProperty(globalThis, "__pyobservablejsReplacementGate", {
@@ -433,24 +420,24 @@ describe("widget graph and notebook readback", () => {
 			get: () => gate,
 		});
 		const { session, view, host } = createNotebookFixture({
-			_spec: {
+			_source: {
 				cells: [
 					{
 						id: 1,
+						key: "answer",
 						mode: "ojs",
 						value: "answer = base + await globalThis.__pyobservablejsReplacementGate",
 					},
 				],
 			},
 			variables: { base: 1 },
-			_cell_keys: ["answer"],
 		});
 		const controller = new AbortController();
 		try {
 			widget.render(renderProps(view, document.createElement("div"), controller.signal, host));
 			expect(await waitFor(() => (variableValue(view, "answer") === 1 ? 1 : undefined))).toBe(1);
 
-			const graph = graphValue(view);
+			const generation = view.get("_generation");
 			gate = new Promise<number>((resolve) => {
 				resolveGate = resolve;
 			});
@@ -459,7 +446,7 @@ describe("widget graph and notebook readback", () => {
 			await waitFor(() => (!hasRendered(view) ? true : undefined));
 			expect(hasRendered(view)).toBe(false);
 			expect(cellRecord(view, 0)).toMatchObject({ status: "pending", values: {}, errors: [] });
-			expect(graphValue(view)).toEqual(graph);
+			expect(view.get("_generation")).toBe(generation);
 
 			resolveGate(0);
 			expect(await waitFor(() => (variableValue(view, "answer") === 2 ? 2 : undefined))).toBe(2);
@@ -471,8 +458,7 @@ describe("widget graph and notebook readback", () => {
 
 	test("renders syntax failures as settled cell output", async () => {
 		const { view, host } = createNotebookFixture({
-			_spec: { cells: [{ id: 1, mode: "ojs", value: "broken =" }] },
-			_cell_keys: ["broken"],
+			_source: { cells: [{ id: 1, key: "broken", mode: "ojs", value: "broken =" }] },
 		});
 		const controller = new AbortController();
 		const el = document.createElement("div");
@@ -487,8 +473,7 @@ describe("widget graph and notebook readback", () => {
 
 	test("returns intentional JavaScript Error values as successful structured data", async () => {
 		const { view, host } = createNotebookFixture({
-			_spec: { cells: [{ id: 1, mode: "ojs", value: 'problem = new TypeError("invalid value")' }] },
-			_cell_keys: ["problem"],
+			_source: { cells: [{ id: 1, key: "problem", mode: "ojs", value: 'problem = new TypeError("invalid value")' }] },
 		});
 		const controller = new AbortController();
 		widget.render(renderProps(view, document.createElement("div"), controller.signal, host));
@@ -508,16 +493,16 @@ describe("widget graph and notebook readback", () => {
 
 	test("keeps successful outputs beside a rejected output error", async () => {
 		const { view, host } = createNotebookFixture({
-			_spec: {
+			_source: {
 				cells: [
 					{
 						id: 1,
+						key: "mixed",
 						mode: "js",
 						value: 'const good = 42; const bad = Promise.reject(new TypeError("invalid value"));',
 					},
 				],
 			},
-			_cell_keys: ["mixed"],
 		});
 		const controller = new AbortController();
 		widget.render(renderProps(view, document.createElement("div"), controller.signal, host));
@@ -539,10 +524,11 @@ describe("widget graph and notebook readback", () => {
 
 	test("classifies hidden output serialization failures", async () => {
 		const { view, host } = createNotebookFixture({
-			_spec: {
+			_source: {
 				cells: [
 					{
 						id: 1,
+						key: "value",
 						mode: "ojs",
 						hidden: true,
 						value: `value = new Proxy({}, {
@@ -551,7 +537,6 @@ describe("widget graph and notebook readback", () => {
 					},
 				],
 			},
-			_cell_keys: ["value"],
 		});
 		const controller = new AbortController();
 		widget.render(renderProps(view, document.createElement("div"), controller.signal, host));
@@ -571,10 +556,11 @@ describe("widget graph and notebook readback", () => {
 
 	test("classifies display inspection failures as rendering errors", async () => {
 		const { view, host } = createNotebookFixture({
-			_spec: {
+			_source: {
 				cells: [
 					{
 						id: 1,
+						key: "preview",
 						mode: "ojs",
 						value: `new Proxy({}, {
   ownKeys() { throw new TypeError("cannot inspect"); }
@@ -582,7 +568,6 @@ describe("widget graph and notebook readback", () => {
 					},
 				],
 			},
-			_cell_keys: ["preview"],
 		});
 		const controller = new AbortController();
 		widget.render(renderProps(view, document.createElement("div"), controller.signal, host));
@@ -602,10 +587,11 @@ describe("widget graph and notebook readback", () => {
 
 	test("reports named display failures beside successfully serialized values", async () => {
 		const { view, host } = createNotebookFixture({
-			_spec: {
+			_source: {
 				cells: [
 					{
 						id: 1,
+						key: "value",
 						mode: "ojs",
 						value: `value = new Proxy({}, {
   get(target, property) {
@@ -616,7 +602,6 @@ describe("widget graph and notebook readback", () => {
 					},
 				],
 			},
-			_cell_keys: ["value"],
 		});
 		const controller = new AbortController();
 		widget.render(renderProps(view, document.createElement("div"), controller.signal, host));
@@ -639,10 +624,11 @@ describe("widget graph and notebook readback", () => {
 
 	test("recovers a failed cell on the next Python input revision", async () => {
 		const { session, view, host } = createNotebookFixture({
-			_spec: {
+			_source: {
 				cells: [
 					{
 						id: 1,
+						key: "answer",
 						mode: "ojs",
 						value: `answer = {
   if (broken) throw new TypeError("invalid value");
@@ -652,7 +638,6 @@ describe("widget graph and notebook readback", () => {
 				],
 			},
 			variables: { broken: true },
-			_cell_keys: ["answer"],
 		});
 		const controller = new AbortController();
 		widget.render(renderProps(view, document.createElement("div"), controller.signal, host));
@@ -698,10 +683,9 @@ describe("widget graph and notebook readback", () => {
 			},
 		});
 		const { view, host } = createNotebookFixture({
-			_spec: {
-				cells: [{ id: 1, mode: "ojs", value: "pulse = globalThis.__pyobservablejsPulseSequence()" }],
+			_source: {
+				cells: [{ id: 1, key: "pulse", mode: "ojs", value: "pulse = globalThis.__pyobservablejsPulseSequence()" }],
 			},
-			_cell_keys: ["pulse"],
 		});
 		const controller = new AbortController();
 		try {
@@ -733,10 +717,11 @@ describe("widget graph and notebook readback", () => {
 
 	test("ending the widget lifecycle disconnects session updates", async () => {
 		const { session, view, host } = createNotebookFixture({
-			_spec: {
+			_source: {
 				cells: [
 					{
 						id: 1,
+						key: "gain",
 						mode: "ojs",
 						value: `viewof gain = {
   const input = document.createElement("input");
@@ -745,11 +730,10 @@ describe("widget graph and notebook readback", () => {
   return input;
 }`,
 					},
-					{ id: 2, mode: "ojs", value: "doubled = gain * base" },
+					{ id: 2, key: "doubled", mode: "ojs", value: "doubled = gain * base" },
 				],
 			},
 			variables: { base: 2 },
-			_cell_keys: ["gain", "doubled"],
 		});
 		const controller = new AbortController();
 		const el = document.createElement("div");

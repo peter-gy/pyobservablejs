@@ -1,4 +1,5 @@
 import { transpileNotebookImports } from "./notebook-imports";
+import { embedImports, moduleUrl } from "./local-modules";
 import { resolveRuntimeImport } from "./import-code";
 import { parseCell } from "@observablehq/parser";
 import { transpile } from "@observablehq/notebook-kit";
@@ -6,6 +7,7 @@ import type { Cell, Notebook } from "@observablehq/notebook-kit";
 import { exposedVariableNames, runtimeOutputNames, viewVariableName } from "./definition";
 import type { RuntimeCellDefinition } from "./definition";
 import type { NormalizedNotebook } from "./source";
+import { isString } from "./value-kind";
 import { transpileObservableSql } from "./observable-sql";
 import { observableTemplateCell } from "./observable-template";
 export type CellGraph = Readonly<{
@@ -34,9 +36,6 @@ export type NotebookGraph = Readonly<{
 	cells: ReadonlyArray<CellGraph>;
 	edges: ReadonlyArray<GraphEdge>;
 }>;
-
-/** What decides how the cells of a notebook compile. */
-type AnalysisSource = Partial<Pick<NormalizedNotebook, "runtimeProfile" | "origin">>;
 
 type Definition = RuntimeCellDefinition;
 
@@ -72,31 +71,9 @@ type DependencyIndex = {
 // Analysis survives variable replacement; its dependency topology stays fixed.
 const dependencyIndexes = new WeakMap<NotebookAnalysis, DependencyIndex>();
 
-export function analyzeNotebook(
-	notebook: Notebook,
-	keys: ReadonlyArray<string> = [],
-	source: AnalysisSource = {},
-): NotebookAnalysis {
-	const cells = notebook.cells.map((cell, index) => analyzeCell(cell, index, keys[index] ?? "", source));
-	return analysisFromCells(cells);
-}
-
-export function createNotebookGraph(notebook: Notebook, keys: ReadonlyArray<string> = []): NotebookGraph {
-	return analyzeNotebook(notebook, keys).graph;
-}
-
-export function createNotebookGraphFromAnalysis(
-	analysis: NotebookAnalysis,
-	keys: ReadonlyArray<string> = [],
-): NotebookGraph {
-	if (keys.length === 0) {
-		return analysis.graph;
-	}
-	const cells = analysis.graph.cells.map((cell, index) => ({
-		...cell,
-		key: keys[index] ?? "",
-	}));
-	return { cells, edges: analysis.graph.edges };
+export function analyzeNotebook(source: NormalizedNotebook): NotebookAnalysis {
+	const { notebook, keys } = source;
+	return analysisFromCells(notebook.cells.map((cell, index) => analyzeCell(cell, index, keys[index] ?? "", source)));
 }
 
 export function notebookViewNamesFromAnalysis(analysis: NotebookAnalysis): Set<string> {
@@ -183,7 +160,7 @@ function reachableIndexes(roots: Iterable<number>, neighbors: ReadonlyMap<number
 	return visited;
 }
 
-function analyzeCell(cell: Cell, index: number, key: string, source: AnalysisSource): CellAnalysis {
+function analyzeCell(cell: Cell, index: number, key: string, source: NormalizedNotebook): CellAnalysis {
 	try {
 		const definition = transpileNotebookCell(cell, source);
 		return {
@@ -205,7 +182,10 @@ function analyzeCell(cell: Cell, index: number, key: string, source: AnalysisSou
 	}
 }
 
-function transpileNotebookCell(cell: Cell, { runtimeProfile, origin }: AnalysisSource): RuntimeCellDefinition {
+function transpileNotebookCell(
+	cell: Cell,
+	{ runtimeProfile, origin, attachments }: NormalizedNotebook,
+): RuntimeCellDefinition {
 	// Classic documents query any kind of data with the classic helper, whichever library they use.
 	if (cell.mode === "sql" && (runtimeProfile === "observable" || origin?.format === "classic")) {
 		return transpileObservableSql(cell);
@@ -213,11 +193,14 @@ function transpileNotebookCell(cell: Cell, { runtimeProfile, origin }: AnalysisS
 	if (runtimeProfile === "observable") {
 		cell = observableTemplateCell(cell);
 	}
-	return addInjections(
-		cell,
-		transpileNotebookImports(cell) ??
-			transpile(cell, { resolveImport: resolveRuntimeImport, resolveLocalImports: true }),
-	);
+	const resolveImport = (specifier: string) => moduleUrl(specifier, attachments) ?? resolveRuntimeImport(specifier);
+	const definition =
+		transpileNotebookImports(cell, resolveImport) ?? transpile(cell, { resolveImport, resolveLocalImports: true });
+	if (cell.mode === "ojs" && isString(definition.body)) {
+		// Notebook Kit keeps the dynamic imports of Observable JavaScript as they are.
+		definition.body = embedImports(definition.body, attachments);
+	}
+	return addInjections(cell, definition);
 }
 
 function analysisFromCells(cells: Array<CellAnalysis>): NotebookAnalysis {

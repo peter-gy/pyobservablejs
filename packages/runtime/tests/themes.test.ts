@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, test } from "vite-plus/test";
 import { mountNotebook, showNotebookError } from "../src/index";
-import type { MountOptions, NotebookSpec } from "../src/index";
+import type { MountOptions, NotebookInput } from "../src/index";
 
 const lifetime = { controller: new AbortController() };
 
@@ -11,7 +11,7 @@ afterEach(() => {
 	document.body.removeAttribute("style");
 });
 
-function mount(source: string | NotebookSpec, options: MountOptions = {}, parent: ParentNode = document.body) {
+function mount(source: NotebookInput, options: MountOptions = {}, parent: ParentNode = document.body) {
 	const el = document.createElement("div");
 	parent.append(el);
 	const mounted = mountNotebook(el, source, { ...options, signal: lifetime.controller.signal });

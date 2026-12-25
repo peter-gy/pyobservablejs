@@ -77,9 +77,9 @@ export function renderNotebookViewModel(props: RenderProps<WidgetModel>, diagnos
 				props,
 				signal,
 				readback.captureState,
-				(state) => {
+				(state, cells) => {
 					try {
-						publish(state);
+						publish(state, cells);
 					} catch (error) {
 						onFailure(error, {
 							phase: "serialization",
@@ -281,7 +281,7 @@ async function mountView(
 		selection: selection === null ? undefined : [...selection],
 		captureState,
 		signal,
-		onState,
+		onState: (state) => onState(state, mounted?.inspection?.cells),
 		onInput,
 		onDatasets: guard(() => publishDatasets?.(), "publish dataset metadata"),
 		onDiagnostics: (errors) => diagnostics.replace("runtime", errors),
@@ -289,7 +289,7 @@ async function mountView(
 	const notebook = mounted;
 	publishDatasets = connectRequests(props.model, notebook, signal, {
 		checkpoint: () => {
-			onState(notebook.state);
+			onState(notebook.state, notebook.inspection?.cells);
 			diagnostics.replace("runtime", notebook.diagnostics);
 			return snapshot();
 		},

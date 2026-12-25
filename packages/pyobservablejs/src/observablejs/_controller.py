@@ -10,7 +10,6 @@ from typing import Any, Literal, Protocol, cast
 import traitlets
 
 from ._model import NotebookModel
-from ._serialize import serialize
 from ._themes import normalize_theme
 from ._variables import (
     OBSERVABLE_RESERVED_VARIABLE_NAMES,
@@ -38,24 +37,16 @@ class VariableRevision:
 
 
 class NotebookController(traitlets.HasTraits):
-    """Transport-independent notebook definition and mutable controller state."""
+    """What Python can change about a notebook, independent of evaluation transports."""
 
-    _source = traitlets.Unicode("")
-    _spec = traitlets.Dict()
     theme = traitlets.Any(default_value=None)
-    _attachments = traitlets.Dict()
     revision: VariableRevision = cast(Any, traitlets.Any())
     _view_values = traitlets.Dict(default_value={})
-    _options = traitlets.Dict()
-    _cell_keys = traitlets.List(traitlets.Unicode(), default_value=[])
 
     def __init__(
-        self,
-        model: NotebookModel,
-        *,
-        variables: Mapping[str, Any] | None,
-        show_pinned_source: bool,
+        self, model: NotebookModel, *, variables: Mapping[str, Any] | None
     ) -> None:
+        self._theme_editable = True
         self._reserved_variable_names = (
             OBSERVABLE_RESERVED_VARIABLE_NAMES
             if model.runtime_profile == "observable"
@@ -64,37 +55,18 @@ class NotebookController(traitlets.HasTraits):
         self._variable_values, variable_wire = self._prepare_variables(variables)
         self._resources: weakref.WeakSet[Closable] = weakref.WeakSet()
         self._notebook_closed = False
-        spec = dict(model.spec)
-        if not model.source:
-            spec["cells"] = [
-                {**node.to_spec(), "pinned": node.pinned} for node in model.nodes
-            ]
-        self._initializing_notebook = True
-        try:
-            super().__init__(
-                _source=model.source,
-                _spec=spec,
-                theme=model.theme,
-                _attachments=dict(model.attachments),
-                revision=VariableRevision(0, "replace", variable_wire, variable_wire),
-                _options={"show_source": show_pinned_source},
-                _cell_keys=list(model.cell_keys),
-            )
-        finally:
-            self._initializing_notebook = False
+        super().__init__(
+            theme=model.theme,
+            revision=VariableRevision(0, "replace", variable_wire, variable_wire),
+        )
+        self._theme_editable = model.authored
 
     @traitlets.validate("theme")
     def _validate_theme(self, proposal: Any) -> Theme | None:
         self._require_open()
         theme = normalize_theme(proposal["value"])
-        if (
-            not getattr(self, "_initializing_notebook", False)
-            and getattr(self, "_source", "")
-            and theme != self.theme
-        ):
-            raise traitlets.TraitError(
-                "source-backed notebook themes are defined by the source HTML"
-            )
+        if not self._theme_editable and theme != self.theme:
+            raise traitlets.TraitError("The source of the notebook defines its theme")
         return theme
 
     @property
@@ -199,9 +171,6 @@ class NotebookController(traitlets.HasTraits):
                     if name not in cleared
                 },
             )
-
-    def to_html(self) -> str:
-        return self._source or serialize({**self._spec, "theme": self.theme})
 
     def close(self) -> None:
         if getattr(self, "_notebook_closed", False):

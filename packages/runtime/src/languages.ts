@@ -1,7 +1,6 @@
 import { parseJavaScript } from "@observablehq/notebook-kit";
 import type { Cell, Notebook } from "@observablehq/notebook-kit";
 import { parseCell } from "@observablehq/parser";
-import type { NotebookOrigin } from "./source";
 
 /** ObservableHQ's names for the module languages, in the order that a cell is tried. */
 const MODULE_LANGUAGES = [
@@ -15,15 +14,15 @@ const GRAPH = /^\s*(?:strict\s+)?(?:di)?graph(?:\s+(?:[\w.-]+|"[^"]*"))?\s*\{/i;
 const NOTEBOOK_REFERENCE = /^(?:@[\w-]+\/[\w-]+(?:\/\d+)?|(?:d\/)?[0-9a-f]{16})(?:@\d+)?$/;
 
 /**
- * Restore the languages that an ObservableHQ document lost. Its records label
- * every kind of JavaScript cell `js`, which the Python adapter maps to `ojs`, and
- * name the lost languages once for the whole notebook. The syntax of a cell tells
- * them apart. Code that is valid in both kinds of language takes the kind that
- * more of the other cells need.
+ * Restore the cell languages that an ObservableHQ document lost. Its records
+ * label every kind of JavaScript cell alike, which reads as `ojs`, and name the
+ * lost languages once for the whole notebook. The syntax of a cell tells them
+ * apart. Code that is valid in both kinds of language takes the kind that more of
+ * the other cells need.
  */
-export function restoreLanguages(notebook: Notebook, { modes = [] }: NotebookOrigin = {}): Notebook {
-	const languages = MODULE_LANGUAGES.flatMap(([name, mode]) => (modes.includes(name) ? [mode] : []));
-	const hasGraphs = modes.includes("dot");
+export function restoreLanguages(notebook: Notebook, lost: ReadonlyArray<string>): Notebook {
+	const languages = MODULE_LANGUAGES.flatMap(([name, mode]) => (lost.includes(name) ? [mode] : []));
+	const hasGraphs = lost.includes("dot");
 	if (!languages.length && !hasGraphs) {
 		return notebook;
 	}

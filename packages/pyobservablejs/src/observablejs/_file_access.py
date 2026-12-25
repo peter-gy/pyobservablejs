@@ -9,7 +9,7 @@ from collections.abc import Iterator, Mapping
 from typing import TYPE_CHECKING, Any
 
 from . import _conversions as convert
-from ._attachment_names import attachment_name
+from ._files import attachment_name
 from ._lookup import unknown_name
 
 if TYPE_CHECKING:

@@ -39,7 +39,7 @@ can make network requests subject to the page's policy.
 
 ## Source and selection
 
-`mountNotebook(element, source, options?)` accepts a `NotebookSpec` or Notebook
+`mountNotebook(element, source, options?)` accepts a specification or Notebook
 Kit HTML as `source`. It returns a `MountedNotebook` immediately while cells
 evaluate asynchronously. `element` must be a browser `HTMLElement` with no
 active mount.
@@ -127,14 +127,14 @@ rendering and input callbacks continue.
 
 ## Display and attachments
 
-| Option           | Default and behavior                                                                                                                |
-| ---------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
-| `theme`          | Uses the source theme. Accepts a Notebook Kit theme, `{ light, dark }`, or `null` to match the page around the notebook.            |
-| `showSource`     | `false`. Shows source panels for selected pinned cells.                                                                             |
-| `runtimeProfile` | Uses HTML metadata or `"notebook-kit"` for a `NotebookSpec`. Set it for a `NotebookSpec` that needs the classic Observable library. |
-| `attachments`    | `{}`. Maps names to `{ url, mimeType?, lastModified?, size? }` for `FileAttachment`.                                                |
-| `baseUrl`        | The element's document base URI. Resolves relative attachment URLs.                                                                 |
-| `signal`         | Optional `AbortSignal` that disposes the mount when aborted.                                                                        |
+| Option           | Default and behavior                                                                                                              |
+| ---------------- | --------------------------------------------------------------------------------------------------------------------------------- |
+| `theme`          | Uses the source theme. Accepts a Notebook Kit theme, `{ light, dark }`, or `null` to match the page around the notebook.          |
+| `showSource`     | `false`. Shows source panels for selected pinned cells.                                                                           |
+| `runtimeProfile` | Uses HTML metadata or `"notebook-kit"` for a specification. Set it for a specification that needs the classic Observable library. |
+| `attachments`    | `{}`. Maps names to `{ url, mimeType?, lastModified?, size? }` for `FileAttachment`.                                              |
+| `baseUrl`        | The element's document base URI. Resolves relative attachment URLs.                                                               |
+| `signal`         | Optional `AbortSignal` that disposes the mount when aborted.                                                                      |
 
 Attachment names are POSIX paths relative to the notebook. Registration, lookup,
 and inspection normalize them, so `./rows.csv` and `rows.csv` identify one file.
@@ -169,18 +169,25 @@ const info = inspectNotebook({
 	],
 });
 console.log(info.cells[0].files); // ["rows.csv"]
-console.log(info.graph.edges); // [{from: 1, to: 2, variable: "rows"}]
+console.log(info.edges); // [{from: 1, to: 2, variable: "rows"}]
 ```
 
-Inspection parses and analyzes source without evaluating cells or fetching
-files. Notebook specifications work in Node. HTML input needs a host-provided
-`DOMParser`. The browser root entry point also exports `inspectNotebook`.
+Every entry point takes the same sources: Notebook Kit HTML, a specification whose
+cells may carry a `key`, or `{ document }` with a record of the ObservableHQ
+document API. `notebookHtml(source)` writes any of them as Notebook Kit HTML.
 
-`NotebookInspection` contains the full source catalog: cells and their source,
-symbolic dependencies, imports and bindings, attachment references, database
-and secret references, and per-cell analysis errors. A computed dynamic import
-has `source: null` and `resolved: null`. An attachment with a literal reference
-and no supplied file record has `url: null`.
+Inspection parses and analyzes source without evaluating cells or fetching
+files. HTML input needs a host-provided `DOMParser`. The browser root entry point also
+exports `inspectNotebook`.
+
+`NotebookInspection` holds each cell with its source, metadata, names, imports, file,
+URL, database, and secret references, and analysis error. `edges` connect cells by
+id. `attachments` are the provided files, and `missing` names the local files and
+modules that cells use and nothing provides. A computed dynamic import has
+`source: null` and `resolved: null`.
+
+A relative import such as `./util.js` loads the attachment of that path, with the
+attachments that the module imports in turn.
 
 A mounted notebook exposes readonly `inspection` and `datasets` snapshots.
 `inspection` covers the full definition. `datasets` lists recognized values
@@ -266,7 +273,7 @@ through Python. A standalone host supplies its own source service or local catal
 
 ```ts
 const notebook = mountNotebook(element, source, {
-	async resolveNotebook(reference, { signal }) {
+	async resolveNotebook(reference, { requested, signal }) {
 		const response = await fetch(`/notebooks?reference=${encodeURIComponent(reference)}`, { signal });
 		if (!response.ok) throw new Error(`Notebook source request failed: ${response.status}`);
 		return response.json();
@@ -274,14 +281,13 @@ const notebook = mountNotebook(element, source, {
 });
 ```
 
-The response matches `NotebookSource`. Returning Notebook Kit HTML keeps its
-profile and origin metadata in one source string: `{ source, attachments?,
-baseUrl? }`. A `NotebookSpec` response may also provide `runtimeProfile` and
+`reference` names the revision that the importing document pins, if any, and
+`requested` is the name in the cell. The response matches `NotebookSource`:
+`{ source, attachments?, baseUrl? }`. HTML and documents carry their profile and
+origin. A specification may also come with `runtimeProfile` and
 `origin`. `origin` may contain `id`, `version`, `format`, and a `resolutions`
 mapping from notebook specifiers to pinned references. Explicit revisions take
-precedence over that mapping. `modes` names the cell languages that an
-ObservableHQ document labeled `js`. The runtime restores them from the syntax of
-each `ojs` cell. Ordinary JavaScript module imports continue to use browser module
+precedence over that mapping. Ordinary JavaScript module imports continue to use browser module
 loading.
 
 Notebook Kit compiles each dependency with its declared language. Observable

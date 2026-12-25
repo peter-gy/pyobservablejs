@@ -14,7 +14,7 @@ Paths are relative to their package's `src/` directory.
 | `pyobservablejs/observablejs/_notebook.py`              | Owns the public notebook, its variables, and cell selection.                     |
 | `pyobservablejs/observablejs/_notebook_cells.py`        | Owns canonical cell handles and their static analysis.                           |
 | `pyobservablejs/observablejs/_view.py`                  | Owns the renderable widget, browser read requests, and detached view state.      |
-| `pyobservablejs/observablejs/_observable_model.py`      | Adapts loaded classic or native Observable records to Notebook Kit HTML.         |
+| `pyobservablejs/observablejs/_model.py`                 | Holds a notebook source with the definition that TypeScript read from it.        |
 | `pyobservablejs/observablejs/_readback.py`              | Assembles changed cell results into detached Python state.                       |
 | `widget/model.ts`                                       | Reads session references, selection traits, source, and mount options.           |
 | `widget/view.ts`                                        | Resolves models, subscribes to changes, and forwards values to the mount.        |
@@ -22,7 +22,7 @@ Paths are relative to their package's `src/` directory.
 | `widget/readback.ts`                                    | Publishes complete wire snapshots with monotonic transport revisions.            |
 | `widget/imports.ts`                                     | Correlates dependency source requests over the anywidget custom-message channel. |
 | `runtime/mount.ts`                                      | Owns notebook preparation, render attempts, variable methods, and disposal.      |
-| `runtime/source.ts`                                     | Parses Notebook Kit source profile, identity, and dependency resolutions.        |
+| `runtime/source.ts`                                     | Normalizes HTML, specifications, and ObservableHQ documents to one definition.   |
 | `runtime/notebook-imports.ts`                           | Lowers notebook imports before Notebook Kit compiles modern cells.               |
 | `runtime/modules.ts` and `runtime/module-definition.ts` | Resolve source and define lazy native Runtime modules.                           |
 | `runtime/composition.ts`                                | Expands dependencies and maps selected and hidden cell targets.                  |
@@ -150,7 +150,7 @@ native identities and remain owned by their caller.
 `results`, which maps each selected cell to the version of its result. A version is
 the readback revision that first included the result. The publisher serializes
 values, records serialization errors, and keeps revisions monotonic across mount
-replacements. The `_inspection` trait carries the graph.
+replacements.
 
 Capture runs synchronously so later mutations cannot alter a queued wire value. The
 publisher reuses empty cell encodings. Cached encodings that consume budget still

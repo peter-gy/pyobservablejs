@@ -283,9 +283,7 @@ def test_view_graph_covers_the_cells_that_the_view_evaluates() -> None:
         obs.ojs("c = 3", key="c"),
     ) as notebook:
         view = notebook.view("b")
-        assert view.graph is None
-        a, b, _ = notebook.graph.cells
-        assert view.graph is not None
+        a, b, _ = notebook.cells
         assert view.graph.cells == (a, b)
         assert view.graph.defines == ("a", "b")
         assert list(view.data) == ["a", "b"]
@@ -676,7 +674,7 @@ def test_graph_diagram_exports_escape_labels() -> None:
         _, d2_nodes, d2_edges = _d2_topology(notebook.graph.to_d2())
 
     mermaid = (
-        "quote #quot; cell, defines: answer",
+        "quote #34; cell, defines: answer",
         "row#124;count, defines: result",
     )
     assert mermaid_nodes == set(mermaid)

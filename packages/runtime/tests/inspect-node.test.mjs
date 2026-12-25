@@ -13,6 +13,6 @@ await test("inspects a Notebook Kit specification through the built Node entry p
 	});
 	assert.equal(info.title, "Batch inspection");
 	assert.deepEqual(info.cells[0].files, ["rows.csv"]);
-	assert.deepEqual(info.graph.edges, [{ from: 1, to: 2, variable: "rows" }]);
-	assert.equal(info.imports[0].resolved, "https://observablehq.com/@example/chart");
+	assert.deepEqual(info.edges, [{ from: 1, to: 2, variable: "rows" }]);
+	assert.equal(info.cells[2].imports[0].resolved, "https://observablehq.com/@example/chart");
 });

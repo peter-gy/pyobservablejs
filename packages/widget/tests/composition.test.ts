@@ -1,4 +1,4 @@
-import type { CellSpec } from "@pyobservablejs/runtime";
+import type { NotebookCellSpec } from "@pyobservablejs/runtime";
 import type { WireValue } from "@pyobservablejs/protocol";
 import { isRecord } from "../src/model";
 import { describe, expect, test } from "vite-plus/test";
@@ -9,7 +9,6 @@ import {
 	createHost,
 	createSession,
 	createView,
-	graphValue,
 	hasRendered,
 	renderProps,
 	setRange,
@@ -33,12 +32,12 @@ const cells = [
   return input;
 }`,
 	},
-] satisfies Array<CellSpec>;
+] satisfies Array<NotebookCellSpec>;
 
 describe("NotebookView composition", () => {
 	test("delivers an object-valued interaction once and accepts reentrant shared updates", async () => {
 		const session = createSession({
-			_spec: {
+			_source: {
 				cells: [
 					{
 						id: 1,
@@ -104,7 +103,7 @@ describe("NotebookView composition", () => {
 	});
 
 	test("skips session lookup when the view closes before mounting starts", async () => {
-		const session = createSession({ _spec: { cells: [{ id: 1, mode: "ojs", value: "answer = 1" }] } });
+		const session = createSession({ _source: { cells: [{ id: 1, mode: "ojs", value: "answer = 1" }] } });
 		const view = createView();
 		const host = createHost(new Map([["anywidget:session", session]]));
 		const controller = new AbortController();
@@ -115,7 +114,7 @@ describe("NotebookView composition", () => {
 	});
 
 	test("looks up the final session once after synchronous source and selection changes", async () => {
-		const session = createSession({ _spec: { cells: [{ id: 1, mode: "ojs", value: "answer = 1" }] } });
+		const session = createSession({ _source: { cells: [{ id: 1, mode: "ojs", value: "answer = 1" }] } });
 		const view = createView();
 		const host = createHost(new Map([["anywidget:session", session]]));
 		const controller = new AbortController();
@@ -123,11 +122,11 @@ describe("NotebookView composition", () => {
 		try {
 			widget.render(renderProps(view, el, controller.signal, host));
 			await expect.poll(() => variableValue(view, "answer")).toBe(1);
-			session.set("_spec", { cells: [{ id: 1, mode: "ojs", value: "answer = 2" }] });
+			session.set("_source", { cells: [{ id: 1, mode: "ojs", value: "answer = 2" }] });
 			session.set("theme", "slate");
 			view.set("_cell_indexes", [0]);
 			view.set("_cell_indexes", null);
-			session.set("_spec", { cells: [{ id: 1, mode: "ojs", value: "answer = 3" }] });
+			session.set("_source", { cells: [{ id: 1, mode: "ojs", value: "answer = 3" }] });
 			await expect.poll(() => variableValue(view, "answer")).toBe(3);
 			expect(host.modelLookups).toHaveLength(2);
 			expect(el.textContent).toContain("3");
@@ -138,9 +137,8 @@ describe("NotebookView composition", () => {
 
 	test("full and selected views share interactions and keep derived readback isolated", async () => {
 		const session = createSession({
-			_spec: { cells },
+			_source: { cells },
 			variables: { z: 100, y: 10 },
-			_cell_keys: ["data", "x"],
 		});
 		const full = createView("anywidget:session", null);
 		const dataView = createView("anywidget:session", [0]);
@@ -199,10 +197,11 @@ describe("NotebookView composition", () => {
 
 	test("capture-disabled views preserve rendering and shared input reactivity", async () => {
 		const session = createSession({
-			_spec: {
+			_source: {
 				cells: [
 					{
 						id: 1,
+						key: "gain",
 						mode: "ojs",
 						value: `viewof gain = {
   const input = document.createElement("input");
@@ -211,11 +210,10 @@ describe("NotebookView composition", () => {
   return input;
 }`,
 					},
-					{ id: 2, mode: "ojs", value: "scaled = gain * base", output: "scaled" },
+					{ id: 2, key: "scaled", mode: "ojs", value: "scaled = gain * base", output: "scaled" },
 				],
 			},
 			variables: { base: 2 },
-			_cell_keys: ["gain", "scaled"],
 		});
 		const captured = createView("anywidget:session", null);
 		const uncaptured = createView("anywidget:session", null);
@@ -255,13 +253,12 @@ describe("NotebookView composition", () => {
 
 	test("capture-disabled selected views render through hidden dependencies", async () => {
 		const session = createSession({
-			_spec: {
+			_source: {
 				cells: [
-					{ id: 1, mode: "ojs", value: "source = 21" },
-					{ id: 2, mode: "ojs", value: "result = source * 2", output: "result" },
+					{ id: 1, key: "source", mode: "ojs", value: "source = 21" },
+					{ id: 2, key: "result", mode: "ojs", value: "result = source * 2", output: "result" },
 				],
 			},
-			_cell_keys: ["source", "result"],
 		});
 		const view = createView("anywidget:session", [1]);
 		view.set("_capture_state", false);
@@ -280,9 +277,8 @@ describe("NotebookView composition", () => {
 
 	test("full and data views keep their shared input stable across Python updates", async () => {
 		const session = createSession({
-			_spec: { cells },
+			_source: { cells },
 			variables: { z: 100, y: 10 },
-			_cell_keys: ["data", "x"],
 		});
 		const full = createView("anywidget:session", null);
 		const dataView = createView("anywidget:session", [0]);
@@ -320,7 +316,7 @@ describe("NotebookView composition", () => {
 
 	test("shares real interactions after an initial Python view value and seeds fresh views", async () => {
 		const session = createSession({
-			_spec: { cells },
+			_source: { cells },
 			variables: { x: 7, z: 100, y: 10 },
 		});
 		const first = createView("anywidget:session", [1]);
@@ -360,7 +356,7 @@ describe("NotebookView composition", () => {
 
 	test("canonicalizes selected cells to notebook order", async () => {
 		const session = createSession({
-			_spec: {
+			_source: {
 				cells: [
 					{ id: 1, mode: "ojs", value: "a = 1" },
 					{ id: 2, mode: "ojs", value: "b = 2" },
@@ -388,7 +384,7 @@ describe("NotebookView composition", () => {
 
 	test("publishes results for selected cells after evaluating their dependencies", async () => {
 		const session = createSession({
-			_spec: {
+			_source: {
 				cells: [
 					{ id: 11, mode: "ojs", value: "base = 2" },
 					{ id: 22, mode: "ojs", value: "selected = base * 3" },
@@ -410,7 +406,7 @@ describe("NotebookView composition", () => {
 
 	test("rejects a second live mount and permits a sequential remount", async () => {
 		const session = createSession({
-			_spec: { cells: [{ id: 1, mode: "ojs", value: "answer = 42" }] },
+			_source: { cells: [{ id: 1, mode: "ojs", value: "answer = 42" }] },
 		});
 		const view = createView();
 		const host = createHost(new Map([["anywidget:session", session]]));
@@ -448,8 +444,7 @@ describe("NotebookView composition", () => {
 
 	test("clears derived state before a delayed sequential remount", async () => {
 		const session = createSession({
-			_spec: { cells: [{ id: 1, mode: "ojs", value: "answer = 42" }] },
-			_cell_keys: ["answer"],
+			_source: { cells: [{ id: 1, key: "answer", mode: "ojs", value: "answer = 42" }] },
 		});
 		const view = createView();
 		const firstController = new AbortController();
@@ -464,8 +459,7 @@ describe("NotebookView composition", () => {
 		expect(await waitFor(() => (variableValue(view, "answer") === 42 ? 42 : undefined))).toBe(42);
 		firstController.abort();
 
-		session.set("_spec", { cells: [{ id: 2, mode: "ojs", value: "total = 7" }] });
-		session.set("_cell_keys", ["total"]);
+		session.set("_source", { cells: [{ id: 2, key: "total", mode: "ojs", value: "total = 7" }] });
 		let resolveSession!: (value: typeof session) => void;
 		const delayedSession = new Promise<typeof session>((resolve) => {
 			resolveSession = resolve;
@@ -483,11 +477,10 @@ describe("NotebookView composition", () => {
 		await waitFor(() => (!hasRendered(view) ? true : undefined));
 		expect(hasRendered(view)).toBe(false);
 		expect(cellRecord(view, 0)).toMatchObject({ status: "pending", values: {}, errors: [] });
-		expect(graphValue(view)).toBeUndefined();
+		expect(view.get("_generation")).toBe("");
 
 		resolveSession(session);
 		expect(await waitFor(() => (variableValue(view, "total") === 7 ? 7 : undefined))).toBe(7);
-		expect((await waitFor(() => graphValue(view))).cells[0]?.key).toBe("total");
 		secondController.abort();
 	});
 });

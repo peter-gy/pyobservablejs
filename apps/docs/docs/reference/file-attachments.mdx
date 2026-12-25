@@ -31,7 +31,9 @@ notebook = obs.Notebook(
 )
 ```
 
-The mapping key is the name used by `FileAttachment`. Names are paths relative
+The mapping key is the name used by `FileAttachment`. A JavaScript file is also a
+module that cells import by its relative path, as in `import {x} from "./util.js"`.
+Names are paths relative
 to the notebook, so `rows.csv`, `./rows.csv`, and `data/../rows.csv` identify one
 attachment. `notebook.files` lists the normalized name. Two keys that normalize
 to the same name raise `ValueError`. In the example, `typed: true` asks the CSV reader to convert values such as numbers and
@@ -162,13 +164,9 @@ notebook = obs.Notebook.from_file("notebooks/report.html")
 list(notebook.files)
 ```
 
-They find literal `FileAttachment("name")` calls in JavaScript and TypeScript
-cells, and `database="file:name"` attributes of SQL cells. Static template
-literals such as ``FileAttachment(`rows.csv`)`` and imported aliases from
-`observablehq:stdlib` count as well. Calls in comments, strings, regular
-expressions, Markdown cells, and scripts outside the `<notebook>` element are
-ignored. JSX text that contains `//`, `/*`, or a backtick can hide the calls that
-follow it, so pass those names in `files`.
+They parse each cell and find literal `FileAttachment("name")` calls,
+`database="file:name"` attributes of SQL cells, and relative imports with the modules
+that those import. Pass names that a cell computes in `files`.
 
 Entries of `files` replace discovered files of the same name. Names without a
 local file resolve in the browser. The calls in the source stay unchanged.

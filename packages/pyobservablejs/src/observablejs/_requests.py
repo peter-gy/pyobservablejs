@@ -28,9 +28,9 @@ class ViewRequests:
         self._ready: set[asyncio.Future[str]] = set()
         self._pending: dict[str, tuple[str, asyncio.Future[_Reply], bool]] = {}
         widget.on_msg(self._on_message)
-        widget.observe(self._on_inspection, names="_inspection")
+        widget.observe(self._on_generation, names="_generation")
         widget.observe(self._on_diagnostics, names="_diagnostics")
-        self._on_inspection()
+        self._on_generation()
 
     async def request(
         self, params: Mapping[str, object], timeout: float | None
@@ -106,7 +106,7 @@ class ViewRequests:
         self._closed = True
         self.generation = None
         self._widget.on_msg(self._on_message, remove=True)
-        self._widget.unobserve(self._on_inspection, names="_inspection")
+        self._widget.unobserve(self._on_generation, names="_generation")
         self._widget.unobserve(self._on_diagnostics, names="_diagnostics")
         error = errors.ViewClosedError("Notebook view is closed")
         for request_id, (generation, _, _) in list(self._pending.items()):
@@ -168,14 +168,10 @@ class ViewRequests:
         )
         return errors.ProtocolError(diagnostics=(diagnostic,))
 
-    def _on_inspection(self, change: object = None) -> None:
+    def _on_generation(self, change: object = None) -> None:
         if self._closed:
             return
-        metadata = self._widget._inspection
-        generation = (
-            metadata.get("generation") if isinstance(metadata, Mapping) else None
-        )
-        generation = generation if isinstance(generation, str) and generation else None
+        generation = self._widget._generation or None
         previous = self.generation
         self.generation = generation
         if previous is not None and generation != previous:

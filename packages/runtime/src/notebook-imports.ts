@@ -1,11 +1,13 @@
 import { parseJavaScript, transpile } from "@observablehq/notebook-kit";
 import type { Cell } from "@observablehq/notebook-kit";
 import { isModuleMode } from "./cell-mode";
-import { resolveRuntimeImport } from "./import-code";
 import { isString } from "./value-kind";
 import type { RuntimeCellDefinition } from "./definition";
 
-export function transpileNotebookImports(cell: Cell): RuntimeCellDefinition | null {
+export function transpileNotebookImports(
+	cell: Cell,
+	resolveImport: (specifier: string) => string,
+): RuntimeCellDefinition | null {
 	if (!isModuleMode(cell.mode)) {
 		return null;
 	}
@@ -54,10 +56,7 @@ export function transpileNotebookImports(cell: Cell): RuntimeCellDefinition | nu
 			const end = specifier.local.end - node.start;
 			statement = statement.slice(0, start) + replacement + statement.slice(end);
 		}
-		const definition = transpile(
-			{ ...cell, value: statement },
-			{ resolveImport: resolveRuntimeImport, resolveLocalImports: true },
-		);
+		const definition = transpile({ ...cell, value: statement }, { resolveImport, resolveLocalImports: true });
 		importDefinitions.push(definition);
 		edits.push({
 			start: node.start,
@@ -72,9 +71,6 @@ export function transpileNotebookImports(cell: Cell): RuntimeCellDefinition | nu
 	for (const edit of edits.reverse()) {
 		source = source.slice(0, edit.start) + edit.value + source.slice(edit.end);
 	}
-	const definition = transpile(
-		{ ...cell, value: source },
-		{ resolveImport: resolveRuntimeImport, resolveLocalImports: true },
-	);
+	const definition = transpile({ ...cell, value: source }, { resolveImport, resolveLocalImports: true });
 	return { ...definition, importDefinitions };
 }

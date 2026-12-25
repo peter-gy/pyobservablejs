@@ -26,7 +26,13 @@ from typing import Any
 
 ROOT = Path(__file__).resolve().parent
 # The pure wheel and native wheels both serve these frontend assets.
-WIDGET_ASSETS = ("index.js", "anywidget.json", "chunks/app.js", "chromium/browser.js")
+WIDGET_ASSETS = (
+    "index.js",
+    "anywidget.json",
+    "chunks/app.js",
+    "chromium/browser.js",
+    "definition.js",
+)
 
 
 def require_assets(root: Path = ROOT) -> None:

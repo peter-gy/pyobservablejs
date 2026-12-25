@@ -12,7 +12,8 @@
 		"./values": "./src/value-api.ts",
 		"./inspect": {
 			"types": "./src/inspect-api.ts",
-			"default": "./dist/inspect-api.js"
+			"node": "./dist/inspect-api.js",
+			"default": "./src/inspect-api.ts"
 		},
 		"./headless": "./src/headless-api.ts",
 		"./diagnostics": "./src/diagnostic-api.ts"

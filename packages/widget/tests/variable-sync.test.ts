@@ -62,7 +62,7 @@ viewof gain = {
 describe("widget variable sync", () => {
 	test("preserves Python variable names that match object prototype properties", async () => {
 		const { session, view, host } = createNotebookFixture({
-			_spec: { cells: [{ id: 1, mode: "ojs", value: "current = __proto__" }] },
+			_source: { cells: [{ id: 1, mode: "ojs", value: "current = __proto__" }] },
 			variables: { ["__proto__"]: 2 },
 		});
 		const controller = new AbortController();
@@ -81,7 +81,7 @@ describe("widget variable sync", () => {
 
 	test("applies disjoint Python patches while a view write is pending", async () => {
 		const { session, view, host } = createNotebookFixture({
-			_spec: {
+			_source: {
 				cells: [seededGainCell, { id: 2, mode: "ojs", value: "total = gain + offset" }],
 			},
 			variables: { seed: 1, offset: 0 },
@@ -105,7 +105,7 @@ describe("widget variable sync", () => {
 
 	test("settles a Python patch that adopts the current browser input", async () => {
 		const { session, view, host } = createNotebookFixture({
-			_spec: { cells: [seededGainCell] },
+			_source: { cells: [seededGainCell] },
 			variables: { seed: 1, gain: 7 },
 		});
 		const el = document.createElement("div");
@@ -131,7 +131,7 @@ describe("widget variable sync", () => {
 
 	test("reconnects a view after Python replaces an unwritable value", async () => {
 		const { session, view, host } = createNotebookFixture({
-			_spec: {
+			_source: {
 				cells: [seededGainCell, { id: 2, mode: "ojs", value: "current = gain" }],
 			},
 			variables: { seed: 1, gain: { density: 21 } },
@@ -157,7 +157,7 @@ describe("widget variable sync", () => {
 
 	test("introduces and updates Python variables in a live runtime", async () => {
 		const { session, view, host } = createNotebookFixture({
-			_spec: {
+			_source: {
 				cells: [
 					{ id: 1, mode: "ojs", value: "base_echo = base" },
 					{ id: 2, mode: "ojs", value: "doubled = base * 2" },
@@ -206,7 +206,7 @@ describe("widget variable sync", () => {
 
 	test("keeps Python-owned hidden cells hidden", async () => {
 		const { view, host } = createNotebookFixture({
-			_spec: {
+			_source: {
 				cells: [{ id: 1, mode: "ojs", value: "answer = 1", hidden: true }],
 			},
 			variables: { answer: 41 },
@@ -223,7 +223,7 @@ describe("widget variable sync", () => {
 
 	test("uses Python-owned outputs from mixed JS declarations", async () => {
 		const { session, view, host } = createNotebookFixture({
-			_spec: {
+			_source: {
 				cells: [
 					{
 						id: 1,
@@ -253,7 +253,7 @@ describe("widget variable sync", () => {
 
 	test("restores source definitions when Python variable replacement removes keys", async () => {
 		const { session, view, host } = createNotebookFixture({
-			_spec: {
+			_source: {
 				cells: [
 					{ id: 1, mode: "ojs", value: "base = 1" },
 					{ id: 2, mode: "ojs", value: "doubled = base * 2" },
@@ -276,7 +276,7 @@ describe("widget variable sync", () => {
 
 	test("routes unsupported view writes through runtime variables", async () => {
 		const { view, host } = createNotebookFixture({
-			_spec: {
+			_source: {
 				cells: [
 					{
 						id: 1,
@@ -308,7 +308,7 @@ viewof gain = {
 
 	test("updates object-valued viewof variables through nested selects", async () => {
 		const { session, view, host } = createNotebookFixture({
-			_spec: {
+			_source: {
 				cells: [
 					{
 						id: 1,
@@ -339,7 +339,7 @@ viewof gain = {
 
 	test("publishes wrapper values after nested input handlers run", async () => {
 		const { session, view, host } = createNotebookFixture({
-			_spec: {
+			_source: {
 				cells: [
 					{
 						id: 1,
@@ -400,7 +400,7 @@ viewof gain = {
 
 	test("keeps view controls unchanged for lossy element summaries", async () => {
 		const { view, host } = createNotebookFixture({
-			_spec: {
+			_source: {
 				cells: [
 					{
 						id: 1,
@@ -436,7 +436,7 @@ viewof image = {
 
 	test("keeps Python-owned view values while dependencies change", async () => {
 		const { session, view, host } = createNotebookFixture({
-			_spec: {
+			_source: {
 				cells: [
 					seededGainCell,
 					{ id: 2, mode: "ojs", value: "seedEcho = seed" },
@@ -466,7 +466,7 @@ viewof image = {
 
 	test("preserves user-set view values across repeated dependency replacements", async () => {
 		const { session, view, host } = createNotebookFixture({
-			_spec: {
+			_source: {
 				cells: [
 					seededGainCell,
 					{ id: 2, mode: "ojs", value: "seedEcho = seed" },
@@ -498,7 +498,7 @@ viewof image = {
 
 	test("uses replacement view defaults until the user changes the view", async () => {
 		const { session, view, host } = createNotebookFixture({
-			_spec: {
+			_source: {
 				cells: [seededGainCell, { id: 2, mode: "ojs", value: "doubled = gain * 2" }],
 			},
 			variables: { seed: 1 },
@@ -529,7 +529,7 @@ viewof image = {
 
 	test("uses view defaults after Python replacement removes a view value", async () => {
 		const { session, view, host } = createNotebookFixture({
-			_spec: {
+			_source: {
 				cells: [seededGainCell, { id: 2, mode: "ojs", value: "doubled = gain * 2" }],
 			},
 			variables: { seed: 1, gain: 5 },

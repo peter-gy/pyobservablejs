@@ -36,11 +36,11 @@ notebook = obs.Notebook.from_file("notebooks/report.html")
 notebook
 ```
 
-Paths are relative to the HTML file. Relative JavaScript imports are embedded in
-the source. Files named by a literal `FileAttachment("...")` call or by a
-`database="file:..."` attribute become
-[attachments](file-attachments.mdx#files-of-an-html-notebook). References to
-missing files stay as they are and load through the browser.
+Paths are relative to the HTML file. Files that a cell names become
+[attachments](file-attachments.mdx): in a literal `FileAttachment("...")` call, a
+`database="file:..."` attribute, or a relative `import`, together with the modules
+that an imported module needs. References to missing files stay as they are and load
+through the browser.
 
 ## `Notebook.from_html`
 
@@ -60,7 +60,7 @@ Creates a notebook from Notebook Kit HTML text, such as the result of
 [`Notebook.to_html()`](notebook.mdx#notebookto_html). The title and theme come
 from the HTML, and each `data-pyobservablejs-key` attribute becomes a cell key.
 
-`base_path` is the directory of the source. Setting it embeds local files as
+`base_path` is the directory of the source. Setting it attaches local files as
 `from_file` does. Without it, relative references stay as they are.
 
 A cell without an `id` attribute receives the id that Notebook Kit derives from
@@ -68,8 +68,9 @@ its source, so editing one cell keeps the ids of the others.
 
 The constructor raises `TypeError` for an invalid source type or file mapping.
 It raises `ValueError` for text without a `<notebook>` element, malformed notebook
-metadata, duplicate cell ids or keys, unsupported themes, and circular local
-imports. File reads may raise `OSError` or `UnicodeError`.
+metadata, duplicate cell ids or keys, and unsupported themes. File reads may raise
+`OSError`. A cell that imports modules which import each other reports it in
+`cell.error`.
 
 ## `Notebook.from_observablehq`
 
@@ -124,7 +125,6 @@ failures raise `OSError` with the document API URL.
 Notebook.from_observablehq_document(
     document,
     *,
-    title=None,
     variables=None,
     files=None,
     imports=None,
@@ -132,13 +132,12 @@ Notebook.from_observablehq_document(
 ) -> Notebook
 ```
 
-Creates a notebook from an existing `observablejs.types.ObservableDocument`.
-`ObservableClassicDocument` uses `nodes`, where `js` means Observable
-JavaScript. `ObservableNotebookModel` uses `cells`, while
-`ObservablePageDocument` carries those cells in `body`. Native cells preserve
-`js`, `ts`, `tsx`, and `ojs` as distinct languages. `stdlib` selects the library independently:
+Creates a notebook from a record that you already have, as a mapping. Classic
+documents hold `nodes`, where `js` means Observable JavaScript. Notebook Kit
+documents hold `cells`, at the top level or in `body`, and keep `js`, `ts`, `tsx`,
+and `ojs` as distinct languages. `stdlib` selects the library independently:
 `"1"` uses classic Observable builtins and `"2"` uses Notebook Kit builtins.
-The defaults are `"1"` for classic documents and `"2"` for native models.
+The defaults are `"1"` for `nodes` and `"2"` for `cells`.
 Cell keys follow the same rules as `from_observablehq()`.
 
 ```python
@@ -156,8 +155,7 @@ document: obs.types.ObservableDocument = {
 notebook = obs.Notebook.from_observablehq_document(document)
 ```
 
-`title=None` uses the document title and then `"Untitled"`. Document files
-become URL-backed attachments, with explicit `files` taking precedence.
+Document files become URL-backed attachments, with explicit `files` taking precedence.
 Preserve `id`, `version`, and `resolutions` when saving classic documents.
 Explicit import revisions and declared notebook resolutions are retained
 through HTML export and reimport. Unpinned dependencies resolve when loaded.
@@ -165,13 +163,8 @@ through HTML export and reimport. Unpinned dependencies resolve when loaded.
 A document must contain exactly one cell collection, `nodes` or `cells`.
 ObservableHQ labels the JavaScript, TypeScript, JSX, and Graphviz cells of its
 current editor `js`, and lists the languages of the notebook as `unsupported_mode`
-resolutions. Static analysis restores each cell's language from its syntax, so
-`cell.mode` and `to_html()` analyze such a notebook. Messages to and from
+resolutions. The language of each cell is restored from its syntax. Messages to and from
 ObservableHQ's agent stay in `source_document` and are left out of `cells`.
 
-Unsupported cell modes,
-unsafe or duplicate ids, duplicate public keys, and malformed node records
-raise `TypeError` or `ValueError`.
-
-See [`observablejs.types`](types.mdx) for the document, node, file, source,
-data, and display records.
+A record that defines no notebook raises `ValueError`, and a value that is no mapping
+raises `TypeError`.

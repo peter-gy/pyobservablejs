@@ -6,7 +6,7 @@
 		"./package.json": "./package.json"
 	},
 	"scripts": {
-		"build": "vp build && vp build --config vite.browser.config.ts",
+		"build": "vp build && vp build --config vite.browser.config.ts && vp build --config vite.definition.config.ts",
 		"test": "vp test"
 	},
 	"dependencies": {
@@ -17,6 +17,7 @@
 		"css-what": "catalog:",
 		"d3-color": "catalog:",
 		"happy-dom": "catalog:",
+		"linkedom": "catalog:",
 		"parse5": "catalog:"
 	},
 	"devDependencies": {

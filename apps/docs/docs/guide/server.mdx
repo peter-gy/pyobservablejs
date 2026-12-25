@@ -132,10 +132,14 @@ frame = await notebook.data.aio["sales"].to_polars()
 - **Memory.** A notebook can use up to 4 GiB of JavaScript memory.
 - **Processes.** With `multiprocessing`, use the `spawn` [start
   method](https://docs.python.org/3/library/multiprocessing.html#contexts-and-start-methods).
-  A forked process can't use engines that its parent started.
+  A forked process can't use the engine after its parent did, which opens notebooks from
+  HTML and ObservableHQ, analyzes them, and reads their values.
 - **Platforms.** The engine comes with the wheels for Linux (x86_64 and ARM, glibc
-  2.28 or newer), macOS 13 or newer, and Windows (x86_64). Elsewhere, including
-  [Pyodide](https://pyodide.org/), display the notebook and read [`view.data`](connect/inspect-notebooks.mdx).
+  2.28 or newer), macOS 13 or newer, and Windows (x86_64).
+- **Pyodide.** Where Python runs in the browser, notebooks open, analyze, and display.
+  Read values from a view with [`view.data`](connect/inspect-notebooks.mdx).
+- **Other platforms.** Notebooks written in Python display. Opening HTML or an
+  ObservableHQ notebook needs the engine.
 
 [Data and files](../reference/data-access.mdx) covers selections, dataframes, and
 dataset discovery.
