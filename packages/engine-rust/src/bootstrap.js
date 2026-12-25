@@ -29,7 +29,7 @@
 	const performance = load("15_performance");
 	const { ImageData } = load("16_image_data");
 	const geometry = load("17_geometry");
-	load("01_broadcast_channel");
+	const { BroadcastChannel } = load("01_broadcast_channel");
 	load("18_css_stylesheet");
 
 	const randomValues = (array) => {
@@ -75,7 +75,7 @@
 		ProgressEvent: writable(event.ProgressEvent),
 		PromiseRejectionEvent: writable(event.PromiseRejectionEvent),
 		CloseEvent: writable(event.CloseEvent),
-		reportError: writable(event.reportError),
+		reportError: writable((error) => event.reportException(error)),
 		structuredClone: writable(structuredClone),
 		setTimeout: writable(timers.setTimeout),
 		clearTimeout: writable(timers.clearTimeout),
@@ -101,6 +101,7 @@
 		FileReader: writable(FileReader),
 		MessageChannel: writable(MessageChannel),
 		MessagePort: writable(MessagePort),
+		BroadcastChannel: writable(BroadcastChannel),
 		CompressionStream: writable(CompressionStream),
 		DecompressionStream: writable(DecompressionStream),
 		performance: writable(performance.performance),
@@ -125,15 +126,17 @@
 	Object.setPrototypeOf(globalThis, Window.prototype);
 	Object.defineProperty(globalThis, webidl.brand, { value: webidl.brand, enumerable: false, configurable: true });
 	event.setEventTargetData(globalThis);
-	event.saveGlobalThisReference(globalThis);
-	core.setReportExceptionCallback(event.reportException);
-	core.setUnhandledPromiseRejectionHandler((promise, reason) => {
-		const rejection = new event.PromiseRejectionEvent("unhandledrejection", { cancelable: true, promise, reason });
-		globalThis.dispatchEvent(rejection);
-		return rejection.defaultPrevented;
+	event.saveGlobalThisReference({
+		dispatchEvent: ({ error }) => !failureListener?.({ type: "error", error }),
 	});
-	core.setHandledPromiseRejectionHandler((promise, reason) => {
-		globalThis.dispatchEvent(new event.PromiseRejectionEvent("rejectionhandled", { promise, reason }));
+	// The engine's window dispatches failures. Until it listens, they stop the isolate.
+	let failureListener;
+	core.setReportExceptionCallback(event.reportException);
+	core.setUnhandledPromiseRejectionHandler(
+		(promise, error) => failureListener?.({ type: "unhandledrejection", error, promise }) ?? false,
+	);
+	core.setHandledPromiseRejectionHandler((promise, error) => {
+		failureListener?.({ type: "rejectionhandled", error, promise });
 	});
 
 	Object.defineProperty(globalThis, "__pyobservablejsHost", {
@@ -142,7 +145,35 @@
 			send: (header, buffers) => ops.op_engine_send(header, buffers),
 			receive: () => ops.op_engine_receive(),
 			fetch: (request) => ops.op_engine_fetch(request),
-			blob: (url) => file.blobFromObjectUrl(url),
+			fetchSync: (request) => ops.op_engine_fetch_sync(request),
+			evaluate(source, url) {
+				const [, failure] = core.evalContext(source, url);
+				if (failure) {
+					throw failure.thrown;
+				}
+			},
+			onFailure(listener) {
+				failureListener = listener;
+			},
+			blob: (url) => ops.op_engine_blob(url),
+			serialize: (value) =>
+				core.serialize(value, undefined, (message) => {
+					throw new DOMException(message, "DataCloneError");
+				}),
+			deserialize: (bytes) => core.deserialize(bytes),
+			workers: Object.freeze({
+				start: (url, module, name) => ops.op_worker_start(url, module, name),
+				post: (id, value) => ops.op_worker_post(id, value),
+				receive: (id) => ops.op_worker_receive(id),
+				stop: (id) => ops.op_worker_stop(id),
+			}),
+			scope: Object.freeze({
+				script: () => ops.op_worker_script(),
+				post: (value) => ops.op_worker_scope_post(value),
+				receive: () => ops.op_worker_scope_receive(),
+				fail: (message) => ops.op_worker_scope_fail(message),
+				close: () => ops.op_worker_scope_close(),
+			}),
 		}),
 	});
 	delete globalThis.__bootstrap;

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import sys
 from collections.abc import Iterator, Sequence
 from html.parser import HTMLParser
 from typing import Any, Self, cast
@@ -216,3 +217,13 @@ def comment_nodes() -> CommentNodes:
         return parser.comments
 
     return parse
+
+
+@pytest.fixture
+def without_engine(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Act like the pure wheel, which ships no embedded engine."""
+
+    from observablejs import _analyzer
+
+    monkeypatch.setitem(sys.modules, "observablejs._engine", None)
+    monkeypatch.setattr(_analyzer, "_shared", _analyzer._SharedEngine())

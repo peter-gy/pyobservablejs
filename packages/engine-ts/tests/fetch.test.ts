@@ -57,7 +57,7 @@ test("host responses expose status, headers, redirects, and body readers", async
 });
 
 test("blob URLs resolve in the engine without a host request", async () => {
-	const blob = new Blob(["a,b\n1,2\n"], { type: "text/csv" });
+	const blob = { mediaType: "text/csv", body: new TextEncoder().encode("a,b\n1,2\n") };
 	const fetch = hostWith(
 		() => Promise.reject(new Error("blob URLs stay local")),
 		(url) => (url === "blob:engine/1" ? blob : null),
@@ -65,6 +65,10 @@ test("blob URLs resolve in the engine without a host request", async () => {
 	const response = await fetch("blob:engine/1");
 	expect(response.headers.get("content-type")).toBe("text/csv");
 	expect(await response.text()).toBe("a,b\n1,2\n");
+	const part = await fetch("blob:engine/1", { headers: { range: "bytes=4-6" } });
+	expect(part.status).toBe(206);
+	expect(part.headers.get("content-range")).toBe("bytes 4-6/8");
+	expect(await part.text()).toBe("1,2");
 	await expect(fetch("blob:engine/2")).rejects.toThrow("Blob URL is unavailable");
 });
 

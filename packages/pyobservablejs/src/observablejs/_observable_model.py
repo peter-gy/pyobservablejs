@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import math
+import re
 from collections.abc import Mapping, Sequence
+from collections.abc import Set as AbstractSet
 from typing import Any, cast
 
 from ._attachment_names import attachment_name
@@ -18,7 +20,7 @@ from ._observable_legacy import (
     observable_nodes_to_cells,
 )
 from ._serialize import RuntimeProfile, serialize
-from ._themes import normalize_theme
+from ._themes import deserialize_theme_attribute, normalize_theme
 from .types import FileInput, ObservableDocument
 
 
@@ -37,22 +39,17 @@ def notebook_model_from_observablehq_document(
     if ("nodes" in body) == ("cells" in body):
         raise ValueError("ObservableHQ document must contain either nodes or cells")
     resolutions = _observable_resolutions(document.get("resolutions", []))
-    lost = sorted(
-        {r["specifier"] for r in resolutions if r["type"] == "unsupported_mode"}
-    )
-    if lost:
-        raise ValueError(
-            "ObservableHQ document has lost its original cell languages: "
-            f"{', '.join(lost)}. Load the notebook's Notebook Kit HTML with "
-            "Notebook.from_html()."
-        )
+    unsupported = {
+        r["specifier"] for r in resolutions if r["type"] == "unsupported_mode"
+    }
+    lost_modes = sorted(unsupported & _CODE_MODES)
     classic = "nodes" in body
+    # ObservableHQ records the library and the theme as resolutions of this type.
+    settings = {
+        r["specifier"]: r["value"] for r in resolutions if r["type"] == "stdlib"
+    }
     library_version = body.get(
-        "stdlib",
-        next(
-            (record["value"] for record in resolutions if record["type"] == "stdlib"),
-            "1" if classic else "2",
-        ),
+        "stdlib", settings.get("stdlib", "1" if classic else "2")
     )
     if library_version not in {"1", "2"}:
         raise ValueError(
@@ -61,7 +58,11 @@ def notebook_model_from_observablehq_document(
     profile: RuntimeProfile = "observable" if library_version == "1" else "notebook-kit"
     if classic:
         cells = observable_nodes_to_cells(
-            _document_nodes(cast(ObservableDocument, body))
+            [
+                node
+                for node in _document_nodes(cast(ObservableDocument, body))
+                if not _is_conversation(node, unsupported)
+            ]
         )
         discovered = observable_files_to_attachments(
             _document_files(cast(ObservableDocument, body))
@@ -71,12 +72,22 @@ def notebook_model_from_observablehq_document(
         discovered = _native_attachments(body.get("files", []))
     # Observable often omits name metadata, including for named JS definitions.
     # Cell identity must also cover anonymous and multi-definition cells.
+    # Authors reuse names, which evaluation reports, so the first cell keeps the key.
+    names: set[str] = set()
     for cell in cells:
-        cell.setdefault("key", f"cell-{cell['id']}")
+        if (key := cell.get("key")) is None or key in names:
+            key = f"cell-{cell['id']}"
+        names.add(key)
+        cell["key"] = key
     resolved_title = title or body.get("title") or document.get("title") or "Untitled"
     if not isinstance(resolved_title, str):
         raise TypeError("Observable notebook title must be a string")
-    theme = normalize_theme(body.get("theme"))
+    theme = body.get("theme", settings.get("theme"))
+    theme = (
+        deserialize_theme_attribute(theme)
+        if isinstance(theme, str)
+        else normalize_theme(theme)
+    )
     spec = {"title": resolved_title, "theme": theme, "cells": cells}
     pinned = {
         record["specifier"]: record["value"]
@@ -88,6 +99,7 @@ def notebook_model_from_observablehq_document(
         "id": document.get("id"),
         "version": document.get("version"),
         "resolutions": pinned,
+        **({"modes": lost_modes} if lost_modes else {}),
     }
     return NotebookModel(
         title=resolved_title,
@@ -95,8 +107,39 @@ def notebook_model_from_observablehq_document(
         nodes=_validate_nodes(tuple(NotebookNode.from_spec(cell) for cell in cells)),
         source=serialize(spec, runtime_profile=profile, origin=origin),
         attachments={**discovered, **normalize_files(files, base_path=None)},
-        resolutions=pinned,
+        origin=origin,
         runtime_profile=profile,
+    )
+
+
+# Names of the lost languages that evaluate. The others hold agent messages.
+_CODE_MODES = frozenset({"dot", "mjs", "ts", "tsx"})
+_KEYWORDS = (
+    "async|await|break|case|class|const|continue|debugger|delete|do|else|export|"
+    "extends|finally|for|function|if|import|in|instanceof|interface|let|mutable|new|"
+    "return|static|switch|throw|try|type|typeof|var|view|viewof|void|while|with|yield"
+)
+# Prose puts two words next to each other, which code does only after a keyword.
+_PROSE = re.compile(
+    rf"""[\s#>*_"'“`(-]*(?!(?:{_KEYWORDS})\b)[\w’'-]+[,:;.*_`"”)]*"""
+    r"""\s+(?!(?:in|instanceof)\b)[\w(“"'`*\[$~–-]"""
+)
+
+
+def _is_conversation(node: ObservableNodeInput, unsupported: AbstractSet[str]) -> bool:
+    """Tell the messages of a chat with ObservableHQ's agent from the cells.
+
+    Both are records of the document. A message holds prose under the ``js`` mode
+    and describes its author and attachments instead of a tool call.
+    """
+
+    if not {"chat", "think"}.intersection(unsupported) or not isinstance(node, Mapping):
+        return False
+    data = node.get("data")
+    if node.get("mode") != "js" or not isinstance(data, Mapping):
+        return False
+    return "attachments" in data or (
+        set(data) == {"agent"} and bool(_PROSE.match(str(node.get("value", ""))))
     )
 
 

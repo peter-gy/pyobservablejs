@@ -126,8 +126,8 @@ tracks_notebook = obs.Notebook(
 `file:<name>` opens a SQLite or DuckDB attachment. The default `var:db` runs
 DuckDB over every attachment, as in `SELECT * FROM 'rows.csv'`. `var:<name>` uses a
 client defined in JavaScript. `output` names the result for other cells.
-SQLite works with every engine. DuckDB needs a displayed view or
-`notebook.data.using(engine="chromium")`. Clients load from `esm.sh`.
+Both databases work in displayed views and in headless reads. Clients load from
+`esm.sh`.
 
 ## Render React components
 

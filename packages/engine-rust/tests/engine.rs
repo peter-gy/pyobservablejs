@@ -159,3 +159,101 @@ fn intl_formats_and_sorts_with_locale_data() {
     );
     engine.close().unwrap();
 }
+
+/// Evaluate `const result = …` offline and return the reply that reads it.
+fn read_result(engine: &Engine, source: &str) -> Value {
+    let opened = request(
+        engine,
+        "open",
+        "open",
+        json!({"source": notebook(source), "options": {"selection": [0]}}),
+    );
+    assert!(opened.get("result").is_some(), "{opened}");
+    request(
+        engine,
+        "read",
+        "read",
+        json!({"selector": {"name": "result"}, "options": {"format": "python"}}),
+    )
+}
+
+#[test]
+fn modules_load_from_blob_urls() {
+    let engine = offline();
+    let read = read_result(
+        &engine,
+        "const url = URL.createObjectURL(new Blob(['export default 42']));
+         const {default: result} = await import(url);",
+    );
+    assert_eq!(read["result"]["data"], json!(42));
+    engine.close().unwrap();
+}
+
+#[test]
+fn workers_share_blob_urls_and_the_network_policy() {
+    let engine = offline();
+    let read = read_result(
+        &engine,
+        "const url = (code) => URL.createObjectURL(new Blob([code]));
+         const library = url('var library = 7');
+         const worker = new Worker(url(`
+           importScripts('${library}');
+           const request = new XMLHttpRequest();
+           request.open('GET', '${url('0123456789')}', false);
+           request.setRequestHeader('Range', 'bytes=2-4');
+           request.send();
+           let failure;
+           try { importScripts('https://example.com/a.js'); } catch (error) { failure = error.message; }
+           postMessage([library, request.status, request.responseText, failure]);
+         `));
+         const result = await new Promise((resolve) => { worker.onmessage = ({data}) => resolve(data); });",
+    );
+    assert_eq!(
+        read["result"]["data"],
+        json!([7, 206, "234", "Requires net access to \"example.com:443\""])
+    );
+    engine.close().unwrap();
+}
+
+#[test]
+fn close_stops_busy_workers() {
+    let engine = offline();
+    let read = read_result(
+        &engine,
+        "new Worker(URL.createObjectURL(new Blob(['while (true) {}'])));
+         const result = 'started';",
+    );
+    assert_eq!(read["result"]["data"], json!("started"));
+    let started = Instant::now();
+    engine.close().unwrap();
+    assert!(started.elapsed() < Duration::from_secs(5));
+}
+
+#[test]
+fn heap_exhaustion_stops_only_the_isolate() {
+    let mut options = EngineOptions::new(Network::Hosts(vec![]));
+    options.memory_bytes = 128 * 1024 * 1024;
+    let engine = Engine::start(options).unwrap();
+    assert_eq!(header(&engine), json!({"type": "ready", "protocol": 1}));
+    let source = "const rows = [JSON.parse(`[${'[1,[2]],'.repeat(2e6)}0]`)]; for (;;) rows.push([rows.length])";
+    engine
+        .send(
+            json!({
+                "type": "request",
+                "id": "open",
+                "operation": "open",
+                "source": notebook(source),
+                "options": {"selection": [0]},
+            })
+            .to_string(),
+        )
+        .unwrap();
+    let failure = loop {
+        match engine.receive(Some(WAIT)) {
+            Ok(Some(_)) => {}
+            Ok(None) => panic!("the engine neither answered nor stopped"),
+            Err(error) => break error,
+        }
+    };
+    assert_eq!(failure, Error::Memory);
+}

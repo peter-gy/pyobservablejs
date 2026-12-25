@@ -97,8 +97,37 @@ class NotebookModel:
     source: str = ""
     attachments: Mapping[str, FileAttachment] = dataclasses.field(default_factory=dict)
     imports: Mapping[str, NotebookModel] = dataclasses.field(default_factory=dict)
-    resolutions: Mapping[str, str] = dataclasses.field(default_factory=dict)
+    # The ObservableHQ document behind the notebook, as the source records it.
+    origin: Mapping[str, Any] = dataclasses.field(default_factory=dict)
     runtime_profile: RuntimeProfile = "notebook-kit"
+
+    @property
+    def resolutions(self) -> Mapping[str, str]:
+        """Pinned notebook references by the specifier that a cell imports."""
+
+        return self.origin.get("resolutions", {})
+
+    @property
+    def lost_modes(self) -> Sequence[str]:
+        """Cell languages that the document lost, which analysis restores."""
+
+        return self.origin.get("modes", ())
+
+    def with_modes(self, modes: Sequence[str]) -> NotebookModel:
+        """Return the notebook with the cell languages that analysis restored."""
+
+        nodes = tuple(
+            dataclasses.replace(node, mode=_mode(mode))
+            for node, mode in zip(self.nodes, modes, strict=True)
+        )
+        origin = {key: value for key, value in self.origin.items() if key != "modes"}
+        spec = {
+            "title": self.title,
+            "theme": self.theme,
+            "cells": [node.to_spec() for node in nodes],
+        }
+        source = serialize(spec, runtime_profile=self.runtime_profile, origin=origin)
+        return dataclasses.replace(self, nodes=nodes, origin=origin, source=source)
 
     @property
     def spec(self) -> dict[str, Any]:
@@ -158,7 +187,7 @@ def notebook_model_from_html(
         nodes=_validate_nodes(_nodes_from_cells(parsed.cells)),
         source=source,
         attachments={**discovered, **normalize_files(files, base_path=base_path)},
-        resolutions=parsed.resolutions,
+        origin=parsed.origin,
         runtime_profile=parsed.runtime_profile,
     )
 

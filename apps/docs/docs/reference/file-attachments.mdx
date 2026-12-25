@@ -93,6 +93,11 @@ method returns the same value asynchronously. Use `.href` in new cells.
 JavaScript `BigInt` values and their timestamps are `Date` values. Pass
 `{useBigInt: false}` or `{useDate: false}` to read numbers.
 
+In notebooks that use the [classic standard
+library](../guide/customize/browser-execution.mdx#notebooks-from-observablehqcom),
+`.arrow()` returns an Apache Arrow table and `DuckDBClient` queries return arrays of
+rows, as on ObservableHQ.
+
 `.sqlite()` returns a `SQLiteDatabaseClient` with `query`, `queryRow`,
 and parameterized `sql` methods. `describeTables()` and `describeColumns({table})`
 return schema records. `describe(table)` returns an HTML table with its displayed

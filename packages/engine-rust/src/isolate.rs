@@ -1,6 +1,8 @@
 use deno_core::{Extension, JsRuntime, PollEventLoopOptions, RuntimeOptions, url::Url, v8};
+use deno_web::{BlobStore, BlobStoreTrait};
 use std::{
     borrow::Cow,
+    panic::{AssertUnwindSafe, catch_unwind},
     rc::Rc,
     sync::{
         Arc,
@@ -9,12 +11,40 @@ use std::{
 };
 
 use crate::{
-    host::{Host, pyobservablejs_host},
+    cache::ModuleCache,
+    control::Control,
+    engine::Error,
+    host::{EnginePort, Host, pyobservablejs_host},
     loader::{ENGINE_SCHEME, Loader},
-    worker::{Error, Owner, Ports},
+    network::Network,
+    worker::WorkerPort,
 };
 
 const LOCATION: &str = "https://observablehq.com/";
+
+/// What the isolates of one engine share.
+#[derive(Clone)]
+pub struct Resources {
+    pub network: Arc<Network>,
+    pub cache: Arc<ModuleCache>,
+    pub blobs: Arc<dyn BlobStoreTrait>,
+}
+
+impl Resources {
+    pub fn new(network: Network, cache: ModuleCache) -> Self {
+        Self {
+            network: Arc::new(network),
+            cache: Arc::new(cache),
+            blobs: BlobStore::default_arc(),
+        }
+    }
+}
+
+/// The global scope that an isolate runs, with its connection to the outside.
+pub enum Scope {
+    Engine(EnginePort),
+    Worker(WorkerPort),
+}
 
 mod web_sources {
     include!(concat!(env!("OUT_DIR"), "/web_sources.rs"));
@@ -53,23 +83,29 @@ fn runtime_error(error: impl std::fmt::Display) -> Error {
     Error::Runtime(error.to_string())
 }
 
-/// Own one isolate on the current thread until the module exits or Python stops it.
-pub fn run(owner: &Arc<Owner>, ports: Ports) -> Result<(), Error> {
+/// Own one isolate on the current thread until its module exits or another
+/// thread stops it.
+pub fn run(control: &Arc<Control>, resources: Resources, scope: Scope) -> Result<(), Error> {
+    catch_unwind(AssertUnwindSafe(|| run_isolate(control, resources, scope)))
+        .unwrap_or_else(|_| Err(Error::Runtime("The engine thread panicked".into())))
+}
+
+fn run_isolate(control: &Arc<Control>, resources: Resources, scope: Scope) -> Result<(), Error> {
     let tokio = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
         .map_err(runtime_error)?;
     let exhausted = Arc::new(AtomicBool::new(false));
-    let result = tokio.block_on(evaluate(owner, ports, exhausted.clone()));
-    // Blocking network reads finish on their own deadline after the engine stops.
+    let result = tokio.block_on(evaluate(control, resources, scope, exhausted.clone()));
+    // Blocking network reads finish on their own deadline after the isolate stops.
     tokio.shutdown_background();
     if exhausted.load(Ordering::Acquire) {
         return Err(Error::Memory);
     }
     match result {
-        Err(_) if owner.closed() => Ok(()),
+        Err(_) if control.closed() => Ok(()),
         Err(Error::Runtime(message)) => {
-            let logs = owner.recent_logs();
+            let logs = control.recent_logs();
             Err(Error::Runtime(if logs.is_empty() {
                 message
             } else {
@@ -81,62 +117,57 @@ pub fn run(owner: &Arc<Owner>, ports: Ports) -> Result<(), Error> {
 }
 
 async fn evaluate(
-    owner: &Arc<Owner>,
-    ports: Ports,
+    control: &Arc<Control>,
+    resources: Resources,
+    scope: Scope,
     exhausted: Arc<AtomicBool>,
 ) -> Result<(), Error> {
     // V8 must finish creating the isolate before its heap callback is installed.
-    if owner.memory_bytes < 64 * 1024 * 1024 {
+    if control.memory_bytes < 64 * 1024 * 1024 {
         return Err(Error::Memory);
     }
-    let Ports {
-        inbound,
-        outbound,
-        network,
-        cache,
-    } = ports;
+    let entry = match &scope {
+        Scope::Engine(_) => "engine.js",
+        Scope::Worker(_) => "worker.js",
+    };
     let location = Url::parse(LOCATION).map_err(runtime_error)?;
     let mut runtime = JsRuntime::try_new(RuntimeOptions {
-        module_loader: Some(Rc::new(Loader {
-            network: network.clone(),
-            cache,
-        })),
+        module_loader: Some(Rc::new(Loader(resources.clone()))),
         extensions: vec![
             embedded(deno_webidl::deno_webidl::init())?,
             embedded(deno_web::deno_web::init(
-                Arc::new(deno_web::BlobStore::default()),
+                resources.blobs.clone(),
                 Some(location),
                 false,
                 Default::default(),
             ))?,
-            pyobservablejs_host::init(Host {
-                owner: owner.clone(),
-                network,
-                outbound,
-                inbound: Rc::new(tokio::sync::Mutex::new(inbound)),
-            }),
+            pyobservablejs_host::init(Host::new(control.clone(), resources), scope),
         ],
-        create_params: Some(v8::Isolate::create_params().heap_limits(0, owner.memory_bytes)),
+        create_params: Some(v8::Isolate::create_params().heap_limits(0, control.memory_bytes)),
         ..Default::default()
     })
     .map_err(runtime_error)?;
     let handle = runtime.v8_isolate().thread_safe_handle();
     let heap_handle = handle.clone();
+    let heap_control = control.clone();
     runtime.add_near_heap_limit_callback(move |current, _initial| {
         exhausted.store(true, Ordering::Release);
+        // Termination ends the running script. The event loop would go on with
+        // the next task, so it stops as well.
         heap_handle.terminate_execution();
-        // Termination still needs headroom to unwind JavaScript and destroy
-        // the isolate on its owning thread.
-        current.saturating_add(64 * 1024 * 1024)
+        heap_control.shutdown.notify_one();
+        // V8 aborts the process at the limit. A native call such as `JSON.parse`
+        // allocates until it returns, before the termination takes effect.
+        current.saturating_add((current / 2).max(64 * 1024 * 1024))
     });
-    *owner.isolate.lock()? = Some(handle);
-    if owner.closed() {
+    *control.isolate.lock()? = Some(handle);
+    if control.closed() {
         return Err(Error::Closed);
     }
     runtime
         .execute_script("pyobservablejs:bootstrap", include_str!("bootstrap.js"))
         .map_err(runtime_error)?;
-    let specifier = Url::parse(&format!("{ENGINE_SCHEME}:/engine.js")).map_err(runtime_error)?;
+    let specifier = Url::parse(&format!("{ENGINE_SCHEME}:/{entry}")).map_err(runtime_error)?;
     let module = runtime
         .load_main_es_module(&specifier)
         .await
@@ -144,7 +175,7 @@ async fn evaluate(
     let evaluation = runtime.mod_evaluate(module);
     tokio::select! {
         biased;
-        () = owner.shutdown.notified() => return Err(Error::Closed),
+        () = control.shutdown.notified() => return Err(Error::Closed),
         result = runtime.run_event_loop(PollEventLoopOptions::default()) => {
             result.map_err(runtime_error)?;
         }

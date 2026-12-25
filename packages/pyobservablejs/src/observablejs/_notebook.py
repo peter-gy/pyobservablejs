@@ -495,6 +495,15 @@ class Notebook(traitlets.HasTraits):
         stay in Python.
         """
 
+        if self._model.lost_modes:
+            self._controller._require_open()
+            try:
+                modes = [cell.mode for cell in self.cells]
+            except ImportError:
+                # The stored source records the lost languages, which any later
+                # analysis of it restores.
+                return self._controller.to_html()
+            return self._model.with_modes(modes).to_html()
         return self._controller.to_html()
 
     def close(self) -> None:

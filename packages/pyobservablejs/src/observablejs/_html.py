@@ -8,7 +8,7 @@ import math
 import re
 from collections.abc import Iterator, Mapping
 from html.parser import HTMLParser
-from typing import cast
+from typing import Any, cast
 
 from ._cell_ids import _MAX_SAFE_CELL_ID, _content_cell_id
 from ._cells import Cell
@@ -50,7 +50,7 @@ class _NotebookHTMLParser(HTMLParser):
         self.found_notebook = False
         self.theme: Theme | None = None
         self.runtime_profile: RuntimeProfile = "notebook-kit"
-        self.resolutions: Mapping[str, str] = {}
+        self.origin: Mapping[str, Any] = {}
         self.title: str | None = None
         self._inside_notebook = False
         self._script_attrs: dict[str, str | None] | None = None
@@ -68,7 +68,7 @@ class _NotebookHTMLParser(HTMLParser):
                 self.runtime_profile = _runtime_profile(
                     attrs_by_name.get(RUNTIME_PROFILE_ATTRIBUTE)
                 )
-                self.resolutions = _resolutions(attrs_by_name.get(ORIGIN_ATTRIBUTE))
+                self.origin = json.loads(attrs_by_name.get(ORIGIN_ATTRIBUTE) or "{}")
             self._inside_notebook = True
             return
         if tag == "title" and self._script_attrs is None and self.title is None:
@@ -161,7 +161,7 @@ class ParsedNotebook:
     theme: Theme | None
     cells: tuple[Cell, ...]
     runtime_profile: RuntimeProfile
-    resolutions: Mapping[str, str]
+    origin: Mapping[str, Any]
 
 
 def parse_html(source: str) -> ParsedNotebook:
@@ -177,12 +177,8 @@ def parse_html(source: str) -> ParsedNotebook:
         parser.theme,
         tuple(parser.identified_cells()),
         parser.runtime_profile,
-        parser.resolutions,
+        parser.origin,
     )
-
-
-def _resolutions(origin: str | None) -> Mapping[str, str]:
-    return {} if origin is None else json.loads(origin).get("resolutions", {})
 
 
 def _runtime_profile(value: str | None) -> RuntimeProfile:

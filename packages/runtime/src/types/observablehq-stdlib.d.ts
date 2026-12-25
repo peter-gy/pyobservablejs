@@ -32,11 +32,40 @@ declare module "@observablehq/stdlib" {
 	interface MutableConstructor {
 		new (value: RuntimeValue): MutableValue;
 	}
+	interface DuckDBClientConstructor {
+		of(
+			sources?: Record<string, RuntimeValue>,
+			config?: { query?: Record<string, RuntimeValue>; [name: string]: RuntimeValue },
+		): Promise<RuntimeValue>;
+	}
+	/** Applies the operations or the SQL of a data cell to any kind of source. */
+	export interface QueryHelper {
+		(source: RuntimeValue, ...rest: Array<RuntimeValue>): Promise<RuntimeValue>;
+		sql(
+			source: RuntimeValue,
+			...rest: Array<RuntimeValue>
+		): (strings: ReadonlyArray<string>, ...parameters: Array<RuntimeValue>) => Promise<RuntimeValue>;
+	}
+	class FileAttachment {
+		readonly name: string;
+		readonly mimeType?: string;
+		constructor(url: string | Promise<string>, name: string, mimeType?: string);
+		url(): Promise<string>;
+		blob(): Promise<Blob>;
+		arrayBuffer(): Promise<ArrayBuffer>;
+	}
+	interface FileAttachmentFactory {
+		(name: string): FileAttachment;
+		prototype: FileAttachment & { constructor: typeof FileAttachment };
+	}
+	export function FileAttachments(resolve: (name: string) => string | null): FileAttachmentFactory;
 	export class Library {
 		Mutable(): MutableConstructor;
 		static require: (...specifiers: Array<string>) => Promise<RuntimeValue>;
 		constructor(resolver?: (specifier: string, base?: string) => string | Promise<string>);
 		SQLiteDatabaseClient(): SQLiteClientConstructor;
+		DuckDBClient(): DuckDBClientConstructor;
+		__query(): QueryHelper;
 		[name: string]: RuntimeValue;
 	}
 }

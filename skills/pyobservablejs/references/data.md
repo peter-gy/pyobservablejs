@@ -26,7 +26,7 @@ value lives. A rendered element has no Python value. Use
 | Need                                                | Use                                                     |
 | --------------------------------------------------- | ------------------------------------------------------- |
 | A script, test, or service                          | `notebook.data`                                         |
-| Canvas, layout, or DuckDB                           | `notebook.data.using(engine="chromium")`                |
+| WebGL, layout, or the pixels of a canvas            | `notebook.data.using(engine="chromium")`                |
 | No network, or selected hosts                       | `notebook.data.using(network=False)` or a list of hosts |
 | Current browser inputs, or a host with a pure wheel | `view.data`                                             |
 

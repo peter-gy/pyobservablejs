@@ -154,14 +154,14 @@ describe("notebook graph metadata", () => {
 		const graph = createNotebookGraph(notebook);
 
 		expect(graph.cells[1]?.defines).toEqual(["Q", "showAll", "viewof$showAll", "themeStyles"]);
-		expectMembers(graph.cells[1]?.references, ["@variable", "renderSnippetOverride"]);
+		expectMembers(graph.cells[1]?.references, ["renderSnippetOverride"]);
 		expect(graph.edges).toContainEqual({ from: 1, to: 2, variable: "renderSnippetOverride" });
 	});
 
 	test("tracks view and mutable import-with injections", () => {
-		for (const [source, injectedName, value] of [
-			["filter = true", "filter", 'import {Q} with {viewof filter} from "./module.js"'],
-			["mutable count = 1", "count", 'import {Q} with {mutable count as current} from "./module.js"'],
+		for (const [source, injectedName, special, value] of [
+			["filter = true", "filter", "viewof$filter", 'import {Q} with {viewof filter} from "./module.js"'],
+			["mutable count = 1", "count", "mutable$count", 'import {Q} with {mutable count as current} from "./module.js"'],
 		]) {
 			const graph = createNotebookGraph(
 				toNotebook({
@@ -172,7 +172,7 @@ describe("notebook graph metadata", () => {
 				}),
 			);
 
-			expectMembers(graph.cells[1]?.references, ["@variable", injectedName]);
+			expectMembers(graph.cells[1]?.references, [injectedName, special]);
 			expect(graph.edges).toContainEqual({ from: 1, to: 2, variable: injectedName });
 		}
 	});
@@ -195,7 +195,7 @@ from "./module.js"`,
 
 		const graph = createNotebookGraph(notebook);
 
-		expectMembers(graph.cells[1]?.references, ["@variable", "injected"]);
+		expectMembers(graph.cells[1]?.references, ["injected"]);
 		expect(graph.edges).toContainEqual({ from: 1, to: 2, variable: "injected" });
 	});
 

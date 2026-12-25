@@ -5,7 +5,7 @@ import { transpile } from "@observablehq/notebook-kit";
 import type { Cell, Notebook } from "@observablehq/notebook-kit";
 import { exposedVariableNames, runtimeOutputNames, viewVariableName } from "./definition";
 import type { RuntimeCellDefinition } from "./definition";
-import type { RuntimeProfile } from "./source";
+import type { NormalizedNotebook } from "./source";
 import { transpileObservableSql } from "./observable-sql";
 import { observableTemplateCell } from "./observable-template";
 export type CellGraph = Readonly<{
@@ -34,6 +34,9 @@ export type NotebookGraph = Readonly<{
 	cells: ReadonlyArray<CellGraph>;
 	edges: ReadonlyArray<GraphEdge>;
 }>;
+
+/** What decides how the cells of a notebook compile. */
+type AnalysisSource = Partial<Pick<NormalizedNotebook, "runtimeProfile" | "origin">>;
 
 type Definition = RuntimeCellDefinition;
 
@@ -72,9 +75,9 @@ const dependencyIndexes = new WeakMap<NotebookAnalysis, DependencyIndex>();
 export function analyzeNotebook(
 	notebook: Notebook,
 	keys: ReadonlyArray<string> = [],
-	profile?: RuntimeProfile,
+	source: AnalysisSource = {},
 ): NotebookAnalysis {
-	const cells = notebook.cells.map((cell, index) => analyzeCell(cell, index, keys[index] ?? "", profile));
+	const cells = notebook.cells.map((cell, index) => analyzeCell(cell, index, keys[index] ?? "", source));
 	return analysisFromCells(cells);
 }
 
@@ -180,9 +183,9 @@ function reachableIndexes(roots: Iterable<number>, neighbors: ReadonlyMap<number
 	return visited;
 }
 
-function analyzeCell(cell: Cell, index: number, key: string, profile?: RuntimeProfile): CellAnalysis {
+function analyzeCell(cell: Cell, index: number, key: string, source: AnalysisSource): CellAnalysis {
 	try {
-		const definition = transpileNotebookCell(cell, profile);
+		const definition = transpileNotebookCell(cell, source);
 		return {
 			cell,
 			index,
@@ -202,14 +205,15 @@ function analyzeCell(cell: Cell, index: number, key: string, profile?: RuntimePr
 	}
 }
 
-function transpileNotebookCell(cell: Cell, profile?: RuntimeProfile): RuntimeCellDefinition {
-	if (profile === "observable" && cell.mode === "sql") {
+function transpileNotebookCell(cell: Cell, { runtimeProfile, origin }: AnalysisSource): RuntimeCellDefinition {
+	// Classic documents query any kind of data with the classic helper, whichever library they use.
+	if (cell.mode === "sql" && (runtimeProfile === "observable" || origin?.format === "classic")) {
 		return transpileObservableSql(cell);
 	}
-	if (profile === "observable") {
+	if (runtimeProfile === "observable") {
 		cell = observableTemplateCell(cell);
 	}
-	return addObservableImportWithInputs(
+	return addInjections(
 		cell,
 		transpileNotebookImports(cell) ??
 			transpile(cell, { resolveImport: resolveRuntimeImport, resolveLocalImports: true }),
@@ -264,8 +268,10 @@ function cellGraphFromDefinition(
 		key,
 		mode: notebookCell.mode,
 		defines: exposedVariableNames(definition),
-		references: (definition.inputs ?? []).filter(
-			(name) => !definition.importDefinitions?.some((imported) => imported.outputs?.includes(name)),
+		references: [...(definition.inputs ?? []), ...(definition.injections ?? [])].filter(
+			(name) =>
+				// Compiled imports take the Runtime variable that they define.
+				name !== "@variable" && !definition.importDefinitions?.some((imported) => imported.outputs?.includes(name)),
 		),
 		output: definition.output ?? null,
 		outputs: definition.outputs ?? [],
@@ -303,15 +309,18 @@ function definedNames(cell: CellGraph): Array<string> {
 	return Array.from(new Set([...cell.defines, ...cell.runtimeOutputs]));
 }
 
-function addObservableImportWithInputs(cell: Cell, definition: RuntimeCellDefinition): RuntimeCellDefinition {
+/**
+ * Record what an import passes on. The imported notebook reads these names itself.
+ * As inputs of the cell they would be circular when they use one of its imports.
+ */
+function addInjections(cell: Cell, definition: RuntimeCellDefinition): RuntimeCellDefinition {
 	if (cell.mode !== "ojs" || !definition.inputs?.includes("@variable")) {
 		return definition;
 	}
-	const inputs = Array.from(
-		new Set([...(definition.inputs ?? []), ...parseCell(cell.value).references.map(({ name }) => name)]),
+	const { body } = parseCell(cell.value);
+	const specifiers = body?.type === "ImportDeclaration" ? (body.injections ?? []) : [];
+	const injections = specifiers.flatMap(({ imported: { name }, view, mutable }) =>
+		view || mutable ? [name, `${view ? "viewof" : "mutable"}$${name}`] : [name],
 	);
-	return {
-		...definition,
-		inputs,
-	};
+	return { ...definition, injections };
 }

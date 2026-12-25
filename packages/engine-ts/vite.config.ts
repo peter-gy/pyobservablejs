@@ -36,8 +36,16 @@ export default defineConfig({
 		// The Rust engine crate embeds every chunk of this bundle.
 		outDir: "../engine-rust/bundle",
 		emptyOutDir: true,
-		lib: { entry: "src/embedded.ts", formats: ["es"], fileName: () => "engine.js" },
+		lib: {
+			entry: { engine: "src/embedded.ts", worker: "src/worker-scope.ts" },
+			formats: ["es"],
+			fileName: (_format, name) => `${name}.js`,
+		},
 		minify: true,
-		rolldownOptions: { output: { chunkFileNames: "[name].js", minify: true } },
+		rolldownOptions: {
+			// Happy DOM reads Node's global Buffer, which notebooks must not see.
+			transform: { inject: { Buffer: ["buffer/index.js", "Buffer"] } },
+			output: { chunkFileNames: "[name].js", minify: true },
+		},
 	},
 });

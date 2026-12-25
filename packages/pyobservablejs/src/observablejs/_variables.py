@@ -17,6 +17,7 @@ import types
 from collections.abc import Collection, Iterable, Iterator, Mapping
 from typing import Any
 
+from ._identifiers import is_js_identifier
 from .types import BrowserErrorValue
 
 
@@ -67,7 +68,6 @@ _MAX_SAFE_JS_INTEGER = 9_007_199_254_740_991
 _JSON_SCALAR_TYPES = frozenset({type(None), bool, int, float, str})
 
 _DATE_RE = re.compile(r"\d{4}-\d{2}-\d{2}", re.ASCII)
-_IDENTIFIER_RE = re.compile(r"^[A-Za-z_$][0-9A-Za-z_$]*$")
 RESERVED_VARIABLE_NAMES = frozenset(
     {
         "Arrow",
@@ -198,7 +198,7 @@ def validate_variable_name(
     *,
     reserved_names: Collection[str] = (),
 ) -> str:
-    if not isinstance(name, str) or not _IDENTIFIER_RE.match(name):
+    if not isinstance(name, str) or not is_js_identifier(name):
         raise ValueError(f"Invalid Observable variable name: {name!r}")
     if name in RESERVED_VARIABLE_NAMES or name in reserved_names:
         raise ValueError(

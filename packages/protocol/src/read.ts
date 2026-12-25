@@ -4,6 +4,7 @@ import type { NotebookRead, ReadSelector, ReadOptions } from "@pyobservablejs/ru
 import {
 	isArray,
 	javaScriptKind,
+	ownKeys,
 	ownProperty,
 	prototypeOf,
 	isBigInt,
@@ -214,7 +215,7 @@ function encodeExactValue<Value>(value: Value, budget: ReadShapeBudget, depth = 
 		if (array && value.length > budget.nodes) {
 			throw readSizeError();
 		}
-		const keys = Reflect.ownKeys(value);
+		const keys = array ? Reflect.ownKeys(value) : recordKeys(value);
 		if (array) {
 			const extra = keys.filter(
 				(key) =>
@@ -332,4 +333,13 @@ export async function executeRead(
 
 export function describeResponse(value: NotebookRead) {
 	return { kind: javaScriptKind(value.data), dataset: value.dataset ?? null };
+}
+
+/** Every own key, or the names of a table row that repeats one, which JavaScript refuses to list. */
+function recordKeys(value: object): Array<string | symbol> {
+	try {
+		return Reflect.ownKeys(value);
+	} catch {
+		return ownKeys(value);
+	}
 }

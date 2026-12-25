@@ -80,9 +80,14 @@ notebook.data["answer"].to_python()  # 1
 
 ## Use Chromium
 
-The built-in engine is [V8](https://v8.dev/), the JavaScript engine of Chrome, without
-a page around it. It can't draw on a canvas, measure layout, or run DuckDB. For those,
-install the Chromium extra:
+The built-in engine is [V8](https://v8.dev/), the JavaScript engine of Chrome, with a
+page that is never drawn. Charts, tables, databases, and scripts work there. Install the
+Chromium extra for notebooks that:
+
+- draw with [WebGL](https://developer.mozilla.org/en-US/docs/Web/API/WebGL_API), such as
+  3D scenes and Mapbox maps
+- read the pixels of a canvas after drawing more than rectangles, such as a photo
+- measure text or the size of elements
 
 ```sh
 pip install 'pyobservablejs[chromium]'
@@ -104,7 +109,8 @@ notebook.data.using(network=False)
 notebook.data.using(network=["esm.sh", "static.observableusercontent.com"])
 ```
 
-Libraries come from `esm.sh`, and imported notebooks from `api.observablehq.com`. To
+Libraries come from `esm.sh`, those of older ObservableHQ notebooks from
+`cdn.jsdelivr.net`, and imported notebooks from `api.observablehq.com`. To
 run a notebook that imports others offline, [supply them from
 Python](../reference/notebook.mdx#supply-imported-notebooks).
 

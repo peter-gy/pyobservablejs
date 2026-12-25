@@ -5,14 +5,15 @@ from __future__ import annotations
 import datetime as _dt
 import json
 import re
-from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass, field
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
 from typing import Any, cast
 
 from ._attachment_names import attachment_name
 from ._cell_ids import _MAX_SAFE_CELL_ID, _CellIdAllocator, _is_safe_cell_id
 from ._cells import NotebookCellSpec
 from ._files import FileAttachment
+from ._identifiers import is_js_identifier
 from .types import (
     ObservableFile as ObservableFileRecord,
 )
@@ -20,14 +21,8 @@ from .types import (
     ObservableNode as ObservableNodeRecord,
 )
 
-_JS_IDENTIFIER_RE = re.compile(r"^[A-Za-z_$][0-9A-Za-z_$]*$")
-_OJS_OUTPUT_RE = re.compile(
-    r"^\s*(?:mutable\s+|viewof\s+)?([A-Za-z_$][0-9A-Za-z_$]*)\s*="
-)
 _ASCII_INTEGER_RE = re.compile(r"[+-]?[0-9]+")
-_LEGACY_DUCKDB_IMPORT_RE = re.compile(
-    r"""^\s*import\s*\{\s*DuckDBClient\s*\}\s*from\s*["']@cmudig/duckdb["']\s*;?\s*$"""
-)
+_HOSTED_DATABASE_TYPES = frozenset({"DatabaseClient", "database"})
 
 
 ObservableNodeInput = ObservableNodeRecord | Mapping[str, Any]
@@ -47,76 +42,19 @@ class ObservableNode:
 
 
 @dataclass(frozen=True)
-class SqlSource:
+class DataSource:
+    """The cell, file, or hosted database that a data node reads."""
+
     name: str
-    source_type: str | None
-    dialect: str | None
-
-
-@dataclass(frozen=True)
-class SqlPlan:
-    database: str | None = None
-    cells: tuple[NotebookCellSpec, ...] = ()
-
-
-@dataclass
-class LoweringContext:
-    ids: _CellIdAllocator
-    used_names: set[str]
-    clients: dict[str, str] = field(default_factory=dict)
-
-    def cell_source_client(self, source: SqlSource) -> SqlPlan:
-        return self._client(
-            key=source.name,
-            seed=source.name,
-            cell=_sql_client_cell,
-            table_name=source.name,
-            source_expression=source.name,
-        )
-
-    def sqlite_attachment_client(self, source: SqlSource) -> SqlPlan:
-        return self._client(
-            key=f"sqlite:{source.name}",
-            seed=_js_identifier_from_name(_attachment_table_name(source.name)),
-            cell=_sqlite_client_cell,
-            attachment_name=source.name,
-        )
-
-    def duckdb_attachment_client(self, source: SqlSource) -> SqlPlan:
-        table_name = _attachment_table_name(source.name)
-        return self._client(
-            key=f"duckdb:{source.name}:{table_name}",
-            seed=_js_identifier_from_name(table_name),
-            cell=_sql_client_cell,
-            table_name=table_name,
-            source_expression=_file_attachment_object_expression(source.name),
-        )
-
-    def _client(
-        self,
-        *,
-        key: str,
-        seed: str,
-        cell: Callable[..., NotebookCellSpec],
-        **kwargs: Any,
-    ) -> SqlPlan:
-        database = self.clients.get(key)
-        if database is not None:
-            return SqlPlan(database=database)
-        database = _generated_sql_client_name(seed, self.used_names)
-        self.used_names.add(database)
-        self.clients[key] = database
-        generated = cell(id=self.ids.allocate(), name=database, **kwargs)
-        return SqlPlan(database=database, cells=(generated,))
+    type: str
 
 
 def observable_nodes_to_cells(
     nodes: Sequence[ObservableNodeInput],
 ) -> list[NotebookCellSpec]:
-    """Convert ObservableHQ document nodes to Notebook Kit cell specs."""
+    """Convert ObservableHQ document nodes to Notebook Kit cell specs, one for each."""
 
-    normalized = _normalize_nodes(nodes)
-    return _lower_nodes(normalized)
+    return [_lower_node(node) for node in _normalize_nodes(nodes)]
 
 
 def observable_files_to_attachments(
@@ -168,100 +106,18 @@ def _normalize_node(
     )
 
 
-def _lower_nodes(
-    nodes: list[ObservableNode],
-) -> list[NotebookCellSpec]:
-    cells: list[NotebookCellSpec] = []
-    used_names: set[str] = set()
-    use_builtin_duckdb = _can_use_builtin_duckdb_client(nodes)
-    for node in nodes:
-        if node.name is not None:
-            used_names.add(node.name)
-        if output_name := _cell_output_name(node):
-            used_names.add(output_name)
-        data = node.raw.get("data")
-        source = data.get("source") if isinstance(data, Mapping) else None
-        if (
-            isinstance(source, Mapping)
-            and source.get("type") == "cell"
-            and (source_name := _valid_cell_name(source.get("name")))
-        ):
-            used_names.add(source_name)
-    node_ids = {node.id for node in nodes}
-    context = LoweringContext(
-        ids=_CellIdAllocator(
-            node_ids,
-            next_id=max(node_ids, default=0) + 1,
-        ),
-        used_names=used_names,
-    )
-
-    for node in nodes:
-        if node.mode == "table":
-            query = _table_query_cell(node, context)
-            cells.extend((query, _table_node_to_cell(node, rows=query["output"])))
-            continue
-        sql_plan = _sql_plan(node, context)
-        cells.extend(sql_plan.cells)
-        cells.append(
-            _lower_node(
-                node,
-                sql_database=sql_plan.database,
-                use_builtin_duckdb=use_builtin_duckdb,
-            )
-        )
-    return cells
-
-
-def _sql_plan(node: ObservableNode, context: LoweringContext) -> SqlPlan:
-    database = _sql_database(node)
-    if database is not None:
-        return SqlPlan(database=database)
-
-    source = _sql_source(node)
-    if source is None:
-        return SqlPlan()
-    if source.source_type == "cell" and source.dialect in {"duckdb", "sqlite", "sql"}:
-        return SqlPlan(database=source.name)
-    if source.source_type == "cell" and source.dialect == "array":
-        return context.cell_source_client(source)
-    if source.source_type == "FileAttachment" and source.dialect == "sqlite":
-        return context.sqlite_attachment_client(source)
-    if source.source_type == "FileAttachment":
-        return context.duckdb_attachment_client(source)
-    return SqlPlan()
-
-
-def _lower_node(
-    node: ObservableNode,
-    *,
-    sql_database: str | None = None,
-    use_builtin_duckdb: bool = False,
-) -> NotebookCellSpec:
+def _lower_node(node: ObservableNode) -> NotebookCellSpec:
+    if node.mode == "table":
+        return _table_node_to_cell(node)
     if node.mode == "chart":
         return _chart_node_to_cell(node)
-    return _code_node_to_cell(
-        node,
-        sql_database=sql_database,
-        use_builtin_duckdb=use_builtin_duckdb,
-    )
+    return _code_node_to_cell(node)
 
 
-def _code_node_to_cell(
-    node: ObservableNode,
-    *,
-    sql_database: str | None = None,
-    use_builtin_duckdb: bool = False,
-) -> NotebookCellSpec:
-    value = "" if node.value is None else str(node.value)
-    uses_builtin_duckdb = (
-        use_builtin_duckdb
-        and node.mode == "js"
-        and _LEGACY_DUCKDB_IMPORT_RE.fullmatch(value)
-    )
+def _code_node_to_cell(node: ObservableNode) -> NotebookCellSpec:
     cell: dict[str, Any] = {
         "id": node.id,
-        "value": "undefined" if uses_builtin_duckdb else value,
+        "value": "" if node.value is None else str(node.value),
         # ObservableHQ hosted notebooks label OJS cells as "js". Notebook Kit
         # reserves "js" for ES modules, so imported cells keep OJS semantics.
         "mode": "ojs" if node.mode == "js" else node.mode,
@@ -271,12 +127,10 @@ def _code_node_to_cell(
     _copy_visibility_attrs(cell, node)
     if node.mode == "sql" and _data_display_mode(node.raw.get("data")) == "none":
         cell["hidden"] = True
-    if uses_builtin_duckdb:
-        cell["hidden"] = True
     if node.mode in {"dot", "html", "md", "sql", "tex"} and node.name is not None:
         cell["output"] = node.name
-    if sql_database is not None:
-        cell["database"] = f"var:{sql_database}"
+    if node.mode == "sql" and (database := _sql_database(node)) is not None:
+        cell["database"] = database
     for key in ("database", "format", "output"):
         value = node.raw.get(key)
         if value is not None and key not in cell:
@@ -284,136 +138,36 @@ def _code_node_to_cell(
     return cast(NotebookCellSpec, cell)
 
 
-def _can_use_builtin_duckdb_client(nodes: list[ObservableNode]) -> bool:
-    values = ["" if node.value is None else str(node.value) for node in nodes]
-    if not any(
-        node.mode == "js" and _LEGACY_DUCKDB_IMPORT_RE.fullmatch(value)
-        for node, value in zip(nodes, values, strict=True)
-    ):
-        return False
-    source = "\n".join(values)
-    legacy_only_patterns = (
-        r"\bnew\s+DuckDBClient\s*\(",
-        r"\.describe\s*\(",
-        r"\.insertCSV\s*\(",
-        r"\.insertJSON\s*\(",
-        r"\.db\s*\(",
-        r"\.table\s*\(",
-        r"\.client\s*\(",
-        r"\.summarize\s*\(",
-        r"\.explain\s*\(",
-    )
-    return not any(re.search(pattern, source) for pattern in legacy_only_patterns)
-
-
-def _sql_client_cell(
-    *,
-    id: int,
-    name: str,
-    table_name: str,
-    source_expression: str,
-) -> NotebookCellSpec:
-    return {
-        "id": id,
-        "value": (
-            f"{name} = DuckDBClient.of({{"
-            f"[{_json_literal(table_name)}]: {source_expression}"
-            "})"
-        ),
-        "mode": "ojs",
-        "hidden": True,
-        "output": name,
-    }
-
-
-def _sqlite_client_cell(
-    *,
-    id: int,
-    name: str,
-    attachment_name: str,
-) -> NotebookCellSpec:
-    return {
-        "id": id,
-        "value": (
-            f"{name} = FileAttachment({_json_literal(attachment_name)}).sqlite()"
-        ),
-        "mode": "ojs",
-        "hidden": True,
-        "output": name,
-    }
-
-
 def _sql_database(node: ObservableNode) -> str | None:
-    if node.mode != "sql":
+    """Return the ``database`` attribute that names the data source of a SQL cell."""
+
+    database = node.raw.get("database")
+    if isinstance(database, str) and database:
+        return f"var:{database}"
+    source = _data_source(node)
+    if source is None:
         return None
-    value = node.raw.get("database")
-    return value if isinstance(value, str) and value else None
+    if source.type == "FileAttachment":
+        return f"file:{source.name}"
+    if source.type in _HOSTED_DATABASE_TYPES:
+        return source.name
+    return f"var:{source.name}" if is_js_identifier(source.name) else None
 
 
-def _sql_source(node: ObservableNode) -> SqlSource | None:
-    if node.mode != "sql":
-        return None
+def _data_source(node: ObservableNode) -> DataSource | None:
     data = node.raw.get("data")
-    if not isinstance(data, Mapping):
-        return None
-    data_map = cast(Mapping[str, Any], data)
-    source = data_map.get("source")
+    source = data.get("source") if isinstance(data, Mapping) else None
     if not isinstance(source, Mapping):
         return None
-    source_map = cast(Mapping[str, Any], source)
-    source_type = source_map.get("type")
-    name = source_map.get("name")
+    name, source_type = source.get("name"), source.get("type")
     if not isinstance(name, str) or not name:
         return None
-    if source_type == "cell" and not _JS_IDENTIFIER_RE.fullmatch(name):
-        return None
-    dialect = source_map.get("dialect")
-    return SqlSource(
-        name=name,
-        source_type=source_type if isinstance(source_type, str) else None,
-        dialect=dialect if isinstance(dialect, str) else None,
-    )
+    return DataSource(name, source_type if isinstance(source_type, str) else "cell")
 
 
-def _generated_sql_client_name(source_name: str, used_names: set[str]) -> str:
-    base = f"{source_name}DB"
-    name = base
-    suffix = 2
-    while name in used_names:
-        name = f"{base}{suffix}"
-        suffix += 1
-    return name
-
-
-def _attachment_table_name(name: str) -> str:
-    path_name = name.rsplit("/", 1)[-1]
-    if "." not in path_name:
-        return path_name
-    return path_name.rsplit(".", 1)[0]
-
-
-def _js_identifier_from_name(name: str) -> str:
-    chars = [char if char.isalnum() or char in {"_", "$"} else "_" for char in name]
-    value = "".join(chars).strip("_") or "attachment"
-    if not re.match(r"^[A-Za-z_$]", value):
-        value = f"_{value}"
-    return value
-
-
-def _file_attachment_object_expression(name: str) -> str:
-    return f"FileAttachment({_json_literal(name)})"
-
-
-def _table_query_cell(
-    node: ObservableNode, context: LoweringContext
-) -> NotebookCellSpec:
-    name = f"_table{node.id}"
-    while name in context.used_names:
-        name += "_"
-    context.used_names.add(name)
+def _table_node_to_cell(node: ObservableNode) -> NotebookCellSpec:
     data = node.raw.get("data")
-    data_map = dict(data) if isinstance(data, Mapping) else {}
-    raw_operations = data_map.get("operations")
+    raw_operations = data.get("operations") if isinstance(data, Mapping) else None
     operations: dict[str, Any] = {
         "from": {"table": None},
         "select": {"columns": None},
@@ -422,38 +176,12 @@ def _table_query_cell(
         "slice": {"from": None, "to": None},
         **(dict(raw_operations) if isinstance(raw_operations, Mapping) else {}),
     }
-    for field_name, defaults in (
-        ("from", {"table": None}),
-        ("select", {"columns": None}),
-        ("slice", {"from": None, "to": None}),
-    ):
-        value = operations[field_name]
-        if isinstance(value, Mapping):
-            operations[field_name] = {**defaults, **value}
-    source = _source_expression(data, fallback="[]")
-    source_info = data_map.get("source")
-    if isinstance(source_info, Mapping) and source_info.get("type") == "FileAttachment":
-        attachment_name = source_info.get("name")
-        if isinstance(attachment_name, str):
-            attachment = f"FileAttachment({_json_literal(attachment_name)})"
-            if source_info.get("dialect") == "sqlite":
-                source = f"{attachment}.sqlite()"
-            elif attachment_name.lower().endswith(".csv"):
-                source = f"{attachment}.csv()"
-            elif attachment_name.lower().endswith(".tsv"):
-                source = f"{attachment}.tsv()"
-    operations_name = f"{name}_operations"
-    while operations_name in context.used_names:
-        operations_name += "_"
-    source_name = f"{name}_source"
-    while source_name in context.used_names:
-        source_name += "_"
-    statements = [f"const {operations_name} = {_json_literal(operations)};"]
+    statements = [f"const _operations = {_json_literal(operations)};"]
     for filter_index, filter_spec in enumerate(operations["filter"]):
         for operand_index, operand in enumerate(filter_spec.get("operands", [])):
             if operand.get("type") == "date":
                 statements.append(
-                    f"{operations_name}.filter[{filter_index}].operands[{operand_index}].value = "
+                    f"_operations.filter[{filter_index}].operands[{operand_index}].value = "
                     f"new Date({_json_literal(operand.get('value'))});"
                 )
     for index, derive in enumerate(operations.get("derive", [])):
@@ -463,66 +191,51 @@ def _table_query_cell(
                 "Observable table derived column value must be an expression"
             )
         statements.append(
-            f"{operations_name}.derive[{index}].value = (row) => (\n{expression}\n);"
+            f"_operations.derive[{index}].value = (row) => (\n{expression}\n);"
         )
-    statements.append(f"const {source_name} = await {source};")
-    query_arguments = f"{source_name}, {operations_name}, invalidation"
-    table_name = operations["from"].get("table")
-    if isinstance(source_info, Mapping) and source_info.get("type") == "cell":
-        table_name = source_info.get("name")
-    if isinstance(table_name, str):
-        query_arguments += f", {_json_literal(table_name)}"
-    statements.append(
-        f"return Array.isArray({source_name}) && {source_name}.length === 0 "
-        f"&& {source_name}.schema == null && {source_name}.columns == null "
-        f"? {source_name} : __query({query_arguments});"
+    source = _data_source(node)
+    arguments = [_source_expression(source), "_operations", "invalidation"]
+    if source is not None and source.type == "cell":
+        arguments.append(_json_literal(source.name))
+    statements += [
+        f"const _rows = await __query({', '.join(arguments)});",
+        # A database streams its rows as an async iterator of growing arrays.
+        (
+            "for await (const _page of Array.isArray(_rows) ? [_rows] : _rows) "
+            "yield Inputs.table(_page, {columns: _page.schema "
+            "&& Array.from(new Set(_page.schema.map(({name}) => name)))});"
+        ),
+    ]
+    value = "{\n" + "\n".join(statements) + "\n}"
+    cell = _data_cell(
+        node, value if node.name is None else f"viewof {node.name} = {value}"
     )
-    return {
-        "id": context.ids.allocate(),
-        "value": f"{name} = {{\n" + "\n".join(statements) + "\n}",
-        "mode": "ojs",
-        "hidden": True,
-        "output": name,
-    }
-
-
-def _table_node_to_cell(node: ObservableNode, *, rows: str) -> NotebookCellSpec:
-    value = f"Inputs.table({rows})"
-    if node.name is not None:
-        value = f"viewof {node.name} = {value}"
-    cell: dict[str, Any] = {
-        "id": node.id,
-        "value": value,
-        "mode": "ojs",
-    }
-    if node.name is not None:
-        cell["key"] = node.name
-    _copy_visibility_attrs(cell, node)
     if _data_display_mode(node.raw.get("data")) == "none":
         cell["hidden"] = True
     return cast(NotebookCellSpec, cell)
 
 
 def _chart_node_to_cell(node: ObservableNode) -> NotebookCellSpec:
-    data = node.raw.get("data")
-    source = _source_expression(data, fallback="[]")
-    options = _chart_options_dict(data)
-    value = (
-        "undefined"
-        if not options
-        else f"Plot.auto(await {source}, {_json_literal(options)}).plot()"
+    channels, options = _chart_options(node.raw.get("data"))
+    value = "undefined"
+    if channels:
+        source = _chart_source_expression(_data_source(node))
+        value = (
+            f"Plot.auto(await {source}, {_json_literal(channels)})"
+            f".plot({_json_literal(options) if options else ''})"
+        )
+    return cast(
+        NotebookCellSpec,
+        _data_cell(node, value if node.name is None else f"{node.name} = {value}"),
     )
-    if node.name is not None:
-        value = f"{node.name} = {value}"
-    cell: dict[str, Any] = {
-        "id": node.id,
-        "value": value,
-        "mode": "ojs",
-    }
+
+
+def _data_cell(node: ObservableNode, value: str) -> dict[str, Any]:
+    cell: dict[str, Any] = {"id": node.id, "value": value, "mode": "ojs"}
     if node.name is not None:
         cell["key"] = node.name
     _copy_visibility_attrs(cell, node)
-    return cast(NotebookCellSpec, cell)
+    return cell
 
 
 def _copy_visibility_attrs(cell: dict[str, Any], node: ObservableNode) -> None:
@@ -532,99 +245,54 @@ def _copy_visibility_attrs(cell: dict[str, Any], node: ObservableNode) -> None:
         cell["hidden"] = True
 
 
-def _source_expression(data: object, *, fallback: str | None = None) -> str:
-    if not isinstance(data, Mapping):
-        if fallback is not None:
-            return fallback
-        raise ValueError("Observable data node is missing source data")
-    data_map = cast(Mapping[str, Any], data)
-    source = data_map.get("source")
-    if not isinstance(source, Mapping):
-        if fallback is not None:
-            return fallback
-        raise ValueError("Observable data node is missing source data")
-    source_map = cast(Mapping[str, Any], source)
-    name = source_map.get("name")
-    if not isinstance(name, str) or not name:
-        if fallback is not None:
-            return fallback
-        raise ValueError("Observable data node source is missing a name")
-    source_type = source_map.get("type")
-    if source_type == "FileAttachment":
-        return _file_attachment_expression(name)
-    if _JS_IDENTIFIER_RE.fullmatch(name):
-        return name
-    raise ValueError("Observable data node cell source must be a JavaScript identifier")
+def _source_expression(source: DataSource | None) -> str:
+    if source is None:
+        return "[]"
+    if source.type == "FileAttachment":
+        return f"FileAttachment({_json_literal(source.name)})"
+    if source.type in _HOSTED_DATABASE_TYPES:
+        return f"DatabaseClient({_json_literal(source.name)})"
+    if is_js_identifier(source.name):
+        return source.name
+    raise ValueError(
+        "Observable data node cell source must be a JavaScript identifier: "
+        f"{source.name!r}"
+    )
 
 
-def _file_attachment_expression(name: str) -> str:
-    attachment = f"FileAttachment({_json_literal(name)})"
-    lower = name.lower()
-    if lower.endswith(".csv"):
-        return f"{attachment}.csv({{typed: true}})"
-    if lower.endswith(".tsv"):
-        return f"{attachment}.tsv({{typed: true}})"
-    if lower.endswith(".json"):
-        return f"{attachment}.json()"
-    if lower.endswith(".arrow"):
-        return f"{attachment}.arrow()"
-    if lower.endswith(".parquet"):
-        return f"{attachment}.parquet()"
-    return f"{attachment}.json()"
+def _chart_source_expression(source: DataSource | None) -> str:
+    expression = _source_expression(source)
+    if source is None or source.type != "FileAttachment":
+        return expression
+    lower = source.name.lower()
+    if lower.endswith((".csv", ".tsv")):
+        return f'{expression}.{lower[-3:]}({{typed: "auto"}})'
+    if lower.endswith((".arrow", ".parquet")):
+        return f"{expression}.{lower.rsplit('.', 1)[-1]}()"
+    return f"{expression}.json()"
 
 
-def _chart_options_dict(data: object) -> dict[str, Any]:
-    if not isinstance(data, Mapping):
-        raise TypeError("Observable chart node data must be an object")
-    data_map = cast(Mapping[str, Any], data)
-    config = data_map.get("config")
+def _chart_options(data: object) -> tuple[dict[str, Any], dict[str, Any]]:
+    """Return the channels for ``Plot.auto`` and the options for ``Plot.plot``."""
+
+    config = data.get("config") if isinstance(data, Mapping) else None
     if not isinstance(config, Mapping):
         raise TypeError("Observable chart node config must be an object")
-    config_map = cast(Mapping[str, Any], config)
-
-    extra = config_map.get("options")
-    extra_options = dict(extra) if isinstance(extra, Mapping) else {}
-    channel_names = {"x", "y", "fx", "fy", "color", "size"}
-    options: dict[str, Any] = {}
-    for channel in ("x", "y", "fx", "fy", "color", "size"):
-        value = _chart_channel(
-            config_map.get(channel),
-            extra_options.get(channel),
-        )
-        if value is not None:
-            options[channel] = value
-    mark = _chart_channel(config_map.get("mark"))
-    if mark is not None:
-        options["mark"] = mark
-    for key, value in extra_options.items():
-        if key not in channel_names:
-            options[key] = value
-    return options
+    channels = {
+        name: channel
+        for name in ("x", "y", "fx", "fy", "mark", "color", "size")
+        if (channel := _chart_channel(config.get(name))) is not None
+    }
+    options = config.get("options")
+    return channels, dict(options) if isinstance(options, Mapping) else {}
 
 
-def _chart_channel(
-    value: object,
-    extra_options: object | None = None,
-) -> Any:
-    if not isinstance(value, Mapping):
+def _chart_channel(value: object) -> Any:
+    if not isinstance(value, Mapping) or value.get("type") not in {"field", "constant"}:
         return None
-    value_map = cast(Mapping[str, Any], value)
-    kind = value_map.get("type")
-    if kind == "undefined":
-        return None
-    if kind in {"field", "constant"}:
-        channel_value = value_map.get("value")
-        reduce_value = value_map.get("reduce")
-        if isinstance(extra_options, Mapping) or reduce_value is not None:
-            channel_options = (
-                dict(extra_options) if isinstance(extra_options, Mapping) else {}
-            )
-            channel_options["value"] = channel_value
-            if reduce_value is not None:
-                channel_options["reduce"] = reduce_value
-            return channel_options
-        return channel_value
-    return None
+    if value.get("reduce") is not None:
+        return {"value": value.get("value"), "reduce": value["reduce"]}
+    return value.get("value")
 
 
 def _data_display_mode(data: object) -> str | None:
@@ -640,20 +308,8 @@ def _data_display_mode(data: object) -> str | None:
 
 
 def _valid_cell_name(value: object) -> str | None:
-    if isinstance(value, str) and _JS_IDENTIFIER_RE.fullmatch(value):
+    if isinstance(value, str) and is_js_identifier(value):
         return value
-    return None
-
-
-def _cell_output_name(node: ObservableNode) -> str | None:
-    if node.mode != "js" or not isinstance(node.value, str):
-        return None
-    for line in node.value.splitlines():
-        if line.lstrip().startswith("//"):
-            continue
-        match = _OJS_OUTPUT_RE.match(line)
-        if match:
-            return match.group(1)
     return None
 
 

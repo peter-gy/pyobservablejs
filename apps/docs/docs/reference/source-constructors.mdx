@@ -97,8 +97,9 @@ notebook = obs.Notebook.from_observablehq("@d3/bar-chart", timeout=10)
 notebook
 ```
 
-Every imported cell has a public key. Classic node names become keys when
-provided. Other cells use `cell-<id>`, including anonymous cells and native
+Every cell of the document becomes one notebook cell with a public key. Classic
+node names become keys, and the first cell keeps a name that several cells share.
+Other cells use `cell-<id>`, including anonymous cells and native
 cells defining several variables. Keys survive HTML export and reimport.
 Use `notebook.cells.keys()` to list them and `notebook.view(key)` to render a
 selection.
@@ -162,9 +163,13 @@ Explicit import revisions and declared notebook resolutions are retained
 through HTML export and reimport. Unpinned dependencies resolve when loaded.
 
 A document must contain exactly one cell collection, `nodes` or `cells`.
-A document whose `resolutions` mark a cell `unsupported_mode` has lost that
-cell's language and raises `ValueError`. Load the notebook's Notebook Kit HTML
-with `Notebook.from_html()`. Unsupported cell modes,
+ObservableHQ labels the JavaScript, TypeScript, JSX, and Graphviz cells of its
+current editor `js`, and lists the languages of the notebook as `unsupported_mode`
+resolutions. Static analysis restores each cell's language from its syntax, so
+`cell.mode` and `to_html()` analyze such a notebook. Messages to and from
+ObservableHQ's agent stay in `source_document` and are left out of `cells`.
+
+Unsupported cell modes,
 unsafe or duplicate ids, duplicate public keys, and malformed node records
 raise `TypeError` or `ValueError`.
 

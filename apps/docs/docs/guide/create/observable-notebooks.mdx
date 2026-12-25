@@ -80,9 +80,10 @@ Python](../../reference/notebook.mdx#supply-imported-notebooks).
 ## When an import fails
 
 - **`OSError`**: the request failed, or there is no public notebook at that address.
-- **`ValueError`**: the address isn't an ObservableHQ notebook, or ObservableHQ couldn't
-  say which language a cell uses. In that case, download the notebook as Notebook Kit
-  HTML and open it with [`from_file`](notebook-kit-html.mdx).
+- **`ValueError`**: the address isn't an ObservableHQ notebook.
+- **A cell reports `DatabaseClient`**: it queries a database that its author connected on
+  ObservableHQ. Assign its result from Python instead, as in [Use your own
+  data](#use-your-own-data).
 
 [Source constructors](../../reference/source-constructors.mdx) covers versions,
 imported notebooks, and saved records in detail.

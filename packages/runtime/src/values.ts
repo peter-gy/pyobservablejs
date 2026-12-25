@@ -29,9 +29,35 @@ export function runtimeValue<Value>(value: Value): RuntimeValue {
 
 type OwnProperty = Omit<PropertyDescriptor, "value"> & { value?: RuntimeValue };
 
-/** Describe an own property without calling its getter. */
+/**
+ * Describe an own property without calling its getter. Rows of Arrow tables are
+ * proxies that describe their fields as data without the value, so it is read.
+ */
 export function ownProperty(value: object, key: PropertyKey): OwnProperty | undefined {
-	return Object.getOwnPropertyDescriptor(value, key);
+	const descriptor: OwnProperty | undefined = Object.getOwnPropertyDescriptor(value, key);
+	if (descriptor && "value" in descriptor && descriptor.value === undefined) {
+		// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- The descriptor says that the object has this key.
+		return { ...descriptor, value: (value as Record<PropertyKey, RuntimeValue>)[key] };
+	}
+	return descriptor;
+}
+
+/**
+ * List the enumerable own names of an object. Rows of an Arrow table are proxies
+ * that repeat a name when a join yields two equal columns, which JavaScript
+ * refuses to enumerate. Their JSON form has each name once.
+ */
+export function ownKeys(value: object): Array<string> {
+	try {
+		return Object.keys(value);
+	} catch (error) {
+		// The proxies answer to this method without listing it.
+		const row = value as { toJSON?(): RuntimeRecord };
+		if (!isCallable(row.toJSON)) {
+			throw error;
+		}
+		return Object.keys(row.toJSON());
+	}
 }
 
 export function prototypeOf(value: object): object | null {

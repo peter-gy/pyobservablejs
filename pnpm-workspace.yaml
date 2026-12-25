@@ -24,6 +24,7 @@ catalog:
   "@observablehq/stdlib": ^5.8.8
   "@orama/plugin-docusaurus-v3": 3.1.18
   "@playwright/test": 1.66.1
+  "@types/d3-color": ^3.1.3
   "@types/node": ^22.20.8
   "@types/react": ^19.3.0
   "@types/react-dom": ^19.3.0
@@ -33,10 +34,15 @@ catalog:
   apache-arrow: 21.2.0
   apache-arrow-17: npm:apache-arrow@17.0.0
   buffer: 6.0.3
+  css-select: ^5.2.2
+  css-what: ^6.2.2
+  d3-color: ^3.1.0
   docusaurus-plugin-llms: 0.7.0
+  htl: ^1.0.0
   jsdom: 31.3.0
   happy-dom: 21.0.4
   knip: 6.57.0
+  parse5: ^8.1.1
   pyodide: 314.0.8
   typescript: ^7.1.2
   vite: npm:@voidzero-dev/vite-plus-core@8.4.4001

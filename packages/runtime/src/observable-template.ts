@@ -2,11 +2,14 @@ import { transpileTemplate } from "@observablehq/notebook-kit";
 import type { Cell } from "@observablehq/notebook-kit";
 import { parseCell } from "@observablehq/parser";
 
+/** Template tags by cell mode. ObservableHQ compiles HTML cells to `htl.html`. */
+const TAGS: Partial<Record<Cell["mode"], string>> = { dot: "dot", html: "htl.html", md: "md", tex: "tex.block" };
+
 export function observableTemplateCell(cell: Cell): Cell {
-	if (!cell.value || !["html", "md", "tex", "dot"].includes(cell.mode)) {
+	const tag = TAGS[cell.mode];
+	if (!cell.value || !tag) {
 		return cell;
 	}
-	const tag = cell.mode === "tex" ? "tex.block" : cell.mode;
 	const template = parseCell(cell.value, { tag }).body;
 	if (!template) {
 		return cell;

@@ -71,6 +71,16 @@ function nextTask(): Promise<void> {
 	});
 }
 
+const outputs = new WeakSet<Node>();
+
+/** Put a displayed element in the document, where cells that query the page find it. */
+export function placeElement(output: HTMLElement, value: RuntimeValue): void {
+	if (value instanceof Element && !value.parentNode && !value.contains(output)) {
+		outputs.add(output);
+		output.append(value);
+	}
+}
+
 /** Render displayed values into static markup, for hosts that evaluate without a view. */
 export async function displayHtml(values: ReadonlyArray<RuntimeValue>, mode?: DisplayMode): Promise<string> {
 	return (await Promise.all(values.map((value) => valueHtml(value, mode)))).join("");
@@ -89,8 +99,8 @@ async function valueHtml(value: RuntimeValue, mode?: DisplayMode): Promise<strin
 	}
 	const root = document.createElement("div");
 	// Display a copy, since the element stays in the runtime for other cells. Notebook
-	// Kit inspects elements that already have a parent.
-	const detached = value instanceof Node && !value.parentNode;
-	display({ root, expanded: [] }, detached ? value.cloneNode(true) : value);
+	// Kit inspects elements that another element holds, apart from a cell's output.
+	const shown = value instanceof Node && (!value.parentNode || outputs.has(value.parentNode));
+	display({ root, expanded: [] }, shown ? value.cloneNode(true) : value);
 	return root.innerHTML;
 }

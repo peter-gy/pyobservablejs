@@ -2,12 +2,7 @@ import { createCellEvaluation } from "./cell-evaluation";
 import type { NotebookSpec } from "@observablehq/notebook-kit";
 import { normalizeNotebook } from "./source";
 import type { NotebookOrigin, ResolveNotebook, RuntimeProfile } from "./source";
-import {
-	analyzeNotebook,
-	notebookAffectedIndexes,
-	notebookDefinedNamesFromAnalysis,
-	notebookDependencyIndexes,
-} from "./graph";
+import { analyzeNotebook, notebookDefinedNamesFromAnalysis, notebookDependencyIndexes } from "./graph";
 import { inspectAnalysis } from "./inspection";
 import type { NotebookInspection } from "./inspection";
 import type { AttachmentInfo } from "./attachment-info";
@@ -22,7 +17,8 @@ import { selectedIndexes } from "./selection";
 import { EvaluationState } from "./state";
 import type { NotebookState } from "./state";
 import { createCellStateSync } from "./cell-state";
-import { displayHtml } from "./displays";
+import { affectedIndexes } from "./affected";
+import { displayHtml, placeElement } from "./displays";
 import { NotebookValues } from "./notebook-values";
 import type { DatasetInfo } from "./notebook-values";
 import { readNotebook } from "./read";
@@ -68,7 +64,7 @@ export function evaluateNotebook(source: string | NotebookSpec, options: Evaluat
 	const normalized = normalizeNotebook(source, options);
 	const { notebook, runtimeProfile, origin } = normalized;
 	const keys = options.keys ?? [];
-	const analysis = analyzeNotebook(notebook, keys, runtimeProfile);
+	const analysis = analyzeNotebook(notebook, keys, normalized);
 	const inspection = inspectAnalysis(notebook, analysis, {
 		...options,
 		theme: normalized.theme,
@@ -81,7 +77,9 @@ export function evaluateNotebook(source: string | NotebookSpec, options: Evaluat
 	const state = new EvaluationState(true, signal);
 	const diagnostics = new DiagnosticCollector();
 	const values = new NotebookValues();
-	const root = (options.document ?? document).createElement("div");
+	const page = options.document ?? document;
+	const root = page.createElement("div");
+	page.body.append(root);
 	const baseUrl = options.baseUrl || "https://observablehq.com/";
 	let variables = { ...options.variables };
 	let session: RuntimeSession | undefined;
@@ -105,6 +103,7 @@ export function evaluateNotebook(source: string | NotebookSpec, options: Evaluat
 		const active = AbortSignal.any([signal, generation.signal]);
 		values.reset();
 		displays = new Map();
+		root.replaceChildren();
 		diagnostics.clear();
 		attempt = state.start();
 		state.syncGraph(attempt, analysis, indexes, keys);
@@ -166,6 +165,7 @@ export function evaluateNotebook(source: string | NotebookSpec, options: Evaluat
 			values.register(index, [...new Set([...exposed, ...runtimeNames])], exposed);
 			const anonymous = exposed.length === 0;
 			const output = root.ownerDocument.createElement("div");
+			root.append(output);
 			let displayed: Array<RuntimeValue> = [];
 			displays.set(index, async () => {
 				if (definition.rootInput !== undefined) {
@@ -184,6 +184,9 @@ export function evaluateNotebook(source: string | NotebookSpec, options: Evaluat
 					}
 					diagnostics.clearCell(index);
 					displayed = [];
+					if (definition.rootInput === undefined) {
+						output.replaceChildren();
+					}
 					if (anonymous) {
 						values.pending(index, null);
 					}
@@ -197,6 +200,8 @@ export function evaluateNotebook(source: string | NotebookSpec, options: Evaluat
 					}
 					if (definition.autodisplay) {
 						displayed = [value];
+						output.replaceChildren();
+						placeElement(output, value);
 					}
 					if (anonymous) {
 						values.fulfilled(index, null, value);
@@ -234,7 +239,12 @@ export function evaluateNotebook(source: string | NotebookSpec, options: Evaluat
 							onRun: () => {
 								const run: Array<RuntimeValue> = [];
 								displayed = run;
-								return (value) => run.push(value);
+								return (value) => {
+									run.push(value);
+									if (displayed === run) {
+										placeElement(output, value);
+									}
+								};
 							},
 						},
 					);
@@ -262,6 +272,7 @@ export function evaluateNotebook(source: string | NotebookSpec, options: Evaluat
 		session = undefined;
 		state.close();
 		values.reset();
+		root.remove();
 		diagnostics.close();
 	};
 	signal.addEventListener("abort", dispose, { once: true });
@@ -325,7 +336,7 @@ export function evaluateNotebook(source: string | NotebookSpec, options: Evaluat
 				restart();
 				return;
 			}
-			const affected = notebookAffectedIndexes(analysis, new Set(Object.keys(patch)));
+			const affected = affectedIndexes(runtime, analysis, new Set(Object.keys(patch)));
 			for (const index of affected) {
 				diagnostics.clearCell(index);
 			}

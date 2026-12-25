@@ -11,6 +11,7 @@ import { CLASS_NAMES, createNotebookRoot, prepareNotebookShell, showNotebookErro
 import { assertNoRuntimeBuiltinCollisions } from "./environment";
 import type { NotebookOptions } from "./environment";
 import type { RuntimeProfile } from "./source";
+import { affectedIndexes } from "./affected";
 import { analyzeNotebook, notebookAffectedIndexes, notebookViewNamesFromAnalysis } from "./graph";
 import type { NotebookAnalysis } from "./graph";
 import { createRuntimeInputs } from "./inputs";
@@ -180,7 +181,7 @@ export function mountNotebook(
 					({ theme } = normalized);
 				}
 				const selected = selectedIndexes(options.selection, notebook.cells.length);
-				const analysis = analyzeNotebook(notebook, [], options.runtimeProfile);
+				const analysis = analyzeNotebook(notebook, [], options);
 				prepared = {
 					notebook,
 					analysis,
@@ -216,7 +217,7 @@ export function mountNotebook(
 				{ once: true },
 			);
 			const beginInput = (names: ReadonlySet<string>) => {
-				const affected = notebookAffectedIndexes(analysis, names);
+				const affected = affectedIndexes(core.runtime, analysis, names);
 				for (const index of affected) {
 					diagnostics.clearCell(index);
 				}

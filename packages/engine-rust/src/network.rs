@@ -1,4 +1,7 @@
-use crate::cache::{Freshness, Module, ModuleCache, freshness};
+use crate::{
+    cache::{Freshness, Module, freshness},
+    isolate::Resources,
+};
 use base64::{
     Engine as _, alphabet,
     engine::{DecodePaddingMode, GeneralPurpose, GeneralPurposeConfig},
@@ -137,6 +140,10 @@ pub fn send(network: &Network, mut request: Request) -> Result<Response, JsError
             if !name.eq_ignore_ascii_case(header::ACCEPT_ENCODING.as_str()) {
                 builder = builder.header(name, value);
             }
+            // A range counts bytes of the file, not of an encoded form.
+            if name.eq_ignore_ascii_case(header::RANGE.as_str()) {
+                builder = builder.header(header::ACCEPT_ENCODING, "identity");
+            }
         }
         let response = match &request.body {
             Some(body) => agent().run(builder.body(body.clone()).map_err(http_error)?),
@@ -170,12 +177,13 @@ pub fn send(network: &Network, mut request: Request) -> Result<Response, JsError
             }
             continue;
         }
+        let encoded = response.headers().contains_key(header::CONTENT_ENCODING);
         let headers = response
             .headers()
             .iter()
             .filter(|(name, _)| {
-                // The body below is already decoded and complete.
-                *name != header::CONTENT_ENCODING && *name != header::CONTENT_LENGTH
+                // The body below is already decoded.
+                !encoded || (*name != header::CONTENT_ENCODING && *name != header::CONTENT_LENGTH)
             })
             .map(|(name, value)| {
                 (
@@ -203,16 +211,24 @@ pub fn send(network: &Network, mut request: Request) -> Result<Response, JsError
     ))
 }
 
-/// Load ES module source from `data:` or HTTP(S) URLs under the network policy.
+/// Load ES module source from `blob:`, `data:`, or HTTP(S) URLs under the network policy.
 /// The policy applies to the requested and final URLs before any cache use.
-pub async fn module(
-    network: Arc<Network>,
-    cache: Arc<ModuleCache>,
-    url: Url,
-) -> Result<Arc<Module>, JsErrorBox> {
+pub async fn module(resources: Resources, url: Url) -> Result<Arc<Module>, JsErrorBox> {
+    let Resources {
+        network,
+        cache,
+        blobs,
+    } = resources;
     match url.scheme() {
-        "data" => {
-            let (_, bytes) = data_url(&url)?;
+        "blob" | "data" => {
+            let bytes = if url.scheme() == "data" {
+                data_url(&url)?.1
+            } else {
+                let blob = blobs.get_object_url(url.clone()).ok_or_else(|| {
+                    JsErrorBox::type_error(format!("Blob URL is unavailable: {url}"))
+                })?;
+                blob.read_all().await
+            };
             let source = String::from_utf8(bytes)
                 .map_err(|_| JsErrorBox::type_error(format!("Module is not UTF-8: {url}")))?;
             Ok(Arc::new(Module {
