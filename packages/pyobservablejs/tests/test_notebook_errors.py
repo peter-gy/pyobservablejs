@@ -528,7 +528,7 @@ def test_ready_response_preserves_newer_browser_state(
         [],
         {"_readback": []},
         {"_diagnostics": []},
-        {"_inspection": []},
+        {"_generation": []},
         {"_datasets": []},
         {"_session": "IPY_MODEL_missing"},
         {

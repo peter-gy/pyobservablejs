@@ -46,7 +46,7 @@ image, use [`render_html` or `render_png`](../server.mdx#get-html-or-an-image).
 
 ## What the file leaves out
 
-Python variables and files stay in Python. Pass them again when you open the document:
+Python variables, files, and local modules stay in Python. Pass them again when you open the document:
 
 ```python
 obs.Notebook.from_html(
@@ -56,7 +56,7 @@ obs.Notebook.from_html(
 ```
 
 Outside Python, the document has to define `rows` itself, and the page has to serve
-the files that its cells open.
+the files and modules that its cells use.
 
 ## Use it with Observable
 

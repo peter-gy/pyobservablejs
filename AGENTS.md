@@ -33,8 +33,8 @@ transport, and renderable view separate.
 - `packages/protocol/` owns Python wire codecs and exact read contracts shared by adapters.
 - `packages/engine-ts/` owns the headless command service and its two entries: the
   embedded V8 bundle with Happy DOM, Node built-in shims, and `fetch` over host
-  operations, and the Chromium page. It imports runtime and protocol, never
-  widget or anywidget.
+  operations, and the Chromium page. It also builds the definition library, which
+  reads sources in Pyodide. It imports runtime and protocol, never widget or anywidget.
 - `packages/engine-rust/` owns the Rust `Engine`: V8 platform and isolate
   threads, web workers, host operations, module loading, network policy, the
   module cache, heap limits, and teardown. It has no Python dependency.
@@ -88,28 +88,29 @@ browser checks.
   identities remain caller-owned. Preserve the prepared source and graph during
   variable replacement. Keep Python value tags and snake_case wire mapping in the protocol package.
   Each adapter owns its transport revisions.
-- TypeScript owns static analysis and dataset recognition. The `_inspection`
-  trait carries the analysis and the render generation, and `_datasets` carries
-  the matching live catalog behind the read-only `NotebookView.datasets` trait.
-  Both are independent of preview capture. Python decodes one analysis per
-  notebook, from an engine or the first view that reports, and exposes it through
-  `NotebookCell`, `Notebook.graph`, and `NotebookView.graph`. Full reads
-  use correlated custom messages and Arrow IPC buffers. Keep the request client
-  separate from metadata types and decoding.
+- TypeScript owns notebook sources: reading HTML, specifications, and ObservableHQ
+  documents, writing HTML, static analysis, and dataset recognition. Python passes a
+  source through unchanged, decodes one `NotebookInspection` in `_inspection.py`, and
+  exposes it through `NotebookCell` and `NotebookGraph`. Add source rules to
+  `packages/runtime`, never to Python.
+- The `_generation` trait names the evaluation that answers a view's requests, and
+  `_datasets` carries its live catalog behind the read-only `NotebookView.datasets`
+  trait. Both are independent of preview capture. Full reads use correlated custom
+  messages and Arrow IPC buffers. Keep the request client separate from decoding.
 - Each Python-owned value has its own `_variable:<name>` session field, and
   `_variable_update` names the changed ones in a later message. `_view_values`
   carries serializable named browser inputs across views. When Python takes
   ownership of a name, clear its browser value before applying the Python value.
   Variable patches update the live runtime. Variable replacement rebuilds the
   runtime so released names return to Notebook Kit evaluation.
-- `NotebookModel` carries authored notebooks through `_spec` and source-backed
-  notebooks through `_source`. Source HTML owns its theme and runtime profile.
-  Observable-derived HTML also owns source identity and dependency resolutions.
+- `NotebookModel.source` is Notebook Kit HTML, a specification, or an ObservableHQ
+  document, and reaches engines and views as `_source`. HTML and documents own their
+  theme, runtime profile, source identity, and dependency resolutions.
   Preserve these across import and serialization. Send `pinned` as an explicit
   boolean for authored cells because Notebook Kit treats an omitted value as pinned.
 - TypeScript owns notebook import compilation, resolution, native Runtime module
   definition, library and attachment scope, caching, and disposal. Python
-  `NotebookImports` answers every source request, from `NotebookModel.imports` or the
+  `NotebookImports` answers every request for an imported source, from `NotebookModel.imports` or the
   ObservableHQ document API, for widget sessions and engines alike.
 - `packages/runtime/src/styles/` owns notebook CSS. Runtime `themes.ts` combines
   it with the Notebook Kit and Inputs stylesheets and installs the result in the

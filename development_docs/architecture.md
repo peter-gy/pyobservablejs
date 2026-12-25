@@ -30,7 +30,7 @@ mount with selection, native values, DOM, styles, and disposal.
 ## Browser runtime
 
 `mountNotebook(element, source, options)` accepts Notebook Kit HTML or a
-`NotebookSpec`. Each call owns one Observable runtime and one DOM lifecycle.
+specification. Each call owns one Observable runtime and one DOM lifecycle.
 It normalizes and analyzes the notebook, includes the selected cells and their
 dependencies, installs styles in the owning document or shadow root, and starts
 evaluation.
@@ -90,15 +90,13 @@ values of each cell, and `displayHtml` in `displays.ts` renders them with the sa
 Notebook Kit rules and React's static renderer.
 
 The widget's `requests.ts` binds these operations to core anywidget custom
-messages for full reads. Static inspection and current dataset descriptors use
-separate synchronized traits, so source is sent once per render and catalog
-updates carry metadata. The `_inspection` trait carries the analysis and the
-render generation. Its first valid report fills `Notebook._analysis_cache`, which
-`cells`, `graph`, and `view.graph` read. The read channel routes generations
-and cancellations and sends Arrow IPC as binary buffers. Python `_requests.py`
-owns pending reads and timeouts and observes the synchronized generation.
-`_analysis.py` decodes static analysis onto cell handles, `_datasets.py` decodes
-dataset descriptions and read payloads, and `_wire.py` checks their shapes.
+messages for full reads. The `_generation` trait names the evaluation that answers
+them, and `_datasets` carries its dataset descriptors. The read channel routes
+generations and cancellations and sends Arrow IPC as binary buffers. Protocol
+`answerRead` and `discoverBefore` serve views and engines alike. Python
+`_requests.py` owns pending reads and timeouts and observes the generation.
+`_datasets.py` decodes dataset descriptions and read payloads, and `_wire.py`
+checks their shapes.
 
 An explicit read either returns the requested representation or fails.
 Reactive preview serialization retains its separate size budget. Original
@@ -156,49 +154,51 @@ initial Python state while rendering and input synchronization continue.
 
 The source path has one owner for each transition:
 
-| Transition                                                          | Owner                                              |
-| ------------------------------------------------------------------- | -------------------------------------------------- |
-| Fetch a public notebook record from the ObservableHQ document API   | Python `_observable_fetch.py`                      |
-| Convert classic nodes or native cells into Notebook Kit HTML        | Python `_observable_model.py` adapter              |
-| Read profile, source identity, and dependency resolutions from HTML | Runtime `source.ts`                                |
-| Parse and compile cell languages                                    | Observable Notebook Kit through runtime `graph.ts` |
-| Lower notebook imports in modern JavaScript or TypeScript cells     | Runtime `notebook-imports.ts`                      |
-| Resolve revisions, cache source, and define native modules          | Runtime `modules.ts` and `module-definition.ts`    |
-| Supply or fetch dependency source                                   | Python `_imports.py`                               |
-| Request dependency source over the widget comm                      | Widget `imports.ts` and Python `_imports.py`       |
+| Transition                                                        | Owner                                              |
+| ----------------------------------------------------------------- | -------------------------------------------------- |
+| Fetch a public notebook record from the ObservableHQ document API | Python `_observable_fetch.py`                      |
+| Read HTML, a specification, or a document into one definition     | Runtime `source.ts`, `html.ts`, `observablehq.ts`  |
+| Compile classic table, chart, and SQL nodes to cells              | Runtime `classic-cells.ts`                         |
+| Restore the cell languages that a document lost                   | Runtime `languages.ts`                             |
+| Report cells, analysis, dependencies, and missing files           | Runtime `inspection.ts`                            |
+| Decode that report for Python                                     | Python `_inspection.py`                            |
+| Parse and compile cell languages                                  | Observable Notebook Kit through runtime `graph.ts` |
+| Lower notebook imports in modern JavaScript or TypeScript cells   | Runtime `notebook-imports.ts`                      |
+| Load relative imports from attachments                            | Runtime `local-modules.ts`                         |
+| Resolve revisions, cache source, and define native modules        | Runtime `modules.ts` and `module-definition.ts`    |
+| Supply or fetch dependency source                                 | Python `_imports.py`                               |
+| Request dependency source over the widget comm                    | Widget `imports.ts` and Python `_imports.py`       |
 
-Python performs the first two transitions before a browser exists because the
-public controller exposes canonical cell handles synchronously and retains the
-original source document. The adapter produces Notebook Kit HTML and does not
-compile or evaluate JavaScript. Two source rules therefore exist in both
-languages. Python `_cell_ids.py` derives the ids that Notebook Kit gives to cells
-without one, and Python `_files.py` and runtime `attachment-info.ts` normalize
-attachment names. The same runtime module loader is available to
-standalone TypeScript callers through `resolveNotebook`.
+A source is opaque to Python. `NotebookModel.source` holds it, and engines, views, and
+importing notebooks receive it unchanged. Python needs the cells of a source before a
+browser exists, so `_library.py` asks TypeScript for its definition: through a shared
+offline engine, or in Pyodide through `static/definition.js` in the JavaScript engine
+that hosts Python. Notebooks written in Python know their cells and ask when a caller
+needs their analysis. One rule exists in both languages: Python `_files.py` and runtime
+`attachment-info.ts` normalize attachment names.
 
-Python `from_html` retains Notebook Kit HTML. With a `base_path`, `_files.py`
-registers referenced local files as data URL records and embeds local JavaScript
-modules in the source. `from_file` reads the document and passes its directory.
+With a `base_path`, Python attaches the local files that the inspection reports as
+`missing`. It sends the content of `modules` back until they import no further files.
+Other files stay out of the inspection, since they can be large.
+`from_file` passes the directory of the document.
 
 `NotebookModel.imports` holds supplied notebooks by reference, including the
 imports of those notebooks. Each widget session and engine owns a `NotebookImports`,
-which answers source requests: first the exact reference, then the specifiers that
-Observable documents pin to it, then those names without a revision. Remaining references
+which answers source requests by the pinned reference, then by the name in the cell,
+then by both without a revision. Remaining references
 load from the document API when the network policy allows its host.
 
 `from_observablehq` reads `https://api.observablehq.com/document/<notebook>`, the
 record Notebook Kit's `notebooks download` command converts. Notebook pages on
 observablehq.com sit behind a browser challenge. `_observable_fetch.py` verifies
 the requested notebook id and revision. Records label every kind of JavaScript
-cell `js` and list the lost languages as `unsupported_mode` resolutions. Python
-records them as `modes` in the origin, and `restoreLanguages` in runtime
-`languages.ts` assigns each cell the language that its syntax needs. Python reads
-the result from analysis. The adapter drops agent messages, which hold prose.
+cell `js` and list the lost languages as `unsupported_mode` resolutions.
+`restoreLanguages` assigns each cell the language that its syntax needs. Agent
+messages hold prose and are left out.
 
-The controller model distinguishes classic `nodes` from native `cells` or
-`body.cells`. `_observable_legacy.py` lowers each classic table, chart, SQL, and
-code node to one cell, with the calls that ObservableHQ compiles it to. Classic
-`js` becomes `ojs`. Native modes remain unchanged. Library version is independent
+Classic documents hold `nodes`, and Notebook Kit documents hold `cells` or
+`body.cells`. Each node becomes one cell, with the calls that ObservableHQ compiles it
+to. Classic `js` becomes `ojs`. Library version is independent
 of source shape: `stdlib: "1"` selects `observable`, and `"2"` selects
 `notebook-kit`. Missing declarations default to the source format's library.
 
@@ -245,7 +245,7 @@ Python HTML serialization stores them in
 The widget forwards source without parallel profile or origin traits. The
 runtime parses those attributes before analysis and adds scoped document
 helpers, `width`, `dark`, attachments, and injected variables to the selected
-library. Direct TypeScript callers using `NotebookSpec` choose the profile and
+library. Direct TypeScript callers using a specification choose the profile and
 origin through mount options.
 
 ## Error propagation
@@ -332,11 +332,9 @@ of discovered dataset generations. Headless I/O never runs inside controller obs
 Playwright.
 
 `_host.py` owns request correlation, readiness, timeouts, and notebook source
-callbacks for both engines, plus the embedded transport. `_analyzer.py` shares one
-offline embedded engine for static analysis and closes it after 30 idle seconds.
-Cancelling an awaited analysis lets it finish, since other notebooks share the engine.
-Python metadata and state decoding are shared with browser views. Static inspection is
-transferred at startup. Subsequent checkpoints carry monotonically revisioned
+callbacks for both engines, plus the embedded transport. `_library.py` shares one
+offline embedded engine for reading sources and closes it after 30 idle seconds.
+Python metadata and state decoding are shared with browser views. Checkpoints carry monotonically revisioned
 state, dataset metadata, and diagnostics.
 
 `_chromium.py` runs the same command service in headless Chromium through

@@ -94,9 +94,8 @@ graph.external_references     # ("d3", "rows", "md")
 | `external_references`     | Read names that no cell defines, such as Python variables and builtins             |
 | `to_mermaid()`, `to_d2()` | Diagram source for [Mermaid](https://mermaid.js.org/) or [D2](https://d2lang.com/) |
 
-`notebook.graph` covers every cell. It comes from the engine in the native
-wheels, or from the first view that the browser analyzes. `view.graph` covers the
-cells that the view evaluates, and is `None` until an analysis exists.
+`notebook.graph` covers every cell, and `view.graph` the cells that the view
+evaluates. Both parse the source and evaluate nothing.
 
 For one cell, `cell.upstream()` and `cell.downstream()` follow the edges. See
 [See how cells connect](../guide/connect/dependencies.mdx).

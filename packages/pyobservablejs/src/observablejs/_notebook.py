@@ -6,27 +6,23 @@ import math
 import pathlib
 import sys
 from collections.abc import Iterable, Iterator, Mapping, MutableMapping, Sequence
-from typing import TYPE_CHECKING, Any, Self, cast
+from typing import TYPE_CHECKING, Any, Literal, Self, cast
 
 import traitlets
 
-from ._cells import Cell, NotebookCellInput
+from ._cells import Cell
 from ._controller import NotebookController
 from ._data import NotebookData, Selection
 from ._evaluation_pool import EvaluationPool
 from ._file_access import Files
+from ._graph import DependencyEdge, NotebookGraph
 from ._host import EngineName, Network, validate_network
 from ._imports import import_models
+from ._library import NotebookSource, notebook_html
 from ._lookup import unknown_name
-from ._model import (
-    NotebookModel,
-    notebook_model_from_cells,
-    notebook_model_from_html,
-)
+from ._model import NotebookModel, authored_model, document_source, source_model
 from ._notebook_cells import Cells, NotebookCell
 from ._observable_fetch import fetch_observablehq_document
-from ._observable_model import notebook_model_from_observablehq_document
-from ._serialize import RuntimeProfile
 from ._variables import VariableSnapshot, freeze_value
 from .types import (
     CellSelector,
@@ -41,8 +37,6 @@ from .types import (
 if TYPE_CHECKING:
     from _typeshed import SupportsKeysAndGetItem
 
-    from ._analysis import NotebookAnalysis
-    from ._graph import NotebookGraph
     from ._view import NotebookView
     from ._widget_session import _NotebookSession
 
@@ -124,7 +118,7 @@ class Notebook(traitlets.HasTraits):
 
     def __init__(
         self,
-        *cells: NotebookCellInput,
+        *cells: Cell,
         title: str = "Untitled",
         theme: Theme | None = None,
         variables: Mapping[str, object] | None = None,
@@ -144,10 +138,14 @@ class Notebook(traitlets.HasTraits):
         """
 
         self._initialize(
-            notebook_model_from_cells(
-                cells, title=title, theme=theme, files=files, base_path=base_path
+            authored_model(
+                cells,
+                title=title,
+                theme=theme,
+                files=files,
+                imports=import_models(imports),
+                base_path=base_path,
             ),
-            imports=imports,
             variables=variables,
             show_pinned_source=show_pinned_source,
         )
@@ -164,8 +162,8 @@ class Notebook(traitlets.HasTraits):
     ) -> Notebook:
         """Load a Notebook Kit HTML file with the local files it refers to.
 
-        Relative JavaScript imports, ``FileAttachment`` files, and ``file:``
-        databases are embedded from the file's directory.
+        JavaScript modules, ``FileAttachment`` files, and ``file:`` databases that
+        the cells name become attachments from the file's directory.
         """
 
         path = pathlib.Path(path).expanduser()
@@ -191,13 +189,18 @@ class Notebook(traitlets.HasTraits):
     ) -> Notebook:
         """Create a notebook from Notebook Kit HTML text.
 
-        ``base_path`` is the directory of the source. Setting it embeds the local
+        ``base_path`` is the directory of the source. Setting it attaches the local
         files that the source refers to.
         """
 
+        if not isinstance(source, str):
+            raise TypeError(
+                "source must be Notebook Kit HTML text. Read a file with from_file()"
+            )
         return cls._from_model(
-            notebook_model_from_html(source, files=files, base_path=base_path),
-            imports=imports,
+            source_model(
+                source, files=files, imports=import_models(imports), base_path=base_path
+            ),
             variables=variables,
             show_pinned_source=show_pinned_source,
         )
@@ -228,7 +231,6 @@ class Notebook(traitlets.HasTraits):
         cls,
         document: ObservableDocument,
         *,
-        title: str | None = None,
         variables: Mapping[str, object] | None = None,
         files: Mapping[str, FileInput] | None = None,
         imports: Mapping[str, Notebook] | None = None,
@@ -239,30 +241,25 @@ class Notebook(traitlets.HasTraits):
         Accepts classic documents and Notebook Kit documents.
         """
 
-        notebook = cls._from_model(
-            notebook_model_from_observablehq_document(
-                document, title=title, files=files
+        return cls._from_model(
+            source_model(
+                document_source(document), files=files, imports=import_models(imports)
             ),
-            imports=imports,
             variables=variables,
             show_pinned_source=show_pinned_source,
         )
-        notebook._source_document = freeze_value(document)
-        return notebook
 
     @classmethod
     def _from_model(
         cls,
         model: NotebookModel,
         *,
-        imports: Mapping[str, Notebook] | None = None,
         variables: Mapping[str, object] | None,
         show_pinned_source: bool,
     ) -> Notebook:
         notebook = cls.__new__(cls)
         notebook._initialize(
             model,
-            imports=imports,
             variables=variables,
             show_pinned_source=show_pinned_source,
         )
@@ -272,22 +269,18 @@ class Notebook(traitlets.HasTraits):
         self,
         model: NotebookModel,
         *,
-        imports: Mapping[str, Notebook] | None,
         variables: Mapping[str, object] | None,
         show_pinned_source: bool,
     ) -> None:
         traitlets.HasTraits.__init__(self)
-        self._model = model.with_imports(import_models(imports))
-        self._nodes = model.nodes
-        self._controller = NotebookController(
-            model, variables=variables, show_pinned_source=show_pinned_source
-        )
-        self._source_document: Mapping[str, object] | None = None
-        self._analysis_cache: NotebookAnalysis | None = None
+        self._model = model
+        self._show_pinned_source = show_pinned_source
+        self._controller = NotebookController(model, variables=variables)
+        self._graph: NotebookGraph | None = None
         self._pools: dict[tuple[EngineName, Network], EvaluationPool] = {}
         self._session: _NotebookSession | None = None
         self._cells = Cells(
-            [NotebookCell._create(self, index) for index in range(len(model.nodes))]
+            [NotebookCell._create(self, index) for index in range(len(model.cells))]
         )
         self._variables = Variables(self)
         self._files = Files(self)
@@ -319,7 +312,7 @@ class Notebook(traitlets.HasTraits):
         return self._model.title
 
     @property
-    def runtime_profile(self) -> RuntimeProfile:
+    def runtime_profile(self) -> Literal["notebook-kit", "observable"]:
         """Standard library in use: ``"notebook-kit"`` or classic ``"observable"``."""
 
         return self._model.runtime_profile
@@ -328,7 +321,10 @@ class Notebook(traitlets.HasTraits):
     def source_document(self) -> Mapping[str, object] | None:
         """The ObservableHQ document that the notebook was created from, if any."""
 
-        return self._source_document
+        source = self._model.source
+        if isinstance(source, str) or self._model.authored:
+            return None
+        return freeze_value(source["document"])
 
     @property
     def theme(self) -> ThemeSnapshot | None:
@@ -376,7 +372,14 @@ class Notebook(traitlets.HasTraits):
     def graph(self) -> NotebookGraph:
         """Dependencies between cells, from static analysis of the source."""
 
-        return self._analyze().graph
+        if self._graph is None:
+            cells = self._cells
+            edges = self._model.inspection.edges
+            self._graph = NotebookGraph(
+                tuple(cells),
+                tuple(DependencyEdge(cells[a], cells[b], name) for a, b, name in edges),
+            )
+        return self._graph
 
     @property
     def data(self) -> NotebookData:
@@ -481,12 +484,19 @@ class Notebook(traitlets.HasTraits):
         notebook = Notebook._from_model(
             self._model,
             variables={**self._controller.variables, **(values or {}), **named},
-            show_pinned_source=self._controller._options["show_source"],
+            show_pinned_source=self._show_pinned_source,
         )
-        notebook._source_document = self._source_document
-        if not self._controller._source:
+        if self._model.authored:
             notebook.theme = self._controller.theme
         return notebook
+
+    def _source(self) -> NotebookSource:
+        """Return the source for an evaluation, with the current theme of authored cells."""
+
+        source = self._model.source
+        if isinstance(source, str) or not self._model.authored:
+            return source
+        return {**source, "theme": self._controller.theme}
 
     def to_html(self) -> str:
         """Return the notebook definition as Notebook Kit HTML.
@@ -495,16 +505,7 @@ class Notebook(traitlets.HasTraits):
         stay in Python.
         """
 
-        if self._model.lost_modes:
-            self._controller._require_open()
-            try:
-                modes = [cell.mode for cell in self.cells]
-            except ImportError:
-                # The stored source records the lost languages, which any later
-                # analysis of it restores.
-                return self._controller.to_html()
-            return self._model.with_modes(modes).to_html()
-        return self._controller.to_html()
+        return notebook_html(self._source())
 
     def close(self) -> None:
         """Close every view and engine of this notebook."""
@@ -530,22 +531,6 @@ class Notebook(traitlets.HasTraits):
     def __repr__(self) -> str:
         return f"Notebook({self.title!r}, cells={len(self._cells)})"
 
-    def _analyze(self) -> NotebookAnalysis:
-        self._controller._require_open()
-        if self._analysis_cache is None:
-            from ._analyzer import analyze
-
-            self._analysis_cache = analyze(self)
-        return self._analysis_cache
-
-    async def _analyze_async(self) -> NotebookAnalysis:
-        self._controller._require_open()
-        if self._analysis_cache is None:
-            from ._analyzer import analyze_async
-
-            self._analysis_cache = await analyze_async(self)
-        return self._analysis_cache
-
     def _pool(self, engine: EngineName, network: Network) -> EvaluationPool:
         if engine not in {"embedded", "chromium"}:
             raise ValueError("engine must be embedded or chromium")
@@ -557,7 +542,9 @@ class Notebook(traitlets.HasTraits):
         if self._session is None:
             from ._widget_session import _NotebookSession
 
-            self._session = _NotebookSession(self._controller, self._model)
+            self._session = _NotebookSession(
+                self._controller, self._model, show_source=self._show_pinned_source
+            )
         return self._session
 
     def _indexes(self, selectors: Sequence[CellSelector]) -> tuple[int, ...]:

@@ -22,10 +22,9 @@ test("inspects classic template dependencies and imports while retaining authore
 		{ runtimeProfile: "observable" },
 	);
 	expect(info.cells[1]).toMatchObject({ mode: "html", source: value, defines: ["panel"] });
-	expect(info.cells[1]?.error).toBeUndefined();
-	expect(info.graph.edges).toContainEqual({ from: 1, to: 2, variable: "viewof$slider" });
-	expect(info.imports).toContainEqual({
-		cell: 1,
+	expect(info.cells[1]?.error).toBeNull();
+	expect(info.edges).toContainEqual({ from: 1, to: 2, variable: "viewof$slider" });
+	expect(info.cells[1]?.imports).toContainEqual({
 		kind: "dynamic",
 		source: "example-package/file.js",
 		resolved: "https://esm.sh/example-package/file.js",

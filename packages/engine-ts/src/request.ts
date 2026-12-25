@@ -1,17 +1,14 @@
 import { isRecord } from "@pyobservablejs/protocol";
 import type { WireValue, WireValues } from "@pyobservablejs/protocol";
 import { isNumber, isString } from "@pyobservablejs/runtime/values";
-import type { EvaluateOptions, NotebookSpec } from "@pyobservablejs/runtime/headless";
+import type { EvaluateOptions, NotebookInput } from "@pyobservablejs/runtime/headless";
 import type { AttachmentInfo, NotebookSource } from "@pyobservablejs/runtime";
 
-export function source(value: WireValue | undefined): string | NotebookSpec {
-	if (isString(value)) {
-		return value;
+export function source(value: WireValue | undefined): NotebookInput {
+	if (!isString(value) && !isRecord(value)) {
+		throw new TypeError("Notebook source requires HTML, a specification, or a document");
 	}
-	if (!isRecord(value) || !Array.isArray(value.cells)) {
-		throw new TypeError("Notebook source requires HTML or a cells specification");
-	}
-	// SAFETY: Notebook Kit's toNotebook validates each cell and normalizes the specification.
+	// SAFETY: The runtime checks what it reads from a source while it normalizes it.
 	return value;
 }
 
@@ -37,12 +34,6 @@ export function options(value: WireValue | undefined): EvaluateOptions & { varia
 			throw new TypeError("baseUrl must be a string");
 		}
 		result.baseUrl = value.baseUrl;
-	}
-	if (value.keys !== undefined) {
-		if (!Array.isArray(value.keys) || !value.keys.every(isString)) {
-			throw new TypeError("keys must be an array of strings");
-		}
-		result.keys = value.keys;
 	}
 	if (value.selection !== undefined) {
 		if (

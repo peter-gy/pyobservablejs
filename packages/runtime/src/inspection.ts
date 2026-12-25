@@ -1,153 +1,122 @@
 import { normalizeNotebook } from "./source";
-import type { Theme } from "./themes";
+import type { NormalizedNotebook, NotebookInput, NotebookOrigin, RuntimeProfile, SourceOptions } from "./source";
+import type { Theme } from "./theme";
 import { parseJavaScript, resolveImportDefault, transpileTemplate } from "@observablehq/notebook-kit";
-import type { Cell, Notebook, NotebookSpec } from "@observablehq/notebook-kit";
-import type { NotebookOrigin } from "./source";
+import type { Cell } from "@observablehq/notebook-kit";
 import { notebookReference, resolveNotebookReference, notebookSourceUrl } from "./import-code";
 import { parseCell } from "@observablehq/parser";
 import type { AnyNode, CallExpression, ImportDeclaration, ImportSpecifier } from "acorn";
 import { attachmentName } from "./attachment-info";
 import type { AttachmentInfo } from "./attachment-info";
 import { isModuleMode } from "./cell-mode";
-import type { RuntimeProfile } from "./source";
+import { importedModules, moduleName } from "./local-modules";
+import { freeze } from "./freeze";
 import { analyzeNotebook } from "./graph";
-import type { CellGraph, NotebookAnalysis, NotebookGraph } from "./graph";
+import type { GraphEdge, NotebookAnalysis } from "./graph";
 import { isArray, isObjectValue, isString } from "./value-kind";
 import { runtimeValue } from "./values";
 import { observableTemplateCell } from "./observable-template";
 
 export type ImportBinding = Readonly<{ imported: string; local: string }>;
 export type NotebookImport = Readonly<{
-	cell: number;
 	kind: "static" | "dynamic";
+	/** The specifier in the cell, or null for a computed one. */
 	source: string | null;
+	/** The URL that loads. A relative import keeps its path, which names an attachment. */
 	resolved: string | null;
 	bindings: ReadonlyArray<ImportBinding>;
 	injections: ReadonlyArray<ImportBinding>;
 }>;
-export type CellInspection = CellGraph &
-	Readonly<{
-		source: string;
-		pinned: boolean;
-		hidden: boolean;
-		files: ReadonlyArray<string>;
-		urls: ReadonlyArray<string>;
-		databases: ReadonlyArray<string>;
-		secrets: ReadonlyArray<string>;
-	}>;
-export type AttachmentInspection = Readonly<{
-	name: string;
-	url: string | null;
-	mimeType?: string;
-	size?: number;
-	lastModified?: number;
-	cells: ReadonlyArray<number>;
+
+/** One cell as its source defines it, with what static analysis finds in it. */
+export type CellInspection = Readonly<{
+	index: number;
+	id: number;
+	/** Empty for an anonymous cell. */
+	key: string;
+	mode: Cell["mode"];
+	source: string;
+	pinned: boolean;
+	hidden: boolean;
+	output: string | null;
+	database: string | null;
+	format: string | null;
+	since: string | null;
+	defines: ReadonlyArray<string>;
+	references: ReadonlyArray<string>;
+	/** Names that Observable Runtime defines for the cell, such as `viewof$x`. */
+	runtimeOutputs: ReadonlyArray<string>;
+	files: ReadonlyArray<string>;
+	urls: ReadonlyArray<string>;
+	databases: ReadonlyArray<string>;
+	secrets: ReadonlyArray<string>;
+	imports: ReadonlyArray<NotebookImport>;
+	error: string | null;
 }>;
-export type InspectOptions = {
-	origin?: NotebookOrigin;
-	keys?: ReadonlyArray<string>;
-	attachments?: Readonly<Record<string, AttachmentInfo>>;
-	runtimeProfile?: RuntimeProfile;
-};
+
 export type NotebookInspection = Readonly<{
 	title: string;
 	/** The theme that the source names. */
 	theme: Theme | null;
 	runtimeProfile: RuntimeProfile;
 	cells: ReadonlyArray<CellInspection>;
-	graph: NotebookGraph;
-	attachments: ReadonlyArray<AttachmentInspection>;
-	imports: ReadonlyArray<NotebookImport>;
+	/** Dependencies between cells, by cell id. */
+	edges: ReadonlyArray<GraphEdge>;
+	/** Files that the source or the host provides. */
+	attachments: Readonly<Record<string, AttachmentInfo>>;
+	/** Relative paths that cells and embedded modules import. */
+	modules: ReadonlyArray<string>;
+	/** Files and modules that the cells use and nothing provides. */
+	missing: ReadonlyArray<string>;
 }>;
 
-export function inspectNotebook(source: string | NotebookSpec, options: InspectOptions = {}): NotebookInspection {
+export function inspectNotebook(source: NotebookInput, options: SourceOptions = {}): NotebookInspection {
 	const normalized = normalizeNotebook(source, options);
-	const { notebook, theme, runtimeProfile, origin } = normalized;
-	return inspectAnalysis(notebook, analyzeNotebook(notebook, options.keys, normalized), {
-		...options,
-		theme,
-		runtimeProfile,
-		origin,
-	});
+	return inspectAnalysis(normalized, analyzeNotebook(normalized));
 }
 
-export function inspectAnalysis(
-	notebook: Notebook,
-	analysis: NotebookAnalysis,
-	options: InspectOptions & Pick<NotebookInspection, "theme">,
-): NotebookInspection {
-	const imports: Array<NotebookImport> = [];
-	const cells = analysis.cells.map(({ cell, definition, graph }, index) => {
-		const references = definition
-			? cellReferences(
-					options.runtimeProfile === "observable" ? observableTemplateCell(cell) : cell,
-					index,
-					options.origin,
-				)
+export function inspectAnalysis(normalized: NormalizedNotebook, analysis: NotebookAnalysis): NotebookInspection {
+	const { notebook, theme, runtimeProfile, origin, attachments } = normalized;
+	const cells = analysis.cells.map(({ cell, definition, graph }): CellInspection => {
+		const found = definition
+			? cellReferences(runtimeProfile === "observable" ? observableTemplateCell(cell) : cell, origin)
 			: { imports: [], urls: [], files: [] };
-		imports.push(...references.imports);
-		return Object.freeze({
-			...graph,
-			key: options.keys?.[index] ?? graph.key,
-			defines: Object.freeze([...graph.defines]),
-			references: Object.freeze([...graph.references]),
-			outputs: Object.freeze([...graph.outputs]),
-			runtimeOutputs: Object.freeze([...graph.runtimeOutputs]),
+		return {
+			index: graph.index,
+			id: cell.id,
+			key: graph.key,
+			mode: cell.mode,
 			source: cell.value,
 			pinned: cell.pinned,
 			hidden: cell.hidden,
-			files: Object.freeze(references.files),
-			urls: Object.freeze(references.urls),
-			databases: Object.freeze([...(definition?.databases ?? [])]),
-			secrets: Object.freeze([...(definition?.secrets ?? [])]),
-		});
+			output: cell.output ?? null,
+			database: cell.database ?? null,
+			format: cell.format ?? null,
+			since: cell.since?.toJSON() ?? null,
+			defines: graph.defines,
+			references: graph.references,
+			runtimeOutputs: graph.runtimeOutputs,
+			...found,
+			databases: [...(definition?.databases ?? [])],
+			secrets: [...(definition?.secrets ?? [])],
+			error: graph.error ?? null,
+		};
 	});
-	const registered = new Map(
-		Object.entries(options.attachments ?? {}).map(([name, info]) => [attachmentName(name), info]),
+	const imported = cells.flatMap(({ imports }) =>
+		imports.flatMap(({ source }) => (source && moduleName(source)) ?? []),
 	);
-	const fileCells = new Map<string, Array<number>>(Array.from(registered.keys(), (name) => [name, []]));
-	for (const cell of cells) {
-		for (const name of cell.files) {
-			const indexes = fileCells.get(name);
-			if (indexes) {
-				indexes.push(cell.index);
-			} else {
-				fileCells.set(name, [cell.index]);
-			}
-		}
-	}
-	const attachments = Array.from(fileCells, ([name, indexes]) =>
-		Object.freeze({
-			name,
-			url: /^(https?:|data:)/.test(name) ? name : null,
-			...registered.get(name),
-			cells: Object.freeze(indexes),
-		}),
-	);
-	return Object.freeze({
+	const modules = importedModules(imported, attachments);
+	return freeze({
 		title: notebook.title,
-		theme: isObjectValue(options.theme) ? Object.freeze({ ...options.theme }) : options.theme,
-		runtimeProfile: options.runtimeProfile ?? "notebook-kit",
-		cells: Object.freeze(cells),
-		graph: Object.freeze({
-			cells: Object.freeze(
-				cells.map(
-					({
-						source: _source,
-						pinned: _pinned,
-						hidden: _hidden,
-						files: _files,
-						urls: _urls,
-						databases: _databases,
-						secrets: _secrets,
-						...cell
-					}) => Object.freeze(cell),
-				),
-			),
-			edges: Object.freeze(analysis.graph.edges.map((edge) => Object.freeze({ ...edge }))),
-		}),
-		attachments: Object.freeze(attachments),
-		imports: Object.freeze(imports),
+		theme,
+		runtimeProfile,
+		cells,
+		edges: analysis.graph.edges,
+		attachments,
+		modules: [...modules],
+		missing: [...new Set([...cells.flatMap(({ files }) => files), ...modules])].filter(
+			(name) => !Object.hasOwn(attachments, name) && !URL.canParse(name),
+		),
 	});
 }
 
@@ -155,7 +124,7 @@ type ObservableSpecifier = ImportSpecifier & { view?: boolean; mutable?: boolean
 type ParsedReferences = { body: AnyNode | null; files: Array<string> };
 type ObservableImport = ImportDeclaration & { injections?: Array<ObservableSpecifier> };
 
-function cellReferences(cell: Cell, index: number, origin?: NotebookOrigin) {
+function cellReferences(cell: Cell, origin?: NotebookOrigin) {
 	const resolve = (source: string) => {
 		const resolved = resolveImportDefault(source);
 		const reference = notebookReference(resolved);
@@ -179,26 +148,23 @@ function cellReferences(cell: Cell, index: number, origin?: NotebookOrigin) {
 				const resolved = resolve(cell.mode === "ojs" && !/^\w+:/.test(source) ? `observable:${source}` : source);
 				// SAFETY: Observable's import AST extends Acorn with view, mutable, and injection bindings.
 				const observable = node as ObservableImport;
-				imports.push(
-					freezeImport({
-						cell: index,
-						kind: "static",
-						source,
-						resolved,
-						bindings: node.specifiers
-							.filter((specifier) => !("importKind" in specifier) || specifier.importKind !== "type")
-							.map((specifier) => {
-								if (specifier.type === "ImportNamespaceSpecifier") {
-									return { imported: "*", local: specifier.local.name };
-								}
-								if (specifier.type === "ImportDefaultSpecifier") {
-									return { imported: "default", local: specifier.local.name };
-								}
-								return importBinding(specifier);
-							}),
-						injections: observable.injections?.map(importBinding) ?? [],
-					}),
-				);
+				imports.push({
+					kind: "static",
+					source,
+					resolved,
+					bindings: node.specifiers
+						.filter((specifier) => !("importKind" in specifier) || specifier.importKind !== "type")
+						.map((specifier) => {
+							if (specifier.type === "ImportNamespaceSpecifier") {
+								return { imported: "*", local: specifier.local.name };
+							}
+							if (specifier.type === "ImportDefaultSpecifier") {
+								return { imported: "default", local: specifier.local.name };
+							}
+							return importBinding(specifier);
+						}),
+					injections: observable.injections?.map(importBinding) ?? [],
+				});
 			} else if (node.type === "ImportExpression") {
 				const source = constantString(node.source);
 				let resolved = source;
@@ -209,7 +175,7 @@ function cellReferences(cell: Cell, index: number, origin?: NotebookOrigin) {
 						resolved = resolve(`npm:${source}`);
 					}
 				}
-				imports.push(freezeImport({ cell: index, kind: "dynamic", source, resolved, bindings: [], injections: [] }));
+				imports.push({ kind: "dynamic", source, resolved, bindings: [], injections: [] });
 			}
 		});
 	}
@@ -274,14 +240,6 @@ function importBinding(specifier: ObservableSpecifier): ImportBinding {
 	const imported =
 		specifier.imported.type === "Identifier" ? specifier.imported.name : String(specifier.imported.value);
 	return { imported: prefix + imported, local: prefix + specifier.local.name };
-}
-
-function freezeImport(value: NotebookImport): NotebookImport {
-	return Object.freeze({
-		...value,
-		bindings: Object.freeze(value.bindings.map((binding) => Object.freeze(binding))),
-		injections: Object.freeze(value.injections.map((binding) => Object.freeze(binding))),
-	});
 }
 
 /** Visit executable nodes in source order, including parser extensions such as JSX. */

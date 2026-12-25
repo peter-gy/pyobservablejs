@@ -1031,8 +1031,9 @@ def test_cancelling_one_analysis_leaves_other_notebooks_alone() -> None:
             obs.Notebook(obs.js("const b = 2;")) as second,
         ):
             for _ in range(5):
-                first._analysis_cache = second._analysis_cache = None
-                cancelled = asyncio.create_task(first._analyze_async())
+                first._graph = first._model._inspection = None
+                second._graph = second._model._inspection = None
+                cancelled = asyncio.create_task(first.data.aio["a"].to_python())
                 kept = asyncio.create_task(second.data.aio["b"].to_python())
                 await asyncio.sleep(0)
                 cancelled.cancel()

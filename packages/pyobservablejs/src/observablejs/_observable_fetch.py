@@ -43,12 +43,6 @@ def notebook_reference(specifier: str) -> str:
     return value.removeprefix("d/")
 
 
-def observablehq_url(reference: str) -> str:
-    return "https://observablehq.com/" + (
-        reference if reference.startswith("@") else f"d/{reference}"
-    )
-
-
 def fetch_observablehq_document(
     specifier: str, *, timeout: float | None = 30
 ) -> ObservableDocument:

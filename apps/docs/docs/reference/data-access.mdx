@@ -33,7 +33,7 @@ list(notebook.data)  # ["sales", "report"]
 ```
 
 Evaluation runs in the [headless engine](../guide/server.mdx) of the native
-wheels. [Views](#read-from-a-view) and [files](#files) work with every wheel.
+wheels. [Files](#files) and [views](#read-from-a-view) also work without it.
 
 ## Select a value
 
@@ -177,7 +177,7 @@ raw = await view.files["sales.csv"].read_bytes()
 
 Reads cover the displayed cells and the cells that they depend on. They work with
 `capture_state=False` and wait for a displayed view to start. `list(view.data)`
-is empty until then.
+names the variables that the view evaluates.
 
 Await these reads in a later Jupyter cell than the one that displays the view.
 In marimo, run them [as a

@@ -11,7 +11,7 @@ describe("widget themes", () => {
 		const controller = new AbortController();
 		const headStyles = Array.from(document.head.querySelectorAll("style"));
 		const fixtures = [first, second].map((el) => {
-			const fixture = createNotebookFixture({ _spec: { cells: [] } });
+			const fixture = createNotebookFixture({ _source: { cells: [] } });
 			widget.render(renderProps(fixture.view, el, controller.signal, fixture.host));
 			return el;
 		});
@@ -26,7 +26,7 @@ describe("widget themes", () => {
 	});
 
 	test("restyles a live view without evaluating it again", async () => {
-		const { session, view, host } = createNotebookFixture({ _spec: { cells: [] }, theme: null });
+		const { session, view, host } = createNotebookFixture({ _source: { cells: [] }, theme: null });
 		const controller = new AbortController();
 		const el = document.createElement("div");
 

@@ -7,7 +7,7 @@ from collections.abc import Iterator
 import observablejs as obs
 import pytest
 from helpers import Browser
-from test_notebook_access import dataset, inspection, read_result
+from test_notebook_access import dataset, read_result
 
 
 @pytest.fixture
@@ -19,7 +19,7 @@ def widget_only(monkeypatch: pytest.MonkeyPatch) -> Iterator[Browser]:
         files={"numbers.csv": "data:text/csv,amount%0A7%0A"},
     ) as notebook:
         browser = Browser(notebook.view("total", capture_state=False), monkeypatch)
-        browser.ready(value=inspection())
+        browser.ready()
         yield browser
 
 

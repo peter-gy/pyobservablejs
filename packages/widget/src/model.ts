@@ -1,14 +1,12 @@
 import type { WireCell, WireReadback } from "@pyobservablejs/protocol";
 import { isBoolean, isCallable, isObjectValue, isString } from "@pyobservablejs/runtime/values";
 import type { RenderProps } from "@anywidget/types";
-import { NOTEBOOK_THEMES } from "@pyobservablejs/runtime";
 import type {
 	AttachmentInfo,
-	NotebookInspection,
 	Diagnostic,
 	DatasetInfo,
 	MountOptions,
-	NotebookSpec,
+	NotebookInput,
 	Theme,
 	Variables,
 } from "@pyobservablejs/runtime";
@@ -33,15 +31,15 @@ export function variableKey(name: string): `_variable:${string}` {
 
 export type WidgetModel = {
 	_diagnostics?: WireDiagnostics | Record<string, never>;
-	_inspection?: { generation: string; value: NotebookInspection | null } | Record<string, never>;
+	/** Names one evaluation, while the view can answer requests about it. */
+	_generation?: string;
 	_datasets?: { generation: string; values: ReadonlyArray<DatasetInfo> } | Record<string, never>;
 	_model_role?: "session";
 	_session?: string | null;
 	_cell_indexes?: Array<number> | null;
 	_capture_state?: WireValue;
-	_source?: string;
-	_spec?: NotebookSpec;
-	theme?: WireValue;
+	_source?: NotebookInput;
+	theme?: Theme | null;
 	_attachments?: Record<string, AttachmentInfo>;
 	_variable_names?: Array<string>;
 	[variable: `_variable:${string}`]: WireValue | undefined;
@@ -54,21 +52,12 @@ export type WidgetModel = {
 	};
 	_readback?: Omit<WireReadback, "results"> & Published & { results: Record<string, number> };
 	[result: `_result_${string}`]: WireResult | undefined;
-	_options?: {
-		show_source?: boolean;
-	};
-	_cell_keys?: Array<string>;
+	_show_source?: boolean;
 };
 
 export type AnyWidgetModel = RenderProps<WidgetModel>["model"];
 
-export const SESSION_MODEL_CHANGE_EVENTS = [
-	"change:_source",
-	"change:_spec",
-	"change:_attachments",
-	"change:_options",
-	"change:_cell_keys",
-] as const;
+export const SESSION_MODEL_CHANGE_EVENTS = ["change:_source", "change:_attachments", "change:_show_source"] as const;
 
 export const VIEW_MODEL_CHANGE_EVENTS = ["change:_session", "change:_cell_indexes"] as const;
 
@@ -92,35 +81,22 @@ export function readVariables(model: AnyWidgetModel, names: ReadonlyArray<string
 	return Object.fromEntries(names.map((name) => [name, revivePythonValue(model.get(variableKey(name)))]));
 }
 
-export function readNotebookSource(model: AnyWidgetModel): string | NotebookSpec {
-	const source = model.get("_source");
-	return source?.trim() ? source : (model.get("_spec") ?? {});
+export function readNotebookSource(model: AnyWidgetModel): NotebookInput {
+	return model.get("_source") ?? {};
 }
 
 export function readNotebookOptions(model: AnyWidgetModel): MountOptions {
 	return {
 		attachments: model.get("_attachments") ?? {},
 		variables: readVariables(model, model.get("_variable_names") ?? []),
-		showSource: model.get("_options")?.show_source === true,
+		showSource: model.get("_show_source") === true,
 		theme: readNotebookTheme(model),
-		keys: readCellKeys(model),
 	};
-}
-
-function isNotebookTheme<Value>(value: Value): value is Value & (typeof NOTEBOOK_THEMES)[number] {
-	return isString(value) && NOTEBOOK_THEMES.some((theme) => theme === value);
 }
 
 /** The notebook's theme, or null for one that continues the page around it. */
 export function readNotebookTheme(model: AnyWidgetModel): Theme | null {
-	const theme = model.get("theme");
-	if (isNotebookTheme(theme)) {
-		return theme;
-	}
-	if (isRecord(theme) && isNotebookTheme(theme.light) && isNotebookTheme(theme.dark)) {
-		return { light: theme.light, dark: theme.dark };
-	}
-	return null;
+	return model.get("theme") ?? null;
 }
 
 export function readNotebookSessionRef(model: AnyWidgetModel): string {
@@ -153,14 +129,6 @@ export function readSelectedCellIndexes(model: AnyWidgetModel): Set<number> | nu
 		indexes.add(value);
 	}
 	return indexes;
-}
-
-function readCellKeys(model: AnyWidgetModel): Array<string> {
-	const value = model.get("_cell_keys");
-	if (!Array.isArray(value)) {
-		return [];
-	}
-	return value.map((item) => (isString(item) ? item : ""));
 }
 
 export function readWireValues(value: WireValues | WireValue | undefined): WireValues {

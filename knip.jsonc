@@ -23,7 +23,7 @@
 		"packages/engine-ts": {
 			// The V8 bundle resolves Node built-ins to these shims through Vite aliases.
 			"entry": ["src/node/*.ts"],
-			"vite": { "config": ["vite.config.ts", "vite.browser.config.ts"] },
+			"vite": { "config": ["vite.config.ts", "vite.browser.config.ts", "vite.definition.config.ts"] },
 		},
 		"packages/runtime": {
 			// Observable require resolves this test fixture through its CDN loader.

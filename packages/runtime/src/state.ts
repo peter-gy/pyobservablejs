@@ -1,4 +1,4 @@
-import { createNotebookGraphFromAnalysis } from "./graph";
+import { freeze } from "./freeze";
 import type { NotebookAnalysis, NotebookGraph } from "./graph";
 import type { Variables } from "./values";
 import { errorDetails } from "./diagnostics";
@@ -153,39 +153,14 @@ export class EvaluationState {
 		}
 	}
 
-	syncGraph(
-		attempt: EvaluationAttempt,
-		analysis: NotebookAnalysis,
-		includedIndexes: ReadonlySet<number>,
-		keys: ReadonlyArray<string> = [],
-	): void {
+	syncGraph(attempt: EvaluationAttempt, analysis: NotebookAnalysis, includedIndexes: ReadonlySet<number>): void {
 		if (!this.#isCapturing(attempt)) {
 			return;
 		}
-		const fullGraph = createNotebookGraphFromAnalysis(analysis, keys);
-		const cells = fullGraph.cells.filter((cell) => includedIndexes.has(cell.index));
+		const cells = analysis.graph.cells.filter((cell) => includedIndexes.has(cell.index));
 		const cellIds = new Set(cells.map((cell) => cell.id));
-		this.#graph = {
-			cells,
-			edges: fullGraph.edges.filter((edge) => cellIds.has(edge.from) && cellIds.has(edge.to)),
-		};
-		this.#graph =
-			this.#graph === null
-				? null
-				: Object.freeze({
-						cells: Object.freeze(
-							this.#graph.cells.map((cell) =>
-								Object.freeze({
-									...cell,
-									defines: Object.freeze([...cell.defines]),
-									references: Object.freeze([...cell.references]),
-									outputs: Object.freeze([...cell.outputs]),
-									runtimeOutputs: Object.freeze([...cell.runtimeOutputs]),
-								}),
-							),
-						),
-						edges: Object.freeze(this.#graph.edges.map((edge) => Object.freeze({ ...edge }))),
-					});
+		const edges = analysis.graph.edges.filter((edge) => cellIds.has(edge.from) && cellIds.has(edge.to));
+		this.#graph = freeze({ cells, edges });
 	}
 
 	begin(attempt: EvaluationAttempt, selectedIndexes: ReadonlySet<number>): void {

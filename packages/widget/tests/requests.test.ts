@@ -16,24 +16,20 @@ test("publishes metadata after installing the read listener", async () => {
 	const model = createView();
 	const controller = new AbortController();
 	const notebook = fixture();
-	model.on("change:_inspection", () => {
-		if (model.get("_inspection")?.generation) {
+	model.on("change:_generation", () => {
+		if (model.get("_generation")) {
 			request(model, "initial", { selector: "rows" });
 		}
 	});
 	connectRequests(model, notebook, controller.signal);
-	expect(model.get("_inspection")).toMatchObject({
-		generation: generation(model),
-		value: { title: "Data notebook", cells: [], imports: [] },
-	});
 	expect(model.get("_datasets")).toEqual({ generation: generation(model), values: [] });
 	expect((await waitFor(() => findResponse(model, "initial"))).content).toMatchObject({ result: { data: 42 } });
 	controller.abort();
-	expect(model.get("_inspection")).toEqual({});
+	expect(model.get("_generation")).toBe("");
 	expect(model.get("_datasets")).toEqual({});
 });
 
-test("publishes dataset changes without republishing static inspection", () => {
+test("publishes dataset changes under one generation", () => {
 	let datasets: NotebookAccess["datasets"] = [];
 	const notebook = {
 		...fixture(),
@@ -43,8 +39,8 @@ test("publishes dataset changes without republishing static inspection", () => {
 	};
 	const model = createView();
 	const controller = new AbortController();
-	const inspectionChanged = vi.fn();
-	model.on("change:_inspection", inspectionChanged);
+	const generationChanged = vi.fn();
+	model.on("change:_generation", generationChanged);
 	const publish = connectRequests(model, notebook, controller.signal);
 	datasets = [
 		{
@@ -60,7 +56,7 @@ test("publishes dataset changes without republishing static inspection", () => {
 	];
 	publish();
 	expect(model.get("_datasets")?.values).toEqual(datasets);
-	expect(inspectionChanged).toHaveBeenCalledOnce();
+	expect(generationChanged).toHaveBeenCalledOnce();
 	controller.abort();
 	publish();
 	expect(model.get("_datasets")).toEqual({});
@@ -228,15 +224,6 @@ test("rejects malformed options before calling the notebook", async () => {
 
 function fixture(overrides: Partial<NotebookAccess> = {}): NotebookAccess {
 	return {
-		inspection: {
-			title: "Data notebook",
-			theme: "air",
-			runtimeProfile: "notebook-kit",
-			cells: [],
-			graph: { cells: [], edges: [] },
-			attachments: [],
-			imports: [],
-		},
 		datasets: [],
 		diagnostics: [],
 		discover: async () => ({ datasets: [], errors: [], pending: false }),
@@ -257,8 +244,8 @@ function connect(notebook: NotebookAccess) {
 }
 
 function generation(model: TestModel): string {
-	const value = model.get("_inspection")?.generation;
-	if (!isString(value)) {
+	const value = model.get("_generation");
+	if (!isString(value) || !value) {
 		throw new Error("Missing notebook metadata generation");
 	}
 	return value;

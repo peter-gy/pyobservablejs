@@ -1,7 +1,7 @@
 import { isNumber, isObjectValue } from "@pyobservablejs/runtime/values";
 import type { RuntimeValue } from "@pyobservablejs/runtime/values";
 import { mountNotebook } from "@pyobservablejs/runtime";
-import type { NotebookSpec, NotebookState } from "@pyobservablejs/runtime";
+import type { NotebookInput, NotebookState } from "@pyobservablejs/runtime";
 
 const app = document.querySelector<HTMLElement>("#app") ?? document.body;
 
@@ -293,7 +293,7 @@ function lifecycle(): void {
 			},
 		},
 	);
-	const siblingSpec: NotebookSpec = {
+	const siblingSpec: NotebookInput = {
 		cells: [{ id: 1, value: 'display(html`<output aria-label="Sibling value">${value}</output>`);' }],
 	};
 	const sibling = mountNotebook(region("Sibling notebook"), siblingSpec, {

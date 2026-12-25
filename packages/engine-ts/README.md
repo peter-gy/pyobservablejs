@@ -40,6 +40,11 @@ order inside the bundle then fixes the remaining setup:
 | `worker.ts`       | The `Worker` class over the host's worker isolates                             |
 | `worker-scope.ts` | The global scope of a worker, built as the separate `worker.js` entry          |
 
+`definition.ts` answers requests about notebook sources, which need no evaluation. The
+embedded service uses it, and `vite.definition.config.ts` builds it as one script that
+Pyodide runs in its host's JavaScript engine, with [linkedom](https://github.com/WebReflection/linkedom)
+as the DOM.
+
 The page has no layout and draws nothing. Reading a canvas that holds anything but
 rectangles and image data raises an error that names Chromium. `getContext("webgl")`
 returns `null`, as on a device without a GPU. Scripts run in the isolate's global

@@ -9,9 +9,9 @@ test("correlates notebook sources and ignores cancelled replies", async () => {
 	const lifetime = new AbortController();
 	const resolveNotebook = connectNotebookSources(model, lifetime.signal);
 	const first = new AbortController();
-	const cancelled = resolveNotebook("@example/a", { signal: first.signal });
+	const cancelled = resolveNotebook("@example/a", { requested: "@example/a", signal: first.signal });
 	const failed = cancelled.catch((error: unknown) => error);
-	const successful = resolveNotebook("@example/b", { signal: lifetime.signal });
+	const successful = resolveNotebook("@example/b", { requested: "@example/b", signal: lifetime.signal });
 	const messages = model.sentMessages().map((message) => message.content);
 	const one = messages.find((message) => isRecord(message) && message.specifier === "@example/a");
 	const two = messages.find((message) => isRecord(message) && message.specifier === "@example/b");
@@ -35,7 +35,7 @@ test("correlates notebook sources and ignores cancelled replies", async () => {
 		result: { source: "<notebook></notebook>" },
 	});
 	expect(await successful).toEqual({ source: "<notebook></notebook>" });
-	const disposed = resolveNotebook("@example/c", { signal: lifetime.signal });
+	const disposed = resolveNotebook("@example/c", { requested: "@example/c", signal: lifetime.signal });
 	const lastRequest = model.sentMessages().at(-1)?.content;
 	if (!isRecord(lastRequest) || !isString(lastRequest.id)) {
 		throw new Error("Expected the final source request");

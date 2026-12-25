@@ -1,8 +1,7 @@
 import { afterEach, expect, test } from "vite-plus/test";
 import { mountNotebook } from "../src";
-import type { MountOptions } from "../src";
+import type { MountOptions, NotebookInput } from "../src";
 import { evaluateNotebook } from "../src/headless-api";
-import type { NotebookSpec } from "@observablehq/notebook-kit";
 
 const notebooks: Array<{ dispose(): void }> = [];
 afterEach(() => {
@@ -12,26 +11,28 @@ afterEach(() => {
 });
 
 const hosts = {
-	browser: (source: NotebookSpec, options: MountOptions) =>
+	browser: (source: NotebookInput, options?: MountOptions) =>
 		mountNotebook(document.createElement("div"), source, options),
 	headless: evaluateNotebook,
 };
 
 for (const [name, create] of Object.entries(hosts)) {
 	test(`${name} keeps native reads, diagnostics, and ownership coherent across updates`, async () => {
-		const notebook = create(
-			{
-				cells: [
-					{ id: 1, mode: "ojs", value: "x = 1" },
-					{ id: 2, mode: "ojs", value: "rows = [{x}]" },
-					{ id: 3, mode: "ojs", value: 'result = { if (x < 0) throw new Error("negative"); return x * 2; }' },
-					{ id: 4, mode: "ojs", value: "[x]" },
-					{ id: 5, mode: "ojs", value: 'viewof amount = Object.assign(document.createElement("input"), {value: "5"})' },
-					{ id: 6, mode: "ojs", value: "chosen = +amount" },
-				],
-			},
-			{ keys: ["x", "rows", "result", "anonymous", "amount", "chosen"] },
-		);
+		const notebook = create({
+			cells: [
+				{ id: 1, mode: "ojs", value: "x = 1" },
+				{ id: 2, mode: "ojs", value: "rows = [{x}]" },
+				{
+					id: 3,
+					key: "result",
+					mode: "ojs",
+					value: 'result = { if (x < 0) throw new Error("negative"); return x * 2; }',
+				},
+				{ id: 4, key: "anonymous", mode: "ojs", value: "[x]" },
+				{ id: 5, mode: "ojs", value: 'viewof amount = Object.assign(document.createElement("input"), {value: "5"})' },
+				{ id: 6, mode: "ojs", value: "chosen = +amount" },
+			],
+		});
 		notebooks.push(notebook);
 		const ready = () => notebook.ready({ signal: AbortSignal.timeout(2000) });
 		await ready();
@@ -87,18 +88,18 @@ test("headless variable ownership changes close failed replacement attempts", as
 			],
 		},
 		{
-			get attachments() {
+			get resolveNotebook() {
 				if (unavailable) {
-					throw new Error("Attachment registry unavailable");
+					throw new Error("Source loader unavailable");
 				}
-				return {};
+				return undefined;
 			},
 		},
 	);
 	notebooks.push(notebook);
 	await notebook.ready({ signal: AbortSignal.timeout(2000) });
 	unavailable = true;
-	expect(() => notebook.updateVariables({ amount: 9 })).toThrow("Attachment registry unavailable");
+	expect(() => notebook.updateVariables({ amount: 9 })).toThrow("Source loader unavailable");
 	await expect(notebook.ready()).rejects.toThrow("closed");
 	await expect(notebook.read("amount")).rejects.toThrow("closed");
 	expect(notebook.datasets).toEqual([]);

@@ -68,6 +68,15 @@ It finds names written out in the source, such as `FileAttachment("sales.csv")` 
 `import {format} from "./format.js"`. Add names that the source computes at run time
 through `files`.
 
+Cells written in Python import modules the same way. Add the module to `files`:
+
+```python
+notebook = obs.Notebook(
+    obs.js('import {format} from "./format.js"; display(format(1234))'),
+    files={"format.js": "notebooks/format.js"},
+)
+```
+
 If you have the HTML as text, say where its files are:
 
 ```python

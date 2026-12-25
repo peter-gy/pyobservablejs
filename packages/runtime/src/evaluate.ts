@@ -1,11 +1,9 @@
 import { createCellEvaluation } from "./cell-evaluation";
-import type { NotebookSpec } from "@observablehq/notebook-kit";
 import { normalizeNotebook } from "./source";
-import type { NotebookOrigin, ResolveNotebook, RuntimeProfile } from "./source";
+import type { NotebookInput, ResolveNotebook, SourceOptions } from "./source";
 import { analyzeNotebook, notebookDefinedNamesFromAnalysis, notebookDependencyIndexes } from "./graph";
 import { inspectAnalysis } from "./inspection";
 import type { NotebookInspection } from "./inspection";
-import type { AttachmentInfo } from "./attachment-info";
 import { createRuntimeSession } from "./session";
 import type { RuntimeSession } from "./session";
 import { assertNoRuntimeBuiltinCollisions, setRuntimeVariables } from "./environment";
@@ -28,14 +26,10 @@ import type { Diagnostic } from "./diagnostics";
 import { readyState } from "./ready";
 import type { RuntimeValue, Variables } from "./values";
 
-export type EvaluateOptions = {
+export type EvaluateOptions = SourceOptions & {
 	variables?: Variables;
 	selection?: ReadonlyArray<number>;
-	keys?: ReadonlyArray<string>;
-	attachments?: Record<string, AttachmentInfo>;
 	baseUrl?: string;
-	runtimeProfile?: RuntimeProfile;
-	origin?: NotebookOrigin;
 	resolveNotebook?: ResolveNotebook;
 	document?: Document;
 	signal?: AbortSignal;
@@ -57,20 +51,14 @@ export type EvaluatedNotebook = {
 };
 
 /** Evaluate with native Notebook Kit definitions and observers, without mounting a view. */
-export function evaluateNotebook(source: string | NotebookSpec, options: EvaluateOptions = {}): EvaluatedNotebook {
+export function evaluateNotebook(source: NotebookInput, options: EvaluateOptions = {}): EvaluatedNotebook {
 	options.signal?.throwIfAborted();
 	const lifetime = new AbortController();
 	const signal = options.signal ? AbortSignal.any([options.signal, lifetime.signal]) : lifetime.signal;
 	const normalized = normalizeNotebook(source, options);
-	const { notebook, runtimeProfile, origin } = normalized;
-	const keys = options.keys ?? [];
-	const analysis = analyzeNotebook(notebook, keys, normalized);
-	const inspection = inspectAnalysis(notebook, analysis, {
-		...options,
-		theme: normalized.theme,
-		runtimeProfile,
-		origin,
-	});
+	const { notebook, keys, runtimeProfile, origin, attachments } = normalized;
+	const analysis = analyzeNotebook(normalized);
+	const inspection = inspectAnalysis(normalized, analysis);
 	const selected = selectedIndexes(options.selection, notebook.cells.length);
 	const indexes = notebookDependencyIndexes(analysis, selected);
 	const names = notebookDefinedNamesFromAnalysis(analysis);
@@ -106,10 +94,10 @@ export function evaluateNotebook(source: string | NotebookSpec, options: Evaluat
 		root.replaceChildren();
 		diagnostics.clear();
 		attempt = state.start();
-		state.syncGraph(attempt, analysis, indexes, keys);
+		state.syncGraph(attempt, analysis, indexes);
 		session = createRuntimeSession(root, {
 			variables,
-			attachments: options.attachments ?? {},
+			attachments,
 			baseUrl,
 			runtimeProfile,
 			origin,

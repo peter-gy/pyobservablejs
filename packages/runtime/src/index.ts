@@ -10,14 +10,8 @@ export type {
 	ErrorDetail,
 } from "./diagnostics";
 export { inspectNotebook } from "./inspection";
-export type {
-	NotebookInspection,
-	CellInspection,
-	NotebookImport,
-	ImportBinding,
-	AttachmentInspection,
-	InspectOptions,
-} from "./inspection";
+export { notebookHtml } from "./source";
+export type { NotebookInspection, CellInspection, NotebookImport, ImportBinding } from "./inspection";
 export type { DatasetInfo, ValueSelector } from "./notebook-values";
 export type { ReadSelector, ReadOptions, NotebookRead } from "./read";
 export { describeDataset, readDataset } from "./datasets";
@@ -27,8 +21,18 @@ export type { NotebookState, CellResult, CellError, NotebookError, CellStatus, E
 export type { NotebookGraph, CellGraph, GraphEdge } from "./graph";
 export type { AttachmentInfo } from "./attachment-info";
 export type { RuntimeValue, Variables } from "./values";
-export { NOTEBOOK_THEMES } from "./themes";
-export type { Theme } from "./themes";
-export type { NotebookSpec, CellSpec, NotebookTheme } from "@observablehq/notebook-kit";
+export { NOTEBOOK_THEMES } from "./theme";
+export type { Theme } from "./theme";
+export type { NotebookTheme } from "@observablehq/notebook-kit";
 
-export type { NotebookSource, NotebookOrigin, ResolveNotebook, RuntimeProfile } from "./source";
+export type {
+	NotebookCellSpec,
+	NotebookDefinition,
+	NotebookInput,
+	NotebookOrigin,
+	NotebookSource,
+	ResolveNotebook,
+	RuntimeProfile,
+	SourceOptions,
+} from "./source";
+export type { ObservableDocument } from "./observablehq";

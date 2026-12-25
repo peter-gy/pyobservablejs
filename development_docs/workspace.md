@@ -44,7 +44,7 @@ flowchart TB
 | `packages/runtime`        | Source-to-DOM mounting, analysis, execution, native values, input controls, styles, and evaluation state |
 | `packages/widget`         | anywidget model resolution, shared-input transport, and readback publication                             |
 | `packages/protocol`       | Python value codecs, exact read contracts, and Chromium response frames                                  |
-| `packages/engine-ts`      | Headless command service, the embedded V8 bundle, and the Chromium page entry                            |
+| `packages/engine-ts`      | Headless command service, the embedded V8 bundle, the Chromium page, and the definition library          |
 | `anywidget-bundle`        | Vite plugin, manifest, module transport, lifecycle protocol, and Python response runtime                 |
 | `packages/engine-rust`    | Rust `Engine`: V8 isolates, host operations, module loading, network policy, and module cache            |
 | `packages/engine-python`  | PyO3 extension `observablejs._engine` over the engine crate                                              |
@@ -165,8 +165,8 @@ JavaScript workspace.
 `vp pack` writes each TypeScript library to its package-local `dist/` directory.
 The Python workspace package runs `vp build`, writes the deployable widget to
 `packages/pyobservablejs/src/observablejs/static/`, then runs
-`scripts/stage-chromium.mjs`, which copies the Chromium page to
-`static/chromium/`.
+`scripts/stage-assets.mjs`, which copies the Chromium page to `static/chromium/` and
+the library that reads sources in Pyodide to `static/definition.js`.
 
 `wheels.yml` builds native wheels for Linux x86_64 and aarch64 in manylinux 2.28
 containers with the Rust release locked in `pixi.lock`, macOS arm64 and x86_64

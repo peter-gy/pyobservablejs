@@ -24,59 +24,6 @@ def browser(monkeypatch: pytest.MonkeyPatch) -> Iterator[Browser]:
     notebook.close()
 
 
-def graph_cell(index: int, name: str) -> dict[str, Any]:
-    return {
-        "id": index + 1,
-        "index": index,
-        "key": name,
-        "mode": "ojs",
-        "defines": [name],
-        "references": [] if index == 0 else ["rows"],
-        "output": name,
-        "outputs": [],
-        "runtimeOutputs": [name],
-        "autodisplay": True,
-        "autoview": False,
-        "automutable": False,
-    }
-
-
-def inspection() -> dict[str, Any]:
-    cells = [graph_cell(0, "rows"), graph_cell(1, "total")]
-    return {
-        "title": "Research",
-        "theme": {"light": "air", "dark": "near-midnight"},
-        "runtimeProfile": "notebook-kit",
-        "graph": {"cells": cells, "edges": [{"from": 1, "to": 2, "variable": "rows"}]},
-        "cells": [
-            {
-                **cell,
-                "source": "rows = [{amount: 7}]"
-                if index == 0
-                else "total = rows[0].amount",
-                "pinned": False,
-                "hidden": False,
-                "files": ["numbers.csv"] if index == 0 else [],
-                "databases": [],
-                "secrets": [],
-                "urls": [],
-            }
-            for index, cell in enumerate(cells)
-        ],
-        "attachments": [{"name": "numbers.csv", "url": None, "cells": [0]}],
-        "imports": [
-            {
-                "cell": 0,
-                "kind": "dynamic",
-                "source": None,
-                "resolved": None,
-                "bindings": [],
-                "injections": [],
-            }
-        ],
-    }
-
-
 def dataset() -> dict[str, Any]:
     return {
         "cell": 0,
@@ -92,21 +39,6 @@ def dataset() -> dict[str, Any]:
 
 def read_result(data: object, *, format: str = "json") -> dict[str, Any]:
     return {"cell": 0, "name": "rows", "revision": 4, "format": format, "data": data}
-
-
-def test_cell_metadata_describes_prepared_source() -> None:
-    notebook = obs.Notebook.from_html(
-        '<notebook><script id="17" type="application/sql" '
-        'data-pyobservablejs-key="query" database="var:db" output="rows" '
-        "pinned hidden>select 1</script></notebook>"
-    )
-    cell = notebook.cells["query"]
-    assert (cell.id, cell.index, cell.mode, cell.source) == (17, 0, "sql", "select 1")
-    assert cell.pinned and not cell.display
-    assert (cell.output, cell.database) == ("rows", "var:db")
-    with pytest.raises(AttributeError):
-        cell.__setattr__("source", "select 2")
-    notebook.close()
 
 
 def test_source_document_preserves_detached_provenance_and_authored_nodes() -> None:
@@ -176,38 +108,12 @@ def test_source_fetch_retains_the_document_and_fetches_once(
     notebook.close()
 
 
-@pytest.mark.usefixtures("without_engine")
-def test_browser_analysis_fills_cells_and_graph_without_an_engine(
-    browser: Browser,
-) -> None:
-    view, notebook = browser.view, browser.view.notebook
-    assert view.graph is None
-    assert list(view.data) == []
-    with pytest.raises(ImportError, match="native pyobservablejs wheel"):
-        _ = notebook.graph
-
-    raw = inspection()
-    browser.ready(value=raw)
-    raw["cells"][0]["files"].append("later.csv")
-
-    rows, total = notebook.cells
-    assert notebook.graph.cells == (rows, total)
-    assert view.graph == notebook.graph
-    assert notebook.graph.edges == (obs.types.DependencyEdge(rows, total, "rows"),)
-    assert list(view.data) == list(notebook.data) == ["rows", "total"]
-    assert (total.references, total.upstream()) == (("rows",), (rows,))
-    assert (rows.files, rows.error) == (("numbers.csv",), None)
-    assert rows.imports == (obs.types.ImportInfo("dynamic", None, None, (), ()),)
-    with pytest.raises(dataclasses.FrozenInstanceError):
-        notebook.graph.__setattr__("cells", ())
-
-
 def test_datasets_trait_publishes_independently_of_state_capture(
     browser: Browser,
 ) -> None:
     events = []
     browser.view.observe(events.append, names=["datasets"])
-    browser.ready(value=inspection())
+    browser.ready()
     browser.catalog([dataset()])
     assert [event["name"] for event in events] == ["datasets"]
     assert browser.view.state.input_revision is None
@@ -221,22 +127,22 @@ def test_metadata_catalogs_require_the_matching_runtime_generation(
 ) -> None:
     browser.catalog([dataset()], generation="next")
     assert browser.view.datasets == ()
-    browser.ready("next", value=inspection())
+    browser.ready("next")
     assert len(browser.view.datasets) == 1
-    browser.ready("third", value=inspection())
+    browser.ready("third")
     assert browser.view.datasets == ()
     browser.catalog([dataset()], generation="next")
     assert browser.view.datasets == ()
     browser.catalog([dataset()], generation="third")
     assert browser.view.datasets[0].generation == "third"
-    browser.view.set_trait("_inspection", {})
+    browser.view.set_trait("_generation", "")
     assert browser.view.datasets == ()
 
 
 def test_dataset_replacements_are_decoded_from_reused_input_mappings(
     browser: Browser,
 ) -> None:
-    browser.ready(value=inspection())
+    browser.ready()
     catalog_payload = {"generation": "first", "values": [dataset()]}
     browser.view.set_state({"_datasets": catalog_payload})
     original_datasets = browser.view.datasets
@@ -492,11 +398,11 @@ def test_unmounted_view_requires_a_new_metadata_generation(browser: Browser) -> 
         browser.ready()
         pending = asyncio.create_task(browser.view.data["rows"].to_python())
         await browser.message()
-        browser.view.set_trait("_inspection", {})
+        browser.view.set_trait("_generation", "")
         with pytest.raises(obs.errors.ViewClosedError):
             await pending
         fresh = asyncio.create_task(browser.view.data["rows"].to_python())
-        asyncio.get_running_loop().call_soon(browser.ready, "second", None)
+        asyncio.get_running_loop().call_soon(browser.ready, "second")
         request = await browser.message()
         browser.reply(request, read_result(7))
         assert await fresh == 7
@@ -545,3 +451,31 @@ def test_read_selectors_reject_foreign_cells_and_descriptors(
             other_notebook.close()
 
     asyncio.run(run())
+
+
+def test_analysis_describes_cells_and_their_dependencies() -> None:
+    with obs.Notebook(
+        obs.js('const rows = FileAttachment("n.csv"); import(path);', key="rows"),
+        obs.js("const total = rows.size;", key="total"),
+        obs.js("const", key="broken"),
+    ) as notebook:
+        rows, total, broken = notebook.cells
+        assert notebook.graph.cells == (rows, total, broken)
+        assert notebook.graph.edges == (obs.types.DependencyEdge(rows, total, "rows"),)
+        assert list(notebook.data) == ["rows", "total"]
+        assert (total.references, total.upstream()) == (("rows",), (rows,))
+        assert (rows.files, rows.error) == (("n.csv",), None)
+        assert rows.imports == (obs.types.ImportInfo("dynamic", None, None, (), ()),)
+        assert broken.error is not None and "SyntaxError" in broken.error
+        with pytest.raises(dataclasses.FrozenInstanceError):
+            notebook.graph.__setattr__("cells", ())
+
+
+@pytest.mark.usefixtures("without_engine")
+def test_authored_views_need_no_engine() -> None:
+    with obs.Notebook(obs.js("const a = 1;", key="a")) as notebook:
+        assert list(notebook.view("a").cells) == list(notebook.view().cells)
+        with pytest.raises(ImportError, match="native pyobservablejs wheel"):
+            _ = notebook.graph
+    with pytest.raises(ImportError, match="native pyobservablejs wheel"):
+        obs.Notebook.from_html("<notebook></notebook>")

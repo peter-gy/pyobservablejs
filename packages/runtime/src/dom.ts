@@ -1,7 +1,7 @@
 import type { Cell } from "@observablehq/notebook-kit";
 import { errorDetails } from "./diagnostics";
 import { styleNotebook } from "./themes";
-import type { Theme } from "./themes";
+import type { Theme } from "./theme";
 
 export const CLASS_NAMES = {
 	host: "pyobservablejs",

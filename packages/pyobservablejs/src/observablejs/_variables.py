@@ -17,7 +17,6 @@ import types
 from collections.abc import Collection, Iterable, Iterator, Mapping
 from typing import Any
 
-from ._identifiers import is_js_identifier
 from .types import BrowserErrorValue
 
 
@@ -198,13 +197,19 @@ def validate_variable_name(
     *,
     reserved_names: Collection[str] = (),
 ) -> str:
-    if not isinstance(name, str) or not is_js_identifier(name):
+    if not isinstance(name, str) or not _is_identifier(name):
         raise ValueError(f"Invalid Observable variable name: {name!r}")
     if name in RESERVED_VARIABLE_NAMES or name in reserved_names:
         raise ValueError(
             f"Reserved Observable runtime name: {name!r}. Choose another name"
         )
     return name
+
+
+def _is_identifier(name: str) -> bool:
+    # Python and JavaScript build names from the same Unicode classes. Only
+    # JavaScript also accepts a dollar sign.
+    return name.replace("$", "_").isidentifier()
 
 
 def serialize_value(value: Any) -> Any:

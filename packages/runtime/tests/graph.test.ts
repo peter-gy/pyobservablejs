@@ -1,18 +1,16 @@
-import { toNotebook } from "@observablehq/notebook-kit";
 import { describe, expect, test } from "vite-plus/test";
 import {
 	analyzeNotebook,
-	createNotebookGraph,
-	createNotebookGraphFromAnalysis,
 	notebookViewNamesFromAnalysis,
 	notebookAffectedIndexes,
 	notebookDependencyIndexes,
 } from "../src/graph";
+import { normalizeNotebook } from "../src/source";
 
 describe("notebook graph metadata", () => {
 	test("follows upstream and downstream dependencies across branches and cycles", () => {
 		const analysis = analyzeNotebook(
-			toNotebook({
+			normalizeNotebook({
 				cells: ["a = seed", "b = a * 2", "c = a + 1", "d = b + c", "island = other", "x = y", "y = x + seed"].map(
 					(value, index) => ({ id: index + 1, mode: "ojs", value }),
 				),
@@ -26,7 +24,7 @@ describe("notebook graph metadata", () => {
 	});
 
 	test("uses Notebook Kit transpile metadata for references, outputs, and edges", () => {
-		const notebook = toNotebook({
+		const notebook = normalizeNotebook({
 			cells: [
 				{ id: 1, mode: "ojs", value: "a = 1" },
 				{ id: 2, mode: "ojs", value: "b = a + rows.length" },
@@ -35,7 +33,7 @@ describe("notebook graph metadata", () => {
 			],
 		});
 
-		const graph = createNotebookGraph(notebook, ["a", "b", "gain", "readout"]);
+		const { graph } = analyzeNotebook(notebook);
 
 		expect(graph.cells.map((cell) => cell.defines)).toEqual([["a"], ["b"], ["gain"], []]);
 		expectMembers(graph.cells[1]?.references, ["a", "rows"]);
@@ -49,15 +47,15 @@ describe("notebook graph metadata", () => {
 	});
 
 	test("reuses analyzed Notebook Kit definitions for graph keys and view names", () => {
-		const notebook = toNotebook({
+		const notebook = normalizeNotebook({
 			cells: [
-				{ id: 1, mode: "ojs", value: "viewof gain = Inputs.range([0, 10])" },
-				{ id: 2, mode: "ojs", value: "gain * 2" },
+				{ id: 1, key: "gain", mode: "ojs", value: "viewof gain = Inputs.range([0, 10])" },
+				{ id: 2, key: "readout", mode: "ojs", value: "gain * 2" },
 			],
 		});
 
 		const analysis = analyzeNotebook(notebook);
-		const graph = createNotebookGraphFromAnalysis(analysis, ["gain", "readout"]);
+		const { graph } = analysis;
 
 		expect(Array.from(notebookViewNamesFromAnalysis(analysis))).toEqual(["gain"]);
 		expect(graph.cells.map((cell) => cell.key)).toEqual(["gain", "readout"]);
@@ -66,11 +64,11 @@ describe("notebook graph metadata", () => {
 	});
 
 	test("preserves raw JS declarations separately from visible variables", () => {
-		const notebook = toNotebook({
+		const notebook = normalizeNotebook({
 			cells: [{ id: 1, mode: "js", value: "const x = 1;\nconst y = 2;" }],
 		});
 
-		const graph = createNotebookGraph(notebook);
+		const { graph } = analyzeNotebook(notebook);
 
 		expectMembers(graph.cells[0]?.defines, ["x", "y"]);
 		expectMembers(graph.cells[0]?.outputs, ["x", "y"]);
@@ -79,7 +77,7 @@ describe("notebook graph metadata", () => {
 	});
 
 	test("records mutable aliases used by Notebook Kit references", () => {
-		const notebook = toNotebook({
+		const notebook = normalizeNotebook({
 			cells: [
 				{ id: 1, mode: "ojs", value: "mutable count = 0" },
 				{ id: 2, mode: "ojs", value: "count + 1" },
@@ -87,7 +85,7 @@ describe("notebook graph metadata", () => {
 			],
 		});
 
-		const graph = createNotebookGraph(notebook);
+		const { graph } = analyzeNotebook(notebook);
 
 		expect(graph.cells[0]?.defines).toEqual(["count"]);
 		expect(graph.cells[0]?.output).toBe("initial count");
@@ -99,7 +97,7 @@ describe("notebook graph metadata", () => {
 	});
 
 	test("uses Notebook Kit output metadata for module, template, SQL, and hidden cells", () => {
-		const notebook = toNotebook({
+		const notebook = normalizeNotebook({
 			cells: [
 				{ id: 1, mode: "js", value: "const answer = 42;", output: "answer" },
 				{ id: 2, mode: "md", value: "# Title", output: "title" },
@@ -109,7 +107,7 @@ describe("notebook graph metadata", () => {
 			],
 		});
 
-		const graph = createNotebookGraph(notebook);
+		const { graph } = analyzeNotebook(notebook);
 
 		expect(graph.cells[0]?.defines).toEqual(["answer"]);
 		expect(graph.cells[0]?.outputs).toEqual(["answer"]);
@@ -129,18 +127,18 @@ describe("notebook graph metadata", () => {
 	});
 
 	test("keeps imported Observable variables as plural outputs", () => {
-		const notebook = toNotebook({
+		const notebook = normalizeNotebook({
 			cells: [{ id: 1, mode: "ojs", value: 'import {foo} from "./foo.js"' }],
 		});
 
-		const graph = createNotebookGraph(notebook);
+		const { graph } = analyzeNotebook(notebook);
 
 		expect(graph.cells[0]?.defines).toEqual(["foo"]);
 		expect(graph.cells[0]?.outputs).toEqual(["foo"]);
 	});
 
 	test("tracks aliased import-with bindings and their injection dependencies", () => {
-		const notebook = toNotebook({
+		const notebook = normalizeNotebook({
 			cells: [
 				{ id: 1, mode: "ojs", value: 'renderSnippetOverride = "override"' },
 				{
@@ -151,7 +149,7 @@ describe("notebook graph metadata", () => {
 			],
 		});
 
-		const graph = createNotebookGraph(notebook);
+		const { graph } = analyzeNotebook(notebook);
 
 		expect(graph.cells[1]?.defines).toEqual(["Q", "showAll", "viewof$showAll", "themeStyles"]);
 		expectMembers(graph.cells[1]?.references, ["renderSnippetOverride"]);
@@ -163,8 +161,8 @@ describe("notebook graph metadata", () => {
 			["filter = true", "filter", "viewof$filter", 'import {Q} with {viewof filter} from "./module.js"'],
 			["mutable count = 1", "count", "mutable$count", 'import {Q} with {mutable count as current} from "./module.js"'],
 		]) {
-			const graph = createNotebookGraph(
-				toNotebook({
+			const { graph } = analyzeNotebook(
+				normalizeNotebook({
 					cells: [
 						{ id: 1, mode: "ojs", value: source },
 						{ id: 2, mode: "ojs", value },
@@ -178,7 +176,7 @@ describe("notebook graph metadata", () => {
 	});
 
 	test("tracks formatted import-with injection dependencies", () => {
-		const notebook = toNotebook({
+		const notebook = normalizeNotebook({
 			cells: [
 				{ id: 1, mode: "ojs", value: 'injected = "override"' },
 				{
@@ -193,18 +191,18 @@ from "./module.js"`,
 			],
 		});
 
-		const graph = createNotebookGraph(notebook);
+		const { graph } = analyzeNotebook(notebook);
 
 		expectMembers(graph.cells[1]?.references, ["injected"]);
 		expect(graph.edges).toContainEqual({ from: 1, to: 2, variable: "injected" });
 	});
 
 	test("keeps graph entries for cells with transpile errors", () => {
-		const notebook = toNotebook({
+		const notebook = normalizeNotebook({
 			cells: [{ id: 1, mode: "ojs", value: "answer =" }],
 		});
 
-		const graph = createNotebookGraph(notebook);
+		const { graph } = analyzeNotebook(notebook);
 
 		expect(graph.cells[0]?.id).toBe(1);
 		expect(graph.cells[0]?.defines).toEqual([]);

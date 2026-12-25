@@ -24,19 +24,13 @@ document: obs.types.ObservableDocument = {
 
 ## Input contracts
 
-| Type                                                                                  | Description                                                    |
-| ------------------------------------------------------------------------------------- | -------------------------------------------------------------- |
-| `CellMode`, `CellFormat`                                                              | Supported Notebook Kit cell modes and file formats.            |
-| `CellSelector`                                                                        | String key, authored `Cell`, or notebook-owned `NotebookCell`. |
-| `NotebookTheme`, `ThemePair`, `Theme`                                                 | Theme names and light or dark pairs.                           |
-| `FileSpec`, `FileInput`                                                               | File input record, URL, or filesystem path.                    |
-| `ObservableClassicDocument`, `ObservableNode`, `ObservableFile`                       | Classic Observable document records.                           |
-| `ObservableNotebookModel`, `ObservableBody`, `ObservableCell`, `ObservableAttachment` | Native Notebook Kit source.                                    |
-| `ObservablePageDocument`, `ObservableDocument`                                        | Public-page source and the accepted source union.              |
-| `ObservableResolution`                                                                | Classic dependency and standard-library resolution.            |
-| `ObservableSource`, `ObservableData`, `ObservableDisplay`                             | Nested ObservableHQ source and display records.                |
-
-Runtime parsing remains defensive when JSON data does not match an annotation.
+| Type                                  | Description                                                    |
+| ------------------------------------- | -------------------------------------------------------------- |
+| `CellMode`, `CellFormat`              | Supported Notebook Kit cell modes and file formats.            |
+| `CellSelector`                        | String key, authored `Cell`, or notebook-owned `NotebookCell`. |
+| `NotebookTheme`, `ThemePair`, `Theme` | Theme names and light or dark pairs.                           |
+| `FileSpec`, `FileInput`               | File input record, URL, or filesystem path.                    |
+| `ObservableDocument`                  | Record of the ObservableHQ document API, as a mapping.         |
 
 ## State contracts
 
@@ -70,7 +64,8 @@ See [Notebook](notebook.mdx#notebookstate) for controller snapshots and
 | `DataCatalog`, `DataSource`                    | Result of `discover()` and entries of `reference.sources`                         |
 
 `ImportInfo` has `kind`, `source`, `resolved`, `bindings`, and `injections`.
-`source` is the specifier in the cell and `resolved` the URL that loads. Both are
+`source` is the specifier in the cell and `resolved` the URL that loads. A relative
+import keeps its path, which names an attachment. Both are
 `None` for a dynamic import with a computed specifier. `injections` are the
 bindings of an Observable `import ... with` clause.
 

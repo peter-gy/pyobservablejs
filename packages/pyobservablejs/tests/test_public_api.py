@@ -182,19 +182,7 @@ def test_advanced_types_are_namespaced_and_complete() -> None:
         "NotebookGraph",
         "NotebookState",
         "NotebookTheme",
-        "ObservableAttachment",
-        "ObservableBody",
-        "ObservableCell",
-        "ObservableClassicDocument",
-        "ObservableData",
-        "ObservableDisplay",
         "ObservableDocument",
-        "ObservableFile",
-        "ObservableNode",
-        "ObservableNotebookModel",
-        "ObservablePageDocument",
-        "ObservableResolution",
-        "ObservableSource",
         "Theme",
         "ThemePair",
         "ThemeSnapshot",
@@ -213,7 +201,7 @@ def test_state_traits_have_public_static_types() -> None:
 
     assert_type(notebook.state, obs.types.NotebookState)
     assert_type(view.state, obs.types.ViewState)
-    assert_type(view.graph, obs.types.NotebookGraph | None)
+    assert_type(view.graph, obs.types.NotebookGraph)
     assert_type(notebook.graph, obs.types.NotebookGraph)
     assert_type(notebook.data["answer"], obs.types.DataReference)
     assert_type(view.data["answer"][0], obs.types.AsyncDataReference)
@@ -234,19 +222,9 @@ def test_file_spec_matches_browser_attachment_fields() -> None:
 
 
 def test_file_mapping_requires_a_url() -> None:
-    with pytest.raises(
-        ValueError,
-        match=r"file mapping for 'rows\.csv' must contain a string 'url'",
-    ):
-        obs.Notebook(files={"rows.csv": cast(Any, {"path": "rows.csv"})})
-
-
-def test_file_mapping_requires_a_string_url() -> None:
-    with pytest.raises(
-        TypeError,
-        match=r"file mapping for 'rows\.csv' 'url' must be a string",
-    ):
-        obs.Notebook(files={"rows.csv": cast(Any, {"url": 42})})
+    for record in ({"path": "rows.csv"}, {"url": 42}):
+        with pytest.raises(TypeError, match=r"'rows\.csv' must contain a string 'url'"):
+            obs.Notebook(files={"rows.csv": cast(Any, record)})
 
 
 def test_file_mapping_keeps_browser_attachment_fields() -> None:
@@ -368,7 +346,6 @@ def test_notebook_themes_match_notebook_kit_theme_names() -> None:
             (obs.Notebook.from_observablehq_document,),
             (
                 "document",
-                "title",
                 "variables",
                 "files",
                 "imports",
@@ -443,7 +420,7 @@ def test_cell_options_serialize_to_notebook_html(
         "hidden": "",
         "database": "file:chinook.db",
         "output": "tracks",
-        "since": "2026-01-02",
+        "since": "2026-01-02T00:00:00.000Z",
     }
     assert loader["attrs"]["format"] == "json"
 
@@ -458,31 +435,13 @@ def test_implicit_cell_ids_skip_explicit_ids(script_tags: ScriptTags) -> None:
 
     scripts = script_tags(notebook.to_html())
 
-    assert [script["attrs"].get("id") for script in scripts] == ["2", "3", "5", "6"]
+    assert [script["attrs"].get("id") for script in scripts] == ["2", "1", "5", "3"]
 
 
 @pytest.mark.parametrize("cell_id", [0, -1, 9007199254740992])
 def test_cell_rejects_ids_outside_the_javascript_safe_range(cell_id: int) -> None:
     with pytest.raises(ValueError, match="between 1 and 9007199254740991"):
         obs.ojs("answer = 42", id=cell_id)
-
-
-def test_implicit_cell_ids_wrap_after_the_largest_safe_id(
-    script_tags: ScriptTags,
-) -> None:
-    notebook = obs.Notebook(
-        obs.ojs("maximum = 1", id=9007199254740991),
-        obs.ojs("first = 2"),
-        obs.ojs("second = 3"),
-    )
-
-    scripts = script_tags(notebook.to_html())
-
-    assert [script["attrs"].get("id") for script in scripts] == [
-        "9007199254740991",
-        "1",
-        "2",
-    ]
 
 
 def test_notebook_rejects_duplicate_explicit_cell_ids() -> None:
@@ -500,9 +459,9 @@ def test_show_pinned_source_sets_renderer_option() -> None:
         show_pinned_source=True,
     )
 
-    state = notebook_session(notebook).get_state(["_options", "_spec"])
-    assert state["_options"] == {"show_source": True}
-    assert [cell["pinned"] for cell in state["_spec"]["cells"]] == [False, True]
+    state = notebook_session(notebook).get_state(["_show_source", "_source"])
+    assert state["_show_source"] is True
+    assert [cell["pinned"] for cell in state["_source"]["cells"]] == [False, True]
 
 
 def test_notebook_sources_expose_their_runtime_profile() -> None:
@@ -607,16 +566,11 @@ def test_source_backed_notebook_theme_trait_is_source_owned() -> None:
 """
     notebook = obs.Notebook.from_html(source)
 
-    with pytest.raises(Exception, match="source HTML"):
+    with pytest.raises(Exception, match="source of the notebook"):
         cast(Any, notebook).theme = {"light": "cotton", "dark": "slate"}
 
     assert notebook.theme == "coffee"
     assert notebook.to_html() == source
-
-
-def test_notebook_from_html_rejects_unsupported_theme() -> None:
-    with pytest.raises(ValueError, match="Unsupported Notebook Kit theme"):
-        obs.Notebook.from_html("<notebook theme='unknown'></notebook>")
 
 
 def test_cell_raw_controls_serialized_source_dedenting(

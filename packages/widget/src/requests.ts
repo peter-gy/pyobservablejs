@@ -1,21 +1,19 @@
 import { createDiagnostic } from "@pyobservablejs/runtime";
 import type { Diagnostic, MountedNotebook } from "@pyobservablejs/runtime";
 import { isNumber, isString } from "@pyobservablejs/runtime/values";
-import { isRecord, readSelector, readOptions, executeRead, describeResponse } from "@pyobservablejs/protocol";
-import type { WireValue, WireRead } from "@pyobservablejs/protocol";
+import { answerRead, discoverBefore, isRecord } from "@pyobservablejs/protocol";
+import type { WireValue } from "@pyobservablejs/protocol";
 import type { AnyWidgetModel, WireDiagnostics } from "./model";
 import type { ReadbackFields } from "./readback";
 
-type NotebookAccess = Pick<MountedNotebook, "inspection" | "datasets" | "read" | "discover" | "diagnostics">;
+type NotebookAccess = Pick<MountedNotebook, "datasets" | "read" | "discover" | "diagnostics">;
 export type ReadySnapshot = { readback: ReadbackFields; diagnostics: WireDiagnostics };
 type ResponseBody =
 	| {
 			result:
-				| WireRead
 				| (ReadySnapshot & { ready: true })
-				| NotebookAccess["inspection"]
 				| Awaited<ReturnType<NotebookAccess["discover"]>>
-				| ReturnType<typeof describeResponse>;
+				| Awaited<ReturnType<typeof answerRead>>["result"];
 	  }
 	| { error: Diagnostic; diagnostics?: WireDiagnostics };
 type Request = {
@@ -46,7 +44,7 @@ export function connectRequests(
 			return;
 		}
 		try {
-			if (model.get("_inspection")?.generation !== generation) {
+			if (model.get("_generation") !== generation) {
 				return;
 			}
 			model.set("_datasets", { generation, values: notebook.datasets });
@@ -86,44 +84,15 @@ export function connectRequests(
 				return;
 			}
 
+			const reading = AbortSignal.any([signal, controller.signal]);
 			if (request.params.operation === "discover") {
-				const deadline = request.params.deadline;
-				const active = AbortSignal.any([signal, controller.signal]);
-				const bounded = isNumber(deadline)
-					? AbortSignal.any([active, AbortSignal.timeout(Math.max(1, Math.floor(deadline)))])
-					: active;
-				let catalog;
-				try {
-					catalog = await notebook.discover({ signal: bounded });
-				} catch (error) {
-					if (!bounded.aborted || active.aborted) {
-						throw error;
-					}
-					catalog = { datasets: notebook.datasets, errors: notebook.diagnostics, pending: true };
-				}
-				if (!active.aborted) {
+				const catalog = await discoverBefore(notebook, request.params.deadline, reading);
+				if (active()) {
 					respond(request, { result: catalog });
 				}
 				return;
 			}
-			const selector = readSelector(request.params.selector);
-			if (request.params.operation === "describe") {
-				const value = await notebook.read(selector, {
-					...readOptions(request.params.options),
-					format: "native",
-					signal: AbortSignal.any([signal, controller.signal]),
-				});
-				respond(request, { result: describeResponse(value) });
-				return;
-			}
-
-			const { result, buffers } = await executeRead(
-				notebook,
-				selector,
-				readOptions(request.params.options),
-				AbortSignal.any([signal, controller.signal]),
-				"widget",
-			);
+			const { result, buffers } = await answerRead(notebook, request.params, reading, "widget");
 			if (!active()) {
 				return;
 			}
@@ -195,8 +164,8 @@ export function connectRequests(
 				}
 				pending.clear();
 				let changed = false;
-				if (model.get("_inspection")?.generation === generation) {
-					model.set("_inspection", {});
+				if (model.get("_generation") === generation) {
+					model.set("_generation", "");
 					changed = true;
 				}
 				if (model.get("_datasets")?.generation === generation) {
@@ -213,7 +182,7 @@ export function connectRequests(
 		{ once: true },
 	);
 	try {
-		model.set("_inspection", { generation, value: notebook.inspection });
+		model.set("_generation", generation);
 		model.set("_datasets", { generation, values: notebook.datasets });
 		model.save_changes();
 	} catch (error) {

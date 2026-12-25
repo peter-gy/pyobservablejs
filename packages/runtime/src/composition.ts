@@ -1,5 +1,5 @@
 import type { Notebook } from "@observablehq/notebook-kit";
-import { notebookDefinedNamesFromAnalysis, notebookDependencyIndexes } from "./graph";
+import { notebookDefinedNamesFromAnalysis } from "./graph";
 import type { NotebookAnalysis } from "./graph";
 import { renderCellTarget } from "./cell-renderer";
 import type { CellRenderContext, CellRenderTarget } from "./cell-renderer";
@@ -36,7 +36,6 @@ type RenderNotebookViewOptions = {
 	session: RenderSession;
 	readback: EvaluationState;
 	attempt: EvaluationAttempt;
-	cellKeys: ReadonlyArray<string>;
 };
 
 /** Render selected cells and their hidden dependency closure in one view runtime. */
@@ -48,14 +47,12 @@ export function renderNotebookView({
 	session,
 	readback,
 	attempt,
-	cellKeys,
 }: RenderNotebookViewOptions): void {
 	readback.begin(attempt, selectedIndexes);
 	if (session.signal.aborted) {
 		return;
 	}
 	const { options, root } = session;
-	const cells = notebook.cells;
 	const context: CellRenderContext = {
 		runtime: session.runtime,
 		signal: session.signal,
@@ -69,21 +66,13 @@ export function renderNotebookView({
 		displays: session.displays,
 	};
 	const targets: Array<CellRenderTarget> = [];
-	for (let index = 0; index < cells.length; index += 1) {
+	for (const [index, cell] of notebook.cells.entries()) {
 		if (!renderIndexes.has(index)) {
-			continue;
-		}
-		const cell = cells[index];
-		if (!cell) {
 			continue;
 		}
 		const selected = selectedIndexes.has(index);
 		const metadata = analysis.graph.cells[index];
-		session.values.register(
-			index,
-			[...new Set([...(metadata?.defines ?? []), ...(metadata?.runtimeOutputs ?? [])])],
-			metadata?.defines ?? [],
-		);
+		session.values.register(index, [...new Set([...metadata.defines, ...metadata.runtimeOutputs])], metadata.defines);
 		const wrapper = appendCellWrapper(root);
 		if (!selected) {
 			wrapper.hidden = true;
@@ -91,23 +80,19 @@ export function renderNotebookView({
 		}
 		targets.push({
 			index,
-			key: cellKeys[index] ?? "",
+			key: metadata.key,
 			wrapper,
 			cell,
 			showSource: selected && options.showSource,
 			visible: selected,
 			sync: selected && readback.captureState ? cellSync(index, readback, attempt) : undefined,
-			cellName: selected ? cellKeys[index] || undefined : undefined,
+			cellName: selected ? metadata.key || undefined : undefined,
 		});
 	}
 	for (const target of targets) {
 		renderCellTarget(target, context);
 	}
 	session.variablesSync.applyInitialViews();
-}
-
-export function notebookViewIndexes(analysis: NotebookAnalysis, selectedIndexes: ReadonlySet<number>): Set<number> {
-	return notebookDependencyIndexes(analysis, selectedIndexes);
 }
 
 function cellSync(index: number, readback: EvaluationState, attempt: EvaluationAttempt) {

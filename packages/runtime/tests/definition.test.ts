@@ -11,7 +11,11 @@ afterEach(() => {
 
 function mount(sources: Array<string>, options: MountOptions = { runtimeProfile: "observable" }) {
 	const root = document.createElement("div");
-	const notebook = mountNotebook(root, { cells: sources.map((value, id) => ({ id, mode: "ojs", value })) }, options);
+	const notebook = mountNotebook(
+		root,
+		{ cells: sources.map((value, index) => ({ id: index + 1, mode: "ojs", value })) },
+		options,
+	);
 	mounts.push(notebook);
 	return { notebook, root };
 }

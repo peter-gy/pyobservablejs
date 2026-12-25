@@ -3,7 +3,7 @@
 	"private": true,
 	"type": "module",
 	"scripts": {
-		"build": "vp build && node scripts/stage-chromium.mjs",
+		"build": "vp build && node scripts/stage-assets.mjs",
 		"dev": "vp dev"
 	},
 	"dependencies": {

@@ -4,7 +4,7 @@ import { alertText, composedText, createNotebookFixture, renderProps, waitFor, w
 describe("widget markdown rendering", () => {
 	test("renders Python-authored Notebook Kit markdown cells", async () => {
 		const { view, host } = createNotebookFixture({
-			_spec: {
+			_source: {
 				cells: [{ id: 1, mode: "md", value: "# Python rows drive an Observable Plot bar chart" }],
 			},
 		});

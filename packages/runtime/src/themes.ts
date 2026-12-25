@@ -17,31 +17,12 @@ import themeSlateCss from "@observablehq/notebook-kit/theme-slate.css?inline";
 import themeStarkCss from "@observablehq/notebook-kit/theme-stark.css?inline";
 import themeSunFadedCss from "@observablehq/notebook-kit/theme-sun-faded.css?inline";
 import inputsCss from "@observablehq/inputs/dist/index.css?inline";
+import type { Theme, ThemePair } from "./theme";
 import { isString } from "./value-kind";
 import baseCss from "./styles/base.css?inline";
 import hostCss from "./styles/host.css?inline";
 import inputsThemeCss from "./styles/inputs.css?inline";
 import notebookCss from "./styles/notebook.css?inline";
-
-/** One theme, or a pair that the color scheme around the notebook selects from. */
-export type Theme = NotebookTheme | ThemePair;
-type ThemePair = Readonly<{ light: NotebookTheme; dark: NotebookTheme }>;
-
-export const NOTEBOOK_THEMES = [
-	"air",
-	"coffee",
-	"cotton",
-	"deep-space",
-	"glacier",
-	"ink",
-	"midnight",
-	"near-midnight",
-	"ocean-floor",
-	"parchment",
-	"slate",
-	"stark",
-	"sun-faded",
-] as const satisfies ReadonlyArray<NotebookTheme>;
 
 const THEME_CSS = {
 	air: themeAirCss,

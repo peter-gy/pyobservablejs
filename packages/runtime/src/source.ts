@@ -1,121 +1,113 @@
-import { deserialize, toNotebook } from "@observablehq/notebook-kit";
-import type { Notebook, NotebookSpec } from "@observablehq/notebook-kit";
+import { toNotebook } from "@observablehq/notebook-kit";
+import type { CellSpec, Notebook, NotebookSpec } from "@observablehq/notebook-kit";
+import { attachmentName } from "./attachment-info";
 import type { AttachmentInfo } from "./attachment-info";
-import { restoreLanguages } from "./languages";
-import type { Theme } from "./themes";
-import { isArray, isNumber, isObjectValue, isString } from "./value-kind";
+import { readNotebookHtml, writeNotebookHtml } from "./html";
+import { readObservableDocument } from "./observablehq";
+import type { ObservableDocument } from "./observablehq";
+import type { Theme } from "./theme";
+import { isObjectValue, isString } from "./value-kind";
 
 export type RuntimeProfile = "notebook-kit" | "observable";
 
+/** The ObservableHQ document behind a notebook. */
 export type NotebookOrigin = {
 	id?: string | null;
 	version?: number | null;
 	format?: "classic" | "notebook-kit";
+	/** Pinned notebook references by the reference that a cell imports. */
 	resolutions?: Readonly<Record<string, string>>;
-	/** Cell languages that the document lost, by ObservableHQ's names. */
-	modes?: ReadonlyArray<string>;
 };
 
+/** A Notebook Kit cell with the key that identifies it to readers of the notebook. */
+export type NotebookCellSpec = CellSpec & { key?: string | null };
+export type NotebookDefinition = Omit<NotebookSpec, "cells"> & { cells?: Array<NotebookCellSpec> };
+
+/** Notebook Kit HTML, a specification, or a record of the ObservableHQ document API. */
+export type NotebookInput = string | NotebookDefinition | { document: ObservableDocument };
+
 export type NotebookSource = {
-	source: string | NotebookSpec;
+	source: NotebookInput;
 	origin?: NotebookOrigin;
 	runtimeProfile?: RuntimeProfile;
 	attachments?: Record<string, AttachmentInfo>;
 	baseUrl?: string;
 };
 
-export type ResolveNotebook = (specifier: string, options: { signal: AbortSignal }) => Promise<NotebookSource>;
+/**
+ * Finds an imported notebook. `reference` names the pinned revision, if the
+ * importing document pins one, and `requested` is what the cell imports.
+ */
+export type ResolveNotebook = (
+	reference: string,
+	options: { requested: string; signal: AbortSignal },
+) => Promise<NotebookSource>;
 
 export type NormalizedNotebook = {
 	notebook: Notebook;
+	/** Cell keys in notebook order, empty for anonymous cells. */
+	keys: ReadonlyArray<string>;
 	/** The theme that the source names, since Notebook Kit fills in a default. */
 	theme: Theme | null;
 	runtimeProfile: RuntimeProfile;
 	origin?: NotebookOrigin;
+	/** Files that the source or the host provides. */
+	attachments: Readonly<Record<string, AttachmentInfo>>;
 };
 
-type SourceOptions = { runtimeProfile?: RuntimeProfile; origin?: NotebookOrigin };
+export type SourceOptions = Omit<NotebookSource, "source" | "baseUrl">;
 
-export function normalizeNotebook(source: string | NotebookSpec, options: SourceOptions = {}): NormalizedNotebook {
-	if (!isString(source)) {
-		return {
-			notebook: restoreLanguages(toNotebook(source), options.origin),
-			theme: source.theme ?? null,
-			runtimeProfile: options.runtimeProfile ?? "notebook-kit",
-			origin: options.origin,
-		};
-	}
-	const document = parseNotebookPage(source);
-	const root = document.querySelector("notebook");
-	const profile = root?.getAttribute("data-pyobservablejs-runtime-profile") ?? options.runtimeProfile ?? "notebook-kit";
-	if (profile !== "observable" && profile !== "notebook-kit") {
-		throw new Error(`Unknown notebook runtime profile: ${profile}`);
-	}
-	const encodedOrigin = root?.getAttribute("data-pyobservablejs-origin");
-	const origin = encodedOrigin ? parseNotebookOrigin(JSON.parse(encodedOrigin)) : options.origin;
-	const notebook = deserialize(source, { parser: { parseFromString: () => document } });
+/** Read any kind of notebook source into one definition. */
+export function normalizeNotebook(source: NotebookInput, options: SourceOptions = {}): NormalizedNotebook {
+	const normalized = readSource(source, options);
+	assertDistinctCells(normalized);
+	const attachments = Object.entries({ ...normalized.attachments, ...options.attachments });
 	return {
-		notebook: restoreLanguages(notebook, origin),
-		theme: root?.getAttribute("theme")?.trim() ? (notebook.theme ?? null) : null,
-		runtimeProfile: profile,
-		origin,
+		...normalized,
+		attachments: Object.fromEntries(attachments.map(([name, info]) => [attachmentName(name), info])),
 	};
 }
 
-const CELL = /<script\b[^>]*>[^]*?<\/script/gi;
-const COMMENT = "<!--";
-const GUARDED_COMMENT = "<!\uE000--";
-
-/**
- * Parse Notebook Kit HTML. Its cells escape every `</script`, yet HTML ignores the
- * end tag of a cell that holds a comment with a `<script>`, so comments are guarded.
- */
-function parseNotebookPage(source: string): Document {
-	const guarded = source.replaceAll(CELL, (cell) => cell.replaceAll(COMMENT, GUARDED_COMMENT));
-	const document = new DOMParser().parseFromString(guarded, "text/html");
-	if (guarded !== source) {
-		for (const cell of document.querySelectorAll("notebook script")) {
-			cell.textContent = cell.textContent.replaceAll(GUARDED_COMMENT, COMMENT);
-		}
-	}
-	return document;
+/** Whether the source is an ObservableHQ document. */
+export function isDocument(source: NotebookInput): source is { document: ObservableDocument } {
+	return isObjectValue(source) && "document" in source;
 }
 
-export function parseNotebookOrigin<Value>(value: Value): NotebookOrigin {
-	if (!isObjectValue(value) || Array.isArray(value)) {
-		throw new Error("Notebook origin must be an object");
+function readSource(source: NotebookInput, options: SourceOptions): NormalizedNotebook {
+	if (isString(source)) {
+		return readNotebookHtml(source, options);
 	}
-	const id = "id" in value ? value.id : undefined;
-	const version = "version" in value ? value.version : undefined;
-	const format = "format" in value ? value.format : undefined;
-	if (id !== null && id !== undefined && !isString(id)) {
-		throw new Error("Notebook origin id must be a string");
+	if (isDocument(source)) {
+		return readObservableDocument(source.document);
 	}
-	if (
-		version !== null &&
-		version !== undefined &&
-		(!isNumber(version) || !Number.isSafeInteger(version) || version < 0)
-	) {
-		throw new Error("Notebook origin version must be a nonnegative integer");
-	}
-	if (format !== undefined && format !== "classic" && format !== "notebook-kit") {
-		throw new Error("Unknown notebook source format");
-	}
-	const resolutions: Record<string, string> = {};
-	if ("resolutions" in value) {
-		if (!isObjectValue(value.resolutions) || Array.isArray(value.resolutions)) {
-			throw new Error("Notebook resolutions must be an object");
+	return {
+		notebook: toNotebook(source),
+		keys: source.cells?.map(({ key }) => key ?? "") ?? [],
+		theme: source.theme ?? null,
+		runtimeProfile: options.runtimeProfile ?? "notebook-kit",
+		origin: options.origin,
+		attachments: {},
+	};
+}
+
+function assertDistinctCells({ notebook, keys }: NormalizedNotebook): void {
+	const ids = new Set<number>();
+	for (const { id } of notebook.cells) {
+		if (!Number.isSafeInteger(id) || id < 1 || ids.has(id)) {
+			throw new Error(`Notebook cell ids must be unique positive integers: ${id}`);
 		}
-		for (const [name, resolution] of Object.entries(value.resolutions)) {
-			if (!isString(resolution)) {
-				throw new Error("Notebook resolution must be a string");
-			}
-			Object.defineProperty(resolutions, name, { value: resolution, enumerable: true });
+		ids.add(id);
+	}
+	const seen = new Set<string>();
+	for (const key of keys) {
+		if (key && seen.has(key)) {
+			throw new Error(`Notebook cell keys must be unique: ${key}`);
 		}
+		seen.add(key);
 	}
-	const modes = "modes" in value ? value.modes : [];
-	if (!isArray(modes) || !modes.every(isString)) {
-		throw new Error("Notebook modes must be strings");
-	}
-	return { id, version, format, resolutions, modes };
+}
+
+/** Convert any notebook source to Notebook Kit HTML. HTML itself stays as its author wrote it. */
+export function notebookHtml(source: NotebookInput, options?: SourceOptions): string {
+	return isString(source) ? source : writeNotebookHtml(normalizeNotebook(source, options));
 }

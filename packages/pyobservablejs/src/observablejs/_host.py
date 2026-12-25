@@ -24,7 +24,13 @@ _MAX_MESSAGE = 64 * 1024 * 1024
 
 EngineName = Literal["embedded", "chromium"]
 Network = bool | Sequence[str]
-SourceResolver = Callable[[str], dict[str, Any]]
+SourceResolver = Callable[[str, str], dict[str, Any]]
+
+
+def _no_imports(reference: str, requested: str) -> dict[str, Any]:
+    raise RuntimeError(
+        f"This engine evaluates no notebook, so it cannot import {requested}"
+    )
 
 
 @dataclass(frozen=True)
@@ -84,13 +90,13 @@ class EngineHost:
 
     def __init__(self, *, source: SourceResolver, startup_timeout: float) -> None:
         if inspect.ismethod(source):
-            reference = weakref.WeakMethod(source)
+            method = weakref.WeakMethod(source)
 
-            def resolve_source(specifier: str) -> dict[str, Any]:
-                callback = reference()
+            def resolve_source(reference: str, requested: str) -> dict[str, Any]:
+                callback = method()
                 if callback is None:
                     raise errors.ViewClosedError("Notebook execution is closed")
-                return callback(specifier)
+                return callback(reference, requested)
 
             self._source: SourceResolver = resolve_source
         else:
@@ -207,7 +213,7 @@ class EngineHost:
 
     def _resolve_source(self, message: Mapping[str, Any]) -> None:
         try:
-            result = self._source(str(message["specifier"]))
+            result = self._source(str(message["specifier"]), str(message["requested"]))
             self._send({"type": "source", "id": message["id"], "result": result})
         except errors.ViewClosedError:
             return
@@ -256,15 +262,16 @@ def encode_request(message: Mapping[str, object]) -> str:
 class EmbeddedEngine(EngineHost):
     """Run the engine bundle in a V8 isolate inside this Python process."""
 
-    def __init__(self, *, network: Network, source: SourceResolver) -> None:
+    def __init__(
+        self, *, network: Network, source: SourceResolver = _no_imports
+    ) -> None:
         super().__init__(source=source, startup_timeout=30)
         try:
             from ._engine import Engine
         except ImportError as cause:
             raise ImportError(
-                "Static analysis and headless evaluation need the native pyobservablejs "
-                "wheel for this platform. Notebook views, view.graph, and view.data "
-                "work with every wheel."
+                "The embedded engine needs a native pyobservablejs wheel, and this "
+                "platform has none. Cells written in Python still display in views."
             ) from cause
         try:
             self._engine = Engine(network=network, cache_dir=str(module_cache_dir()))

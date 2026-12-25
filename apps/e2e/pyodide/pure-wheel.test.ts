@@ -19,20 +19,36 @@ import micropip
 await micropip.install("emfs:/tmp/${wheel}")
 import observablejs as obs
 
-notebook = obs.Notebook(obs.ojs("answer = 6 * 7", key="answer"))
+notebook = obs.Notebook(obs.ojs("answer = 6 * 7", key="answer"), obs.ojs("answer + 1"))
 view = notebook.view("answer")
 try:
     notebook.data["answer"].to_python()
     headless = "evaluated"
 except ImportError as error:
     headless = str(error)
-[type(view).__name__, view.notebook.cells["answer"].key, headless]
+document = {
+    "nodes": [{"id": 1, "mode": "js", "value": "x = y"}, {"id": 2, "mode": "js", "value": "y = 2"}],
+}
+imported = obs.Notebook.from_observablehq_document(document)
+restored = obs.Notebook.from_html(imported.to_html())
+[
+    type(view).__name__,
+    view.notebook.cells["answer"].key,
+    headless,
+    [edge.variable for edge in notebook.graph.edges],
+    [[cell.key, list(cell.defines)] for cell in restored.cells],
+]
 `);
 	// oxlint-disable-next-line typescript/no-unsafe-call
 	assert.deepEqual(result.toJs(), [
 		"NotebookView",
 		"answer",
-		"Static analysis and headless evaluation need the native pyobservablejs wheel for this platform. " +
-			"Notebook views, view.graph, and view.data work with every wheel.",
+		"The embedded engine needs a native pyobservablejs wheel, and this platform has none. " +
+			"Cells written in Python still display in views.",
+		["answer"],
+		[
+			["cell-1", ["x"]],
+			["cell-2", ["y"]],
+		],
 	]);
 });

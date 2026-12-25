@@ -14,8 +14,8 @@ afterEach(() => {
 function mount(source: string, options: Parameters<typeof mountNotebook>[2] = {}) {
 	const result = mountNotebook(
 		document.createElement("div"),
-		{ cells: [{ id: 42, mode: "ojs", value: source }] },
-		{ keys: ["result"], ...options },
+		{ cells: [{ id: 42, key: "result", mode: "ojs", value: source }] },
+		options,
 	);
 	mounts.push(result);
 	return result;

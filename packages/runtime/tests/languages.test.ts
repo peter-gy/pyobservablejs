@@ -4,7 +4,7 @@ import { restoreLanguages } from "../src/languages";
 
 function restore(modes: Array<string>, ...sources: Array<string>) {
 	const cells = sources.map((value, index) => ({ id: index + 1, mode: "ojs" as const, value }));
-	return restoreLanguages(toNotebook({ cells }), { modes }).cells.map((cell) => cell.mode);
+	return restoreLanguages(toNotebook({ cells }), modes).cells.map((cell) => cell.mode);
 }
 
 test("gives each cell the first lost language that parses it", () => {

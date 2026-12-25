@@ -4,24 +4,43 @@ from __future__ import annotations
 
 import dataclasses
 import textwrap
-from typing import Any, NotRequired, TypedDict, cast
+from typing import Any, Literal, TypeAlias, get_args
 
-from ._cell_ids import _MAX_SAFE_CELL_ID, _is_safe_cell_id
-from ._serialize import SCRIPT_TYPES, Mode
-from .types import CellFormat
+CellMode: TypeAlias = Literal[
+    "js",
+    "ts",
+    "tsx",
+    "ojs",
+    "md",
+    "html",
+    "tex",
+    "dot",
+    "sql",
+    "sql.view",
+    "node",
+    "python",
+    "r",
+]
+CellFormat: TypeAlias = Literal[
+    "text",
+    "blob",
+    "buffer",
+    "json",
+    "csv",
+    "tsv",
+    "jpeg",
+    "gif",
+    "webp",
+    "png",
+    "arrow",
+    "parquet",
+    "html",
+    "svg",
+    "xml",
+]
 
-
-class NotebookCellSpec(TypedDict):
-    id: int
-    value: str
-    mode: Mode
-    key: NotRequired[str]
-    pinned: NotRequired[bool]
-    hidden: NotRequired[bool]
-    output: NotRequired[str]
-    format: NotRequired[str]
-    database: NotRequired[str]
-    since: NotRequired[str | float]
+_MODES = frozenset(get_args(CellMode))
+_MAX_SAFE_ID = (1 << 53) - 1
 
 
 @dataclasses.dataclass(frozen=True)
@@ -34,7 +53,7 @@ class Cell:
     """
 
     source: str
-    mode: Mode = "ojs"
+    mode: CellMode = "ojs"
     key: str | None = None
     display: bool = True
     raw: bool = False
@@ -48,39 +67,37 @@ class Cell:
     def __post_init__(self) -> None:
         if not isinstance(self.source, str):
             raise TypeError("cell source must be a string")
-        if self.mode not in SCRIPT_TYPES:
+        if self.mode not in _MODES:
             raise ValueError(f"Unsupported Observable cell mode: {self.mode!r}")
         if self.key is not None and (not isinstance(self.key, str) or not self.key):
             raise ValueError("cell key must be a non-empty string or None")
-        if self.id is not None and (
-            not isinstance(self.id, int) or isinstance(self.id, bool)
-        ):
+        if self.id is not None and type(self.id) is not int:
             raise TypeError("cell id must be an integer or None")
-        if self.id is not None and not _is_safe_cell_id(self.id):
-            raise ValueError(f"cell id must be between 1 and {_MAX_SAFE_CELL_ID}")
+        if self.id is not None and not 1 <= self.id <= _MAX_SAFE_ID:
+            raise ValueError(f"cell id must be between 1 and {_MAX_SAFE_ID}")
         if self.raw:
             return
         source = textwrap.dedent(self.source).strip("\n")
         object.__setattr__(self, "source", source)
 
-    def _to_spec(self, generated_id: int) -> NotebookCellSpec:
-        spec: dict[str, Any] = {
-            "id": self.id if self.id is not None else generated_id,
+    def _to_spec(self) -> dict[str, Any]:
+        """Return the cell for the TypeScript library.
+
+        Notebook Kit pins code cells that say nothing about it, so ``pinned`` is
+        always explicit.
+        """
+
+        spec = {
+            "id": self.id,
             "value": self.source,
             "mode": self.mode,
+            "pinned": self.pinned,
+            "hidden": not self.display,
         }
-        if not self.display:
-            spec["hidden"] = True
-        if self.pinned:
-            spec["pinned"] = True
         for name in ("key", "output", "database", "format", "since"):
-            value = getattr(self, name)
-            if value is not None:
+            if (value := getattr(self, name)) is not None:
                 spec[name] = value
-        return cast(NotebookCellSpec, spec)
-
-
-NotebookCellInput = Cell
+        return spec
 
 
 def ojs(
@@ -235,9 +252,3 @@ def sql(
         database=database,
         since=since,
     )
-
-
-def coerce_cell(source: NotebookCellInput) -> Cell:
-    if isinstance(source, Cell):
-        return source
-    raise TypeError("notebook cells must be created with obs.Cell or a cell helper")

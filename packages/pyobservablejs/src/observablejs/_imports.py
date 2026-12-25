@@ -5,16 +5,14 @@ from __future__ import annotations
 import asyncio
 import re
 from collections.abc import Mapping
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 from ._host import Network, network_allows
 from ._observable_fetch import (
     DOCUMENT_API_HOST,
     fetch_observablehq_document,
     notebook_reference,
-    observablehq_url,
 )
-from ._observable_model import notebook_model_from_observablehq_document
 
 if TYPE_CHECKING:
     from ._model import NotebookModel
@@ -59,40 +57,33 @@ class NotebookImports:
 
     def __init__(self, model: NotebookModel) -> None:
         self._models = model.imports
-        self._pinned: dict[str, list[str]] = {}
-        for source in (model, *model.imports.values()):
-            self._read_pins(source)
-
-    def _read_pins(self, model: NotebookModel) -> None:
-        # Observable documents pin their imports, and the runtime asks for the
-        # pinned reference. It still answers to the specifier in the cell.
-        for specifier, pinned in model.resolutions.items():
-            self._pinned.setdefault(pinned, []).append(notebook_reference(specifier))
 
     def load(
-        self, specifier: str, *, network: Network = True, timeout: float | None = 30
+        self,
+        reference: str,
+        requested: str,
+        *,
+        network: Network = True,
+        timeout: float | None = 30,
     ) -> dict[str, Any]:
-        """Return one imported notebook as a runtime source record."""
+        """Return an imported notebook as the runtime reads it.
 
-        reference = notebook_reference(specifier)
-        names = [reference, *self._pinned.get(reference, ())]
+        A document can pin its import to the revision that ``reference`` names. A
+        supplied notebook also answers to ``requested``, the name in the cell.
+        """
+
+        names = [notebook_reference(name) for name in (reference, requested)]
         for name in (*names, *(_REVISION.sub("", name) for name in names)):
             if name in self._models:
-                return _source(self._models[name])
+                model = self._models[name]
+                return {"source": model.source, "attachments": dict(model.files)}
         if not network_allows(network, DOCUMENT_API_HOST):
             raise PermissionError(
-                f"The notebook imports {specifier!r}. Pass it in imports= or allow "
+                f"The notebook imports {requested!r}. Pass it in imports= or allow "
                 f"{DOCUMENT_API_HOST} in network="
             )
-        model = notebook_model_from_observablehq_document(
-            fetch_observablehq_document(reference, timeout=timeout)
-        )
-        self._read_pins(model)
-        return {**_source(model), "baseUrl": observablehq_url(reference)}
-
-
-def _source(model: NotebookModel) -> dict[str, Any]:
-    return {"source": model.to_html(), "attachments": dict(model.attachments)}
+        document = fetch_observablehq_document(names[0], timeout=timeout)
+        return {"source": {"document": document}}
 
 
 class ImportChannel:
@@ -102,7 +93,7 @@ class ImportChannel:
         self._session = session
         self._imports = NotebookImports(model)
         self._closed = False
-        self._sources: dict[str, asyncio.Task[dict[str, Any]]] = {}
+        self._sources: dict[tuple[str, str], asyncio.Task[dict[str, Any]]] = {}
         self._requests: dict[str, asyncio.Task[None]] = {}
         session.on_msg(self._on_message)
 
@@ -125,25 +116,25 @@ class ImportChannel:
         try:
             if type(content.get("protocol")) is not int or content.get("protocol") != 1:
                 raise ValueError("Notebook import protocol must be 1")
-            specifier = content.get("specifier")
-            if not isinstance(specifier, str):
+            names = content.get("specifier"), content.get("requested")
+            if not all(isinstance(name, str) for name in names):
                 raise TypeError("Notebook import specifier must be a string")
             self._requests[request_id] = asyncio.get_running_loop().create_task(
-                self._respond(request_id, specifier)
+                self._respond(request_id, cast(tuple[str, str], names))
             )
         except (ValueError, TypeError, RuntimeError) as error:
             self._fail(request_id, error)
 
-    async def _respond(self, request_id: str, specifier: str) -> None:
+    async def _respond(self, request_id: str, names: tuple[str, str]) -> None:
         try:
-            task = self._sources.get(specifier)
+            task = self._sources.get(names)
             if task is None:
                 task = asyncio.create_task(
-                    asyncio.to_thread(self._imports.load, specifier)
+                    asyncio.to_thread(self._imports.load, *names)
                 )
-                self._sources[specifier] = task
+                self._sources[names] = task
                 task.add_done_callback(
-                    lambda completed: self._source_finished(specifier, completed)
+                    lambda completed: self._source_finished(names, completed)
                 )
             self._send(request_id, result=await asyncio.shield(task))
         except asyncio.CancelledError:
@@ -154,12 +145,12 @@ class ImportChannel:
             self._requests.pop(request_id, None)
 
     def _source_finished(
-        self, specifier: str, task: asyncio.Task[dict[str, Any]]
+        self, names: tuple[str, str], task: asyncio.Task[dict[str, Any]]
     ) -> None:
         # Retrieve failures even when every requesting view has already closed.
         failed = task.cancelled() or task.exception() is not None
-        if failed and self._sources.get(specifier) is task:
-            del self._sources[specifier]
+        if failed and self._sources.get(names) is task:
+            del self._sources[names]
 
     def _fail(self, request_id: str, error: Exception) -> None:
         self._send(
